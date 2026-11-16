@@ -263,7 +263,9 @@ if with_wasm32
 
   announce("build site/crystal-robots.wasm (the browser compiler, Phase 5b-1)")
   FileUtils.mkdir_p(File.join(CHECKOUT, "site"))
-  exec!("build site/crystal-robots.wasm", "crystal", [
+  # CRYSTAL_WASM32 names a compiler whose LLVM has the WebAssembly target, for
+  # hosts whose crystal lacks it (tools/browser-rootfs/ci_shims.cr links one).
+  exec!("build site/crystal-robots.wasm", ENV["CRYSTAL_WASM32"]?.presence || "crystal", [
     "build", "--target", "wasm32-unknown-wasi", "src/browser.cr",
     "-o", "site/crystal-robots.wasm",
     "--link-flags=-L#{File.join(wasm32_libs, "lib", "wasm32-wasi")}",
