@@ -98,7 +98,7 @@ end
 # the extraction produced the expected layout, and installs lib/ and
 # include/ under `dest`. Pinned so a new upstream release cannot change
 # what CI links against silently.
-def install_wasm32_wasi_libs(version : String, dest : String) : Nil
+def install_wasm32_wasi_libs(version : String, sha256 : String, dest : String) : Nil
   asset = "wasm32-wasi-sysroot.tar.gz"
   url = "https://github.com/lbguilherme/wasm-libs/releases/download/#{version}/#{asset}"
   puts "Installing wasm32-wasi-libs #{version} into #{dest}"
@@ -108,6 +108,8 @@ def install_wasm32_wasi_libs(version : String, dest : String) : Nil
   begin
     archive = File.join(tmp_dir, asset)
     download(url, archive)
+    actual = Digest::SHA256.hexdigest(File.read(archive).to_slice)
+    raise "#{url}: sha256 #{actual}, pinned #{sha256}" unless actual == sha256
     extracted = File.join(tmp_dir, "wasm32-wasi-sysroot")
     status = Process.run("tar", ["-xzf", archive, "-C", tmp_dir])
     raise "failed to extract #{archive}" unless status.success?
@@ -258,7 +260,9 @@ if with_wasm32
   wasm32_libs = File.join(CHECKOUT, ".wasm32-wasi-libs")
   unless File.exists?(File.join(wasm32_libs, "lib", "wasm32-wasi", "libc.a"))
     FileUtils.rm_rf(wasm32_libs)
-    install_wasm32_wasi_libs("0.0.3", wasm32_libs)
+    # The release asset's SHA-256, so a re-uploaded asset under the same tag
+    # fails here instead of changing what crystal-robots.wasm links.
+    install_wasm32_wasi_libs("0.0.3", "d3e5cb2c4e9127856fa2fb8f69f88e76cf02554c20b3c426ddb1c7f4c426f641", wasm32_libs)
   end
 
   announce("build site/crystal-robots.wasm (the browser compiler, Phase 5b-1)")
