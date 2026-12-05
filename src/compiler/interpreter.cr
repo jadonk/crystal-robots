@@ -34,7 +34,14 @@ module CrystalRobots::Compiler
     end
 
     def tan(degree : Int32) : Int32
-      (Math.tan(degree * Math::PI / 180) * 100000).to_i32
+      tan?(degree) || raise OverflowError.new
+    end
+
+    # `tan`, or nil where it overflows Int32 (near 90 and 270 degrees),
+    # for callers that cannot raise (`src/battle/step_robot.cr`).
+    def tan?(degree : Int32) : Int32?
+      value = (Math.tan(degree * Math::PI / 180) * 100000).trunc
+      value.to_i32 if value >= Int32::MIN && value <= Int32::MAX
     end
 
     def atan(ratio : Int32) : Int32

@@ -1,0 +1,56 @@
+require "./spec_helper"
+require "../src/web/cgi"
+require "../src/battle/step_robot"
+
+# `Field#run_stepwise` (src/battle/step_robot.cr, no fibers, no raise) runs
+# matches on wasm32: the browser build and the CGI there. It must agree with
+# `Field#run`, the native fiber path, on everything a page shows: winner,
+# cycles, every recorded frame, and each robot's position, damage, error,
+# restarts and output. Codex's review of 5173170a15 found two gaps, both
+# covered here: top-level code that ran only once, and a literal and `tan`
+# that raised.
+private def parity_key(field : CrystalRobots::Battle::Field)
+  {field.winner.try(&.name), field.cycles, field.frames.map(&.to_s),
+   field.robots.map { |r| {r.name, r.x, r.y, r.damage, r.error, r.restarts, r.cycles, r.output, r.output_cycles} }}
+end
+
+private def both_paths(entries : Array({String, String}), seed : UInt64, limit : Int64)
+  native = CrystalRobots::Battle::Field.new(entries, seed: seed, limit: limit, max_frames: 100).run
+  stepwise = CrystalRobots::Battle::Field.new(entries, seed: seed, limit: limit, max_frames: 100).run_stepwise
+  {parity_key(native), parity_key(stepwise)}
+end
+
+private def lone(body : String) : String
+  "main(\"p\") do\n  #{body}\n  while true\n    sleep\n  end\nend\n"
+end
+
+describe "Field#run_stepwise against Field#run" do
+  examples = CrystalRobots::Web::EXAMPLES
+
+  it "agrees on every 2-, 3- and 4-robot group of the examples" do
+    [2, 3, 4].each do |k|
+      examples.keys.each_combination(k) do |group|
+        [1_u64, 42_u64].each do |seed|
+          native, stepwise = both_paths(group.map { |n| {n, examples[n]} }, seed, 20_000_i64)
+          stepwise.should eq native
+        end
+      end
+    end
+  end
+
+  it "reruns top-level code on every restart" do
+    top_level = "drive(rand(360), 100)\n"
+    [{"top", top_level}, {"test", examples["test"]}].each do |robot|
+      native, stepwise = both_paths([robot, {"target", examples["target"]}], 1_u64, 3_000_i64)
+      stepwise.should eq native
+    end
+  end
+
+  it "fails a robot the same way for a literal outside Int32 and an overflowing tan" do
+    ["puts 2147483648", "puts tan(90)", "puts tan(270)"].each do |body|
+      native, stepwise = both_paths([{"p", lone(body)}, {"target", examples["target"]}], 1_u64, 600_i64)
+      stepwise.should eq native
+      native[3][0][4].should_not be_nil
+    end
+  end
+end

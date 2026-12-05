@@ -47,11 +47,12 @@ require "./field"
 # further continuations -- in CPS, not calling the continuation *is*
 # unwinding, no stack to unwind explicitly.
 #
-# Globals, constants and `def`s are processed once (not once per restart,
-# unlike `field.cr`'s fiber path, which rebuilds a fresh `Interpreter` --
-# and so a fresh `@globals` -- on every restart): `global` naming this
-# "global" only makes sense if it survives `main` restarting, and no
-# example or wiki robot's top-level code depends on being re-run.
+# Each restart starts afresh, as `field.cr`'s fiber path does with a new
+# `Interpreter`: top-level code runs again and globals, constants and
+# `def`s are rebuilt, so both paths give the same match
+# (spec/step_parity_spec.cr). Where native code would raise on a robot's
+# input (a literal outside Int32, `tan` overflowing), `fatal` takes the
+# robot out with the same message instead.
 module CrystalRobots::Battle
   alias Value = CrystalRobots::Compiler::Value
   alias Type = CrystalRobots::Compiler::Type
@@ -70,7 +71,6 @@ module CrystalRobots::Battle
     @external_step : ExternalStep? = nil
     @resume : Proc(Nil)? = nil
     @host : RobotHost? = nil
-    @initialized = false
     @main_body : Array(Int32)? = nil
     @globals = {} of String => Value
     @constants = {} of String => Value
@@ -137,6 +137,9 @@ module CrystalRobots::Battle
         start_attempt
       end
       case @attempt_done
+      when :fatal
+        @error = @attempt_error
+        @active = false
       when :error
         message = @attempt_error || "runtime error"
         note("runtime error: #{message}")
@@ -157,15 +160,17 @@ module CrystalRobots::Battle
       end
     end
 
+    # Each attempt starts afresh, as the fiber path's new `Interpreter`
+    # does on every restart: top-level code runs again (its `puts`, its
+    # `rand` and its actuator calls included), and globals, constants and
+    # functions are rebuilt.
     private def start_attempt : Nil
       program = @program
       return if program.nil?
-      if @initialized
-        run_main(program)
-      else
-        @initialized = true
-        init_top_level(program) { run_main(program) }
-      end
+      @globals = {} of String => Value
+      @constants = {} of String => Value
+      @functions = {} of String => StepFunction
+      init_top_level(program) { run_main(program) }
     end
 
     private def attempt_completed : Nil
@@ -177,6 +182,17 @@ module CrystalRobots::Battle
       return if @halted
       @halted = true
       @attempt_done = :error
+      @attempt_error = message
+    end
+
+    # What the fiber path's `fail` does for an exception other than a
+    # runtime error (a number literal outside Int32, `tan` overflowing):
+    # the robot is out at once, with the exception's class and message.
+    # Signalled, not raised, like `runtime_error`.
+    private def fatal(message : String) : Nil
+      return if @halted
+      @halted = true
+      @attempt_done = :fatal
       @attempt_error = message
     end
 
@@ -585,7 +601,15 @@ module CrystalRobots::Battle
       n = program[i]
       case n.type
       when Type::Number
-        tick(@step_costs.fetch) { cont.call(program.value(n).to_i32) }
+        text = program.value(n)
+        tick(@step_costs.fetch) do
+          if (number = text.to_i32?)
+            cont.call(number)
+          else
+            # After the fetch, native `to_i32` raises this; the fiber path reports it so.
+            fatal("ArgumentError: Invalid Int32: #{text.inspect}")
+          end
+        end
       when Type::String
         tick(@step_costs.fetch) { cont.call(program.value(n)[1...-1]) }
       when Type::Identifier
@@ -707,7 +731,11 @@ module CrystalRobots::Battle
         end
       when "tan"
         if a = int(args[0])
-          cont.call(host.tan(a))
+          if (t = host.tan?(a))
+            cont.call(t)
+          else
+            fatal("OverflowError: Arithmetic overflow") # native `tan` raises this
+          end
         end
       when "atan"
         if a = int(args[0])
