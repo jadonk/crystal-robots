@@ -59,14 +59,18 @@ module CrystalRobots::Compiler
 
     # Pass 0 rules, tried in order at the current text position. A nil type
     # drops the match. Operators and words are looked up in the tables.
+    # Each anchored at the match's start offset (\G): the lexer matches in
+    # place, `regex.match(text, pos)`, instead of copying the rest of the
+    # source for every token (quadratic; 26 MiB of copies for a robot of
+    # 10,000 characters, which on wasm32 are never freed).
     LEXICAL = [
-      {/\A#[^\n]*/, nil},
-      {/\A[ \t\r]+/, nil},
-      {/\A(\n|;)+/, Type::Newline},
-      {/\A"[^"]*"/, Type::String},
-      {/\A[0-9]+/, Type::Number},
-      {/\A(==|!=|<=|>=|&&|\|\||\+=|-=|\*=|%=|\/\/|[-+*\/%<>=&|^(),])/, Type::Invalid},
-      {/\A[A-Za-z_][A-Za-z0-9_]*/, Type::Identifier},
+      {/\G#[^\n]*/, nil},
+      {/\G[ \t\r]+/, nil},
+      {/\G(\n|;)+/, Type::Newline},
+      {/\G"[^"]*"/, Type::String},
+      {/\G[0-9]+/, Type::Number},
+      {/\G(==|!=|<=|>=|&&|\|\||\+=|-=|\*=|%=|\/\/|[-+*\/%<>=&|^(),])/, Type::Invalid},
+      {/\G[A-Za-z_][A-Za-z0-9_]*/, Type::Identifier},
     ]
 
     # Anything that is already a value: number, string, expression, identifier.
@@ -215,10 +219,9 @@ module CrystalRobots::Compiler
       layer = [] of Int32
       pos = 0
       while pos < text.size
-        rest = text[pos..]
         matched = false
         LEXICAL.each do |(regex, type)|
-          m = regex.match(rest)
+          m = regex.match(text, pos)
           next unless m
           matched = true
           lexeme = m[0]

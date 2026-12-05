@@ -3,6 +3,7 @@ require "../src/battle/step_robot"
 require "../src/battle/svg_replay"
 require "../src/web/robot_api"
 require "../src/browser"
+require "../src/web/cgi"
 
 {% if flag?(:crd_wasm32) %}
   private def wasm32_tournament(request : String) : JSON::Any
@@ -233,6 +234,31 @@ describe "Browser build (wasm32-unknown-wasi)" do
       ensure
         file.delete
       end
+    end
+  end
+
+  # Ticket 10bd39642c: the lexer copied the rest of the source for every
+  # token, so parsing allocated quadratically, never freed on wasm32. A
+  # tournament of eight different robots near the 20,000-character source
+  # limit ended at 676 MiB; it now ends at about 16 MiB.
+  wasm32_it "runs a tournament of eight different robots near the source limit in under 128 MiB" do
+    robots = (1..8).map do |r|
+      {name: "big#{r}", source: "main(\"b#{r}\") do\n" + (1..1250).map { |k| "  v#{r}x#{k} = #{k}\n" }.join + "  while true\n    sleep\n  end\nend\n"}
+    end
+    robots.max_of(&.[:source].size).should be < CrystalRobots::Web::CGI::SOURCE_LIMIT
+    file = File.tempfile("crd-wasm32-distinct", ".json")
+    begin
+      file.print({robots: robots, seed: 1, limit: 15, engine: "interpreter"}.to_json)
+      file.flush
+      output = IO::Memory.new
+      status = Process.run("node", ["spec/support/wasm32_tournament_memory.mjs", "site/crystal-robots.wasm", file.path], output: output, error: STDERR)
+      status.success?.should be_true
+      report = JSON.parse(output.to_s)
+      report["trapped"].as_bool.should be_false
+      report["fight_count"].as_i.should eq 153
+      report["memory_bytes"].as_i64.should be < 128_i64 * 1024 * 1024
+    ensure
+      file.delete
     end
   end
 end
