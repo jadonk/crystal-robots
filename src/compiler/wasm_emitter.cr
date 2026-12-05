@@ -163,11 +163,15 @@ module CrystalRobots::Compiler
       program.children(program.root).each do |stmt|
         headings << program.arg(stmt, 0) if program[stmt].rule == :main
       end
-      # `global` only at top level: inside a block it would be compiled
-      # as a local (the interpreter declares a true global there).
+      # A `global` inside a block must redeclare a top-level one: otherwise
+      # it would be compiled as a local (the interpreter declares a true
+      # global there).
+      root = program.children(program.root)
+      declared = root.select { |s| program[s].rule == :global }.map { |s| program.lexeme(program.children(s)[2]) }.to_set
       program.ast.each_with_index do |node, index|
-        next unless node.rule == :global
-        return "global declared inside a block" unless program.children(program.root).includes?(index)
+        next unless node.rule == :global && !root.includes?(index)
+        name = program.lexeme(program.children(index)[2])
+        return "global #{name} declared inside a block" unless declared.includes?(name)
       end
       slots = 0
       program.ast.each_with_index do |node, index|
@@ -190,20 +194,8 @@ module CrystalRobots::Compiler
                  end
         slots += 1 if node.type.in?(Type::IfHead, Type::ElsifHead, Type::WhenHead, Type::Identifier)
       end
-      # plus one assigned-flag slot per distinct assigned name (ResumeCtx#assigned_flags)
-      # (a top-level constant's flag is a WebAssembly global, not a slot)
-      assigned = Set(String).new
-      program.ast.each_with_index do |node, index|
-        assigned << program.lexeme(program.arg(index, 0)) if node.rule.in?(:assign, :opassign)
-      end
-      program.children(program.root).each do |stmt|
-        case program[stmt].rule
-        when :def, :main
-        when :global then top_level_constants(program, program.children(stmt)[4]) { |name| assigned.delete(name) }
-        else              top_level_constants(program, stmt) { |name| assigned.delete(name) }
-        end
-      end
-      slots += assigned.size
+      # (an assignment's two cover its local and that local's assigned flag,
+      # ResumeCtx#assigned_flags: neither allocates any other slot)
       return "too many locals and temporary values for WebAssembly" if slots >= 500
       nil
     end
