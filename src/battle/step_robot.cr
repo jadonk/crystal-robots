@@ -898,6 +898,12 @@ module CrystalRobots::Battle
     StepCode.for(source).compilable?
   end
 
+  # The source's `index`th identifier name (`Program#identifier_names`),
+  # for a compiled robot's undefined-name error.
+  def self.identifier_name(source : String, index : Int32) : String?
+    StepCode.for(source).program.identifier_names[index]?
+  end
+
   def self.function_name(source : String, index : Int32) : String?
     StepCode.for(source).function_names[index]?
   end

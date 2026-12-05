@@ -138,6 +138,7 @@ module CrystalRobots::Compiler
     # costs its own length and not the length of everything before it.
     @parts : Array(String)
     @joined : String?
+    @identifier_names : Array(String)?
     @source_size : Int32
 
     def initialize(@text : String)
@@ -200,6 +201,13 @@ module CrystalRobots::Compiler
     # The latest glyph string.
     def to_s(io : IO)
       io << glyphs(current)
+    end
+
+    # Every identifier's text, sorted and without repeats: a stable number
+    # for each name, shared by the WebAssembly emitter's error codes and
+    # the browser that turns them back into messages.
+    def identifier_names : Array(String)
+      @identifier_names ||= @ast.select { |n| n.level == 0 && n.type == Type::Identifier }.map { |n| value(n) }.uniq.sort
     end
 
     # One line per pass: the pass number, the rule, the glyph string.

@@ -3,7 +3,10 @@
 # is emptied before a charged cycle returns to its host.
 # step() returns 0 for a pause, 1 when main completes, and 2 for a runtime
 # error. error_code is the one-based index of the function whose call exceeded
-# MAX_CALL_DEPTH (the only runtime error a checked, numeric WASM program has).
+# MAX_CALL_DEPTH, or, negative, a name read before it was set:
+# -(2 * Program#identifier_names index + kind + 1), kind 0 for "undefined
+# variable or function" and 1 for "undefined variable" (a compound
+# assignment's left side), the interpreter's messages.
 module CrystalRobots::Compiler
   class WASM_Emitter
     private FRAME_BYTES = 2048
@@ -14,6 +17,8 @@ module CrystalRobots::Compiler
     private class ResumeCtx
       getter vars = {} of String => Int32
       getter constant_flags = {} of String => Int32
+      # A plain local's flag slot, 1 once it is assigned (ticket 69c06d031b).
+      getter assigned_flags = {} of String => Int32
       getter top_level : Bool
       property slot = 3
 
@@ -52,6 +57,12 @@ module CrystalRobots::Compiler
       @globals.size + 3
     end
 
+    # A robot global's (or top-level constant's) flag, 1 once it is
+    # declared or assigned: WebAssembly globals after the four above.
+    private def declared_g(name : String) : Int32
+      @globals.size + 4 + (@globals.index(name) || raise Unsupported.new("unknown global #{name}"))
+    end
+
     private def load_slot(slot : Int32) : Bytes
       local_get(0) + op(Opcodes::I32_load) + Bytes[2] + unsignedLEB128(slot * 4)
     end
@@ -78,6 +89,44 @@ module CrystalRobots::Compiler
       block(jump(after) + const(n - 1) + rs(remain_g) + const(0) + op(Opcodes::Return))
     end
 
+    # Before a read: whether `name` is set now, as `Interpreter`'s
+    # `defined?` asks at the same point (before the fetch is charged), or
+    # nil when it always is (a parameter). `kind` picks the message: 0 for
+    # a plain read ("undefined variable or function"), 1 for a compound
+    # assignment's left side ("undefined variable").
+    private def set_check(name : String, ctx : ResumeCtx, kind : Int32, after : Int32) : Int32
+      if @resume_entries.has_key?(name) && (ctx.vars.has_key?(name) || @globals.includes?(name))
+        # unset, `Interpreter` would call the function: leave it to it
+        raise Unsupported.new("#{name} is both a variable and a function")
+      end
+      set = if (flag = ctx.constant_flags[name]?)
+              load_slot(flag) + rg(declared_g(name)) + op(Opcodes::I32_or)
+            elsif (flag = ctx.assigned_flags[name]?)
+              load_slot(flag)
+            elsif ctx.vars.has_key?(name)
+              return after # a parameter
+            elsif @globals.includes?(name)
+              rg(declared_g(name))
+            else
+              raise Unsupported.new("undefined variable #{name}")
+            end
+      code = set + op(Opcodes::I32_eqz) + op(Opcodes::If) + Bytes[BlockVoid]
+      code += attempt_error(-(identifier_id(name) * 2 + kind + 1))
+      code += op(Opcodes::End) + jump(after)
+      block(code)
+    end
+
+    # Ends the attempt with error code `code` (see `error_code` in the
+    # header): back to depth 0, and the next step reruns the top-level code.
+    private def attempt_error(code : Int32) : Bytes
+      const(code) + rs(error_g) + const(0) + rs(depth_g) + const(0) + rs(init_g) +
+        frame_pointer + jump(@resume_main_pc) + const(2) + op(Opcodes::Return)
+    end
+
+    private def identifier_id(name : String) : Int32
+      @program.identifier_names.index(name) || raise Unsupported.new("no identifier #{name}")
+    end
+
     private def variable(name : String, ctx : ResumeCtx) : Bytes
       if (flag = ctx.constant_flags[name]?)
         load_slot(flag) + op(Opcodes::If) + Bytes[Valtype::I32.value] +
@@ -93,11 +142,12 @@ module CrystalRobots::Compiler
 
     private def assign_code(name : String, value : Bytes, ctx : ResumeCtx) : Bytes
       if @resume_globals.includes?(name) || (ctx.top_level && @resume_constants.includes?(name))
-        value + global_set(name)
+        value + global_set(name) + const(1) + rs(declared_g(name))
       else
         slot = ctx.vars[name]? || (ctx.vars[name] = ctx.temp)
         code = store_slot(slot, value)
         code += store_slot(ctx.constant_flags[name], const(1)) if ctx.constant_flags.has_key?(name)
+        code += store_slot(ctx.assigned_flags[name], const(1)) if ctx.assigned_flags.has_key?(name)
         code
       end
     end
@@ -110,9 +160,7 @@ module CrystalRobots::Compiler
       code = jump(after) + store_slot(SLOT_DEST, const(dst)) + local_get(0) + local_set(3)
       code += rg(depth_g) + const(Compiler::Interpreter::MAX_CALL_DEPTH) + op(Opcodes::I32_ge_s)
       code += op(Opcodes::If) + Bytes[BlockVoid]
-      code += const(@resume_function_ids[name]) + rs(error_g)
-      code += const(0) + rs(depth_g) + const(0) + rs(init_g) + frame_pointer + jump(@resume_main_pc)
-      code += const(2) + op(Opcodes::Return)
+      code += attempt_error(@resume_function_ids[name])
       code += op(Opcodes::End)
       code += rg(depth_g) + const(1) + op(Opcodes::I32_add) + rs(depth_g)
       code += frame_pointer
@@ -146,7 +194,7 @@ module CrystalRobots::Compiler
           if !ctx.vars.has_key?(name) && !@globals.includes?(name) && @resume_entries.has_key?(name)
             charge(cost.call, user_call(name, [] of Int32, dst, after))
           else
-            charge(cost.fetch, block(store_slot(dst, variable(name, ctx)) + jump(after)))
+            set_check(name, ctx, 0, charge(cost.fetch, block(store_slot(dst, variable(name, ctx)) + jump(after))))
           end
         when Type::ZeroArgMethod
           builtin_call(name, [] of Int32, dst, after)
@@ -186,7 +234,7 @@ module CrystalRobots::Compiler
         calc = block(store_slot(dst, binary(opt, variable(name, ctx), load_slot(rhs))) +
                      jump(charge(cost.fetch + cost.operator + cost.store,
                        block(assign_code(name, load_slot(dst), ctx) + jump(after)))))
-        compile_expr(@program.arg(i, 2), rhs, calc, ctx)
+        set_check(name, ctx, 1, compile_expr(@program.arg(i, 2), rhs, calc, ctx))
       when :call0
         builtin_call(@program.lexeme(i), [] of Int32, dst, after)
       when :call1, :command1, :call2, :command2, :call
@@ -224,7 +272,11 @@ module CrystalRobots::Compiler
         name = @program.lexeme(@program.arg(node, 0))
         unless @resume_globals.includes?(name) || (ctx.top_level && @resume_constants.includes?(name)) || ctx.vars.has_key?(name)
           ctx.vars[name] = ctx.temp
-          ctx.constant_flags[name] = ctx.temp if @resume_constants.includes?(name)
+          if @resume_constants.includes?(name)
+            ctx.constant_flags[name] = ctx.temp
+          else
+            ctx.assigned_flags[name] = ctx.temp
+          end
         end
       end
       @program.children(node).each { |kid| seed_local(kid, ctx) }
@@ -342,7 +394,7 @@ module CrystalRobots::Compiler
         end
         seed_locals(body_of(stmt), ctx)
         body = compile_body(body_of(stmt), @resume_return_pc, ctx)
-        reset = ctx.constant_flags.values.sum(Bytes[]) { |flag| store_slot(flag, const(0)) }
+        reset = (ctx.constant_flags.values + ctx.assigned_flags.values).sum(Bytes[]) { |flag| store_slot(flag, const(0)) }
         @resume_blocks[@resume_entries[name]] = reset + store_slot(SLOT_VALUE, const(0)) + jump(body)
       end
       main_stmts = [] of Int32
@@ -357,7 +409,7 @@ module CrystalRobots::Compiler
       main_ctx = ResumeCtx.new
       seed_locals(main_stmts, main_ctx)
       main_body = compile_body(main_stmts, @resume_return_pc, main_ctx)
-      reset = main_ctx.constant_flags.values.sum(Bytes[]) { |flag| store_slot(flag, const(0)) }
+      reset = (main_ctx.constant_flags.values + main_ctx.assigned_flags.values).sum(Bytes[]) { |flag| store_slot(flag, const(0)) }
       @resume_blocks[main_entry] = reset + store_slot(SLOT_VALUE, const(0)) + jump(main_body)
       init_ctx = ResumeCtx.new(top_level: true)
       seed_locals(init_stmts, init_ctx)
@@ -374,7 +426,7 @@ module CrystalRobots::Compiler
     # state of the first attempt, as `Interpreter` starts each restart with
     # a fresh instance. Frame zero is at address 0 here (depth 0).
     private def fresh_attempt : Bytes
-      code = @globals.sum(Bytes[]) { |name| const(0) + global_set(name) }
+      code = @globals.sum(Bytes[]) { |name| const(0) + global_set(name) + const(0) + rs(declared_g(name)) }
       code += const(0) + local_set(2)
       code += op(Opcodes::Loop) + Bytes[BlockVoid]
       code += local_get(2) + const(0) + op(Opcodes::I32_store) + Bytes[2, 0]
@@ -428,8 +480,8 @@ module CrystalRobots::Compiler
       func_types += [3, 3] if @uses_division
       funcs = createSection(Section::Func, unsignedLEB128(func_types.size) + Bytes.new(func_types.map(&.to_u8).to_unsafe, func_types.size).dup)
       memory = createSection(Section::Memory, Bytes[1, 0, 7])
-      globals = unsignedLEB128(@globals.size + 4)
-      (@globals.size + 4).times { globals += Bytes[Valtype::I32.value, 1] + const(0) + op(Opcodes::End) }
+      globals = unsignedLEB128(@globals.size * 2 + 4)
+      (@globals.size * 2 + 4).times { globals += Bytes[Valtype::I32.value, 1] + const(0) + op(Opcodes::End) }
       exports = Bytes[3] + encodeString("step") + Bytes[0] + unsignedLEB128(@imports.size) +
                 encodeString("memory") + Bytes[2, 0] + encodeString("error_code") + Bytes[3] + unsignedLEB128(error_g)
       MagicModuleHeader + ModuleVersion + types + importSection + funcs + memory +

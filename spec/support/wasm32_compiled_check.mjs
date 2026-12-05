@@ -62,6 +62,13 @@ const target = catalog.find((r) => r.name === "target");
 for (const robot of [
   { name: "tan", source: 'main("tan") do\n  puts tan(90)\n  while true\n    sleep\n  end\nend\n' },
   { name: "toplevel", source: 'puts 7\nmain("toplevel") do\n  sleep\nend\n' },
+  // Ticket 69c06d031b: a name read before it is set is the interpreter's
+  // runtime error, not a silent 0.
+  { name: "unsetlocal", source: 'main("unsetlocal") do\n  if speed > 0\n    y = 1\n  end\n  puts y\n  while true\n    sleep\n  end\nend\n' },
+  { name: "unsetopassign", source: 'main("unsetopassign") do\n  if speed > 0\n    y = 1\n  end\n  y += 1\n  while true\n    sleep\n  end\nend\n' },
+  { name: "earlyglobal", source: 'def f()\n  g\nend\nputs f()\nglobal(g, 5)\nmain("earlyglobal") do\n  puts g\n  sleep\nend\n' },
+  { name: "earlyconstant", source: 'def f()\n  k\nend\nputs f()\nk = 3\nmain("earlyconstant") do\n  puts k\n  sleep\nend\n' },
+  { name: "setlater", source: 'main("setlater") do\n  y = 0\n  while true\n    if y > 2\n      z = y\n    end\n    y += 1\n    if y > 4\n      puts z\n    end\n    sleep\n  end\nend\n' },
   { name: "deeperror", source: 'puts 7\ndef down(n)\n  down(n + 1)\nend\nmain("deeperror") do\n  down(0)\nend\n' },
   { name: "toprand", source: 'drive(rand(360), 50)\nglobal(g, rand(100))\nmain("toprand") do\n  puts g\n  sleep\nend\n' },
 ]) {
