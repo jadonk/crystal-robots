@@ -111,7 +111,7 @@ module CrystalRobots::Compiler
       code += rg(depth_g) + const(Compiler::Interpreter::MAX_CALL_DEPTH) + op(Opcodes::I32_ge_s)
       code += op(Opcodes::If) + Bytes[BlockVoid]
       code += const(@resume_function_ids[name]) + rs(error_g)
-      code += const(0) + rs(depth_g) + frame_pointer + jump(@resume_main_pc)
+      code += const(0) + rs(depth_g) + const(0) + rs(init_g) + frame_pointer + jump(@resume_main_pc)
       code += const(2) + op(Opcodes::Return)
       code += op(Opcodes::End)
       code += rg(depth_g) + const(1) + op(Opcodes::I32_add) + rs(depth_g)
@@ -363,13 +363,28 @@ module CrystalRobots::Compiler
       seed_locals(init_stmts, init_ctx)
       init_finish = block(const(1) + rs(init_g) + jump(main_entry))
       init_body = compile_body(init_stmts, init_finish, init_ctx)
-      @resume_blocks[init_entry] = store_slot(SLOT_VALUE, const(0)) + jump(init_body)
+      @resume_blocks[init_entry] = fresh_attempt + store_slot(SLOT_VALUE, const(0)) + jump(init_body)
       @resume_blocks[@resume_return_pc] = return_from_frame(main_entry)
       resume_module(init_entry)
     end
 
-    private def return_from_frame(main_entry : Int32) : Bytes
-      # `main` returned: the attempt is over. Clearing init_g makes the next
+    # The start of every attempt, before the top-level code: the robot's
+    # globals and top-level constants back to 0 and frame zero (shared by
+    # the top-level code and `main`) cleared, so a rerun starts from the
+    # state of the first attempt, as `Interpreter` starts each restart with
+    # a fresh instance. Frame zero is at address 0 here (depth 0).
+    private def fresh_attempt : Bytes
+      code = @globals.sum(Bytes[]) { |name| const(0) + global_set(name) }
+      code += const(0) + local_set(2)
+      code += op(Opcodes::Loop) + Bytes[BlockVoid]
+      code += local_get(2) + const(0) + op(Opcodes::I32_store) + Bytes[2, 0]
+      code += local_get(2) + const(4) + op(Opcodes::I32_add) + op(Opcodes::Local_tee) + unsignedLEB128(2)
+      code += const(FRAME_BYTES) + op(Opcodes::I32_lt_s) + op(Opcodes::Br_if) + unsignedLEB128(0)
+      code += op(Opcodes::End)
+      code
+    end
+
+    private def return_from_frame(main_entry : Int32) : Bytes # `main` returned: the attempt is over. Clearing init_g makes the next
       # step rerun the top-level code before `main`, as `Interpreter` does
       # with a fresh instance on every restart (ticket 5ef8ce2c9b).
       code = rg(depth_g) + op(Opcodes::I32_eqz) + op(Opcodes::If) + Bytes[BlockVoid]

@@ -56,11 +56,13 @@ assert(comparable(compiledWithBad) === comparable(interpretedWithBad), "tourname
 
 // Tickets f583a23702 and 5ef8ce2c9b: compiled robots must match the
 // interpreter when tan overflows (the robot fails, the match goes on) and
-// when a restart reruns top-level code (its puts, its rand, its actuators).
+// when a restart reruns top-level code (its puts, its rand, its actuators),
+// including the restart after a call-depth error.
 const target = catalog.find((r) => r.name === "target");
 for (const robot of [
   { name: "tan", source: 'main("tan") do\n  puts tan(90)\n  while true\n    sleep\n  end\nend\n' },
   { name: "toplevel", source: 'puts 7\nmain("toplevel") do\n  sleep\nend\n' },
+  { name: "deeperror", source: 'puts 7\ndef down(n)\n  down(n + 1)\nend\nmain("deeperror") do\n  down(0)\nend\n' },
   { name: "toprand", source: 'drive(rand(360), 50)\nglobal(g, rand(100))\nmain("toprand") do\n  puts g\n  sleep\nend\n' },
 ]) {
   const robots = [robot, target];
