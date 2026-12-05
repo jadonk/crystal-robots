@@ -209,7 +209,10 @@ module CrystalRobots::Compiler
                       if arity == 0
                         charge(cost.call, user_call(name, [] of Int32, dst, after))
                       else
-                        charge(cost.call, block(attempt_error(name_error(name, 2))))
+                        # as `Interpreter#call`: the depth limit first, then the arity
+                        depth = rg(depth_g) + const(Compiler::Interpreter::MAX_CALL_DEPTH) + op(Opcodes::I32_ge_s)
+                        too_deep = attempt_error(@resume_function_ids[name])
+                        charge(cost.call, block(depth + op(Opcodes::If) + Bytes[BlockVoid] + too_deep + op(Opcodes::End) + attempt_error(name_error(name, 2))))
                       end
                     end
             set_check(name, ctx, 0, charge(cost.fetch, block(store_slot(dst, variable(name, ctx)) + jump(after))), unset)

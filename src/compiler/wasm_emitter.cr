@@ -191,9 +191,17 @@ module CrystalRobots::Compiler
         slots += 1 if node.type.in?(Type::IfHead, Type::ElsifHead, Type::WhenHead, Type::Identifier)
       end
       # plus one assigned-flag slot per distinct assigned name (ResumeCtx#assigned_flags)
+      # (a top-level constant's flag is a WebAssembly global, not a slot)
       assigned = Set(String).new
       program.ast.each_with_index do |node, index|
         assigned << program.lexeme(program.arg(index, 0)) if node.rule.in?(:assign, :opassign)
+      end
+      program.children(program.root).each do |stmt|
+        case program[stmt].rule
+        when :def, :main
+        when :global then top_level_constants(program, program.children(stmt)[4]) { |name| assigned.delete(name) }
+        else              top_level_constants(program, stmt) { |name| assigned.delete(name) }
+        end
       end
       slots += assigned.size
       return "too many locals and temporary values for WebAssembly" if slots >= 500
