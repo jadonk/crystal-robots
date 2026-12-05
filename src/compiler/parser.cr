@@ -60,7 +60,7 @@ module CrystalRobots::Compiler
     # Pass 0 rules, tried in order at the current text position. A nil type
     # drops the match. Operators and words are looked up in the tables.
     # Each anchored at the match's start offset (\G): the lexer matches in
-    # place, `regex.match(text, pos)`, instead of copying the rest of the
+    # place, `regex.match_at_byte_index(text, byte)`, instead of copying the rest of the
     # source for every token (quadratic; 26 MiB of copies for a robot of
     # 10,000 characters, which on wasm32 are never freed).
     LEXICAL = [
@@ -217,11 +217,12 @@ module CrystalRobots::Compiler
     def self.try_lex(p : Program) : Error?
       text = p.text
       layer = [] of Int32
-      pos = 0
-      while pos < text.size
+      pos = 0  # in characters: node positions and error columns
+      byte = 0 # the same place in bytes: where to match, with no scan from the start
+      while byte < text.bytesize
         matched = false
         LEXICAL.each do |(regex, type)|
-          m = regex.match(text, pos)
+          m = regex.match_at_byte_index(text, byte)
           next unless m
           matched = true
           lexeme = m[0]
@@ -235,6 +236,7 @@ module CrystalRobots::Compiler
             layer << p.push(t, pos, lexeme.size, 0, :lex)
           end
           pos += lexeme.size
+          byte += lexeme.bytesize
           break
         end
         unless matched
