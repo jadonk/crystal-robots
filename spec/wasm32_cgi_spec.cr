@@ -96,4 +96,13 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
       report["stdout"].as_s.should eq native.to_s
     end
   end
+
+  # Codex's third review of the battle slice: a pasted robot's decoded
+  # source reached the parser unchecked and trapped.
+  wasm32_it "answers a pasted robot that decodes to invalid UTF-8 with the 400 page" do
+    report = wasm32_cgi(cgi_env("/battle", "oi", "r=target&src=%FF"))
+    report["trapped"].as_bool.should be_false
+    report["exit"].as_i.should eq 0
+    report["stdout"].as_s.should eq "Status: 400 Bad Request\r\nContent-Type: text/plain\r\n\r\n400 Bad Request: source is not valid UTF-8\n"
+  end
 end

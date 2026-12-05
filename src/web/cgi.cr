@@ -396,6 +396,14 @@ module CrystalRobots::Web
       "source is not valid UTF-8"
     end
 
+    # `source_problem` for the battle page's pasted robot, which reaches the
+    # parser when it is not blank and within `PASTE_LIMIT` (`battle_page`).
+    private def pasted_problem(src : String) : String?
+      pasted = src.strip
+      return nil if src.valid_encoding? || pasted.empty? || pasted.size > PASTE_LIMIT
+      "source is not valid UTF-8"
+    end
+
     private def bad_input(problem : String) : Nil
       plain("400 Bad Request", "400 Bad Request: #{problem}")
     end
@@ -450,6 +458,10 @@ module CrystalRobots::Web
       when "battle"
         return login_required unless may_run?
         if (problem = query_problem)
+          return bad_input(problem)
+        end
+        # A pasted robot goes to the parser like /parse's source does.
+        if (problem = pasted_problem(query["src"]? || ""))
           return bad_input(problem)
         end
         reply(battle_page)
