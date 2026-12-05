@@ -67,4 +67,29 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
     report["exit"].as_i.should eq 0
     report["stdout"].as_s.should eq "Status: 400 Bad Request\r\nContent-Type: text/plain\r\n\r\n400 Bad Request: source is not valid UTF-8\n"
   end
+
+  # Battles: on wasm32 the CGI runs matches with `Field#run_stepwise`
+  # (no fibers); natively it keeps `Field#run`. For robots without
+  # top-level code the two agree exactly, so the pages must be identical.
+  # Trunk's wasm32 build ends "FATAL: can't resume a running fiber".
+  [{"a battle", "/battle", "r=counter&r=rabbit&limit=3000"},
+   {"a series", "/battle", "r=counter&r=sniper&limit=3000&matches=3"},
+   {"a tournament's first round", "/tournament", "r=counter&r=rabbit&r=sniper&seed=1&limit=3000"}].each do |(what, path, query)|
+    wasm32_it "runs #{what} without fibers, with the native page" do
+      env = cgi_env(path, "oi", query)
+      if what.includes?("tournament")
+        first = IO::Memory.new
+        CrystalRobots::Web::CGI.new(env, first, IO::Memory.new).serve
+        start = first.to_s.match(/<a href="(.*?)"><button/).not_nil![1]
+        env = cgi_env(path, "oi", HTML.unescape(start.split("?", 2)[1]))
+      end
+      report = wasm32_cgi(env)
+      report["trapped"].as_bool.should be_false
+      report["exit"].as_i.should eq 0
+      native = IO::Memory.new
+      CrystalRobots::Web::CGI.new(env, native, IO::Memory.new).serve
+      native.to_s.should start_with "Status: 200 OK\r\n"
+      report["stdout"].as_s.should eq native.to_s
+    end
+  end
 end

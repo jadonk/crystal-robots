@@ -11,6 +11,7 @@ require "json"
 require "uri"
 require "../compiler"
 require "../battle/field"
+require "../battle/step_robot"
 require "../battle/svg_replay"
 require "../tournament/tournament"
 require "./docs"
@@ -718,7 +719,7 @@ module CrystalRobots::Web
         return series_page(entries, names, saved, pasted, seed, limit, allowed, matches - allowed)
       end
       field = Battle::Field.new(entries, seed: seed, limit: limit, max_frames: ANIM_FRAMES)
-      field.run
+      run_match(field)
       frame_count = field.frames.size
       frame = (q["frame"]?.try(&.to_i?) || frame_count - 1).clamp(0, frame_count - 1)
       cps = (q["cps"]?.try(&.to_i?) || ANIM_CPS).clamp(1, ANIM_CPS_MAX)
@@ -817,7 +818,7 @@ module CrystalRobots::Web
       matches.times do |m|
         s = seed + m
         field = Battle::Field.new(entries, seed: s, limit: limit, max_frames: 2)
-        field.run
+        run_match(field)
         survivors = field.active
         field.robots.each_with_index do |r, i|
           next unless r.active
@@ -1023,11 +1024,23 @@ module CrystalRobots::Web
       sources
     end
 
+    # Runs a match. On wasm32 it is `Field#run_stepwise`, the browser
+    # build's path (src/battle/step_robot.cr): no fibers, which that target
+    # doesn't run, and no raise, which traps there. Natively it stays the
+    # fiber path, `Field#run`. Both share Field's physics.
+    private def run_match(field : Battle::Field) : Battle::Field
+      {% if flag?(:wasm32) %}
+        field.run_stepwise
+      {% else %}
+        field.run
+      {% end %}
+    end
+
     private def tournament_fight(sources : Hash(String, String)) : Tournament::FightFn
       ->(entries : Array(String), seed : UInt64, limit : Int32) {
         battle_entries = entries.map { |n| {n, sources[n]} }
         field = Battle::Field.new(battle_entries, seed: seed, limit: limit.to_i64, max_frames: 2)
-        field.run
+        run_match(field)
         field.winner.try(&.name)
       }
     end
