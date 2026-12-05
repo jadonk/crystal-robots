@@ -206,8 +206,12 @@ module CrystalRobots::Battle
       @done.receive
     end
 
+    def output_full? : Bool
+      @output.size >= MAX_OUTPUT
+    end
+
     def note(line : String) : Nil
-      if @output.size < MAX_OUTPUT
+      unless output_full?
         @output << line
         @output_cycles << @field.current_cycle
       end
@@ -267,7 +271,8 @@ module CrystalRobots::Battle
     end
 
     def puts(value : Compiler::Value) : Nil
-      @robot.note(value.to_s)
+      # past the cap `note` drops the line: don't build its string
+      @robot.note(value.to_s) unless @robot.output_full?
     end
   end
 

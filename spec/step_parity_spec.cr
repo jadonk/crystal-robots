@@ -73,4 +73,50 @@ describe "Field#run_stepwise against Field#run" do
       {what, stepwise}.should eq({what, native})
     end
   end
+
+  # Codex's review of 8162cf195c: the explicit machine unwinds `return`
+  # and `break` through nested loops by markers; this exercises both
+  # inside a call, with `until`, `case` on the call's result, and restarts.
+  it "agrees on return and break through nested loops in a call" do
+    robot = <<-ROBOT
+      def find(n)
+        i = 0
+        while true
+          j = 0
+          until j > 3
+            if i * j == n
+              return i
+            end
+            j += 1
+          end
+          i += 1
+          if i > 5
+            break
+          end
+        end
+        99
+      end
+      main("p") do
+        x = 0
+        while true
+          case find(x)
+          when 99
+            puts 99
+          when 0
+            puts 0
+          else
+            puts x
+          end
+          x += 1
+          if x > 30
+            break
+          end
+        end
+      end
+      ROBOT
+    native, stepwise = both_paths([{"p", robot}, {"target", examples["target"]}], 1_u64, 30_000_i64)
+    stepwise.should eq native
+    native[3][0][7].should_not be_empty # puts lines
+    native[3][0][5].should be > 0       # restarts
+  end
 end

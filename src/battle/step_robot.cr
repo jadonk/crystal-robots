@@ -127,7 +127,6 @@ module CrystalRobots::Battle
         return
       end
       @code = code
-      @program = code.program
       @active = true
       @host = RobotHost.new(self, @field)
     end
@@ -179,7 +178,7 @@ module CrystalRobots::Battle
     # `rand` and its actuator calls included), and globals, constants and
     # functions are rebuilt -- by clearing, so no new storage.
     private def start_attempt : Nil
-      return if @program.nil?
+      return if @code.nil?
       @globals.clear
       @constants.clear
       @functions.clear
@@ -232,7 +231,7 @@ module CrystalRobots::Battle
 
     # Runs tasks until a `Charge` pauses, or the attempt ends.
     private def run_machine : Nil
-      program = @program
+      program = @code.try(&.program)
       return if program.nil?
       until @halted
         task = @tasks.pop? || break
@@ -249,11 +248,11 @@ module CrystalRobots::Battle
           push(Op::TopStore, node)
           charge(@step_costs.store)
         in .top_store?
-          name = text(program, kids(program, kids(program, node)[0])[0])
+          name = text(kids(kids(node)[0])[0])
           @constants[name] = pop_value
           charge(@step_costs.statement)
         in .top_global?
-          @globals[text(program, kids(program, node)[2])] = pop_value
+          @globals[text(kids(node)[2])] = pop_value
         in .top_pop?
           pop_val
           @frames.pop?
@@ -301,7 +300,7 @@ module CrystalRobots::Battle
           @vals << nil
         in .loop_check?
           push(Op::LoopTest, node, task.a)
-          push(Op::Eval, kids(program, kids(program, node)[0])[1])
+          push(Op::Eval, kids(kids(node)[0])[1])
         in .loop_test?
           test = truthy?(pop_value) == (task.a == 1)
           push(Op::LoopBranch, node, task.a, test ? 1 : 0)
@@ -316,7 +315,7 @@ module CrystalRobots::Battle
         in .drop?
           pop_val
         in .body?
-          body = body_of(program, node)
+          body = body_of(node)
           if task.a < body.size
             push(Op::BodyNext, node, task.a)
             push(Op::Exec, body[task.a])
@@ -329,7 +328,7 @@ module CrystalRobots::Battle
         in .call_mark?, .main_mark?
           # markers are only ever unwound to, never run
         in .global_set?
-          @globals[text(program, kids(program, node)[2])] = pop_value
+          @globals[text(kids(node)[2])] = pop_value
           @vals << nil
         in .eval?
           eval(program, node)
@@ -343,7 +342,7 @@ module CrystalRobots::Battle
         in .binop?
           right = pop_value
           left = pop_value
-          if (value = binop(program.type(kids(program, node)[1]), left, right))
+          if (value = binop(program.type(kids(node)[1]), left, right))
             @vals << value
             charge(@step_costs.operator)
           end
@@ -352,7 +351,7 @@ module CrystalRobots::Battle
           push(Op::DoAssign, node)
           charge(@step_costs.store)
         in .do_assign?
-          @vals << assign(text(program, kids(program, node)[0]), pop_value)
+          @vals << assign(text(kids(node)[0]), pop_value)
         in .op_assign?
           right = pop_value
           left = pop_value
@@ -362,24 +361,24 @@ module CrystalRobots::Battle
             charge(@step_costs.fetch + @step_costs.operator + @step_costs.store)
           end
         in .number?
-          number_text = text(program, node)
+          number_text = text(node)
           if (number = number_text.to_i32?)
             @vals << number
           else
             fatal("ArgumentError: Invalid Int32: #{number_text.inspect}")
           end
         in .push_string?
-          @vals << string_literal(program, node)
+          @vals << string_literal(node)
         in .lookup?
-          @vals << lookup(text(program, node))
+          @vals << lookup(text(node))
         in .builtin?
           take_args(task.a)
-          if (value = builtin(text(program, node), @args))
+          if (value = builtin(text(node), @args))
             @vals << value
           end
         in .call_user?
           take_args(task.a)
-          call_user(program, text(program, node), @args)
+          call_user(program, text(node), @args)
         end
       end
     end
@@ -404,7 +403,7 @@ module CrystalRobots::Battle
     # `global` and other statements run in order, the last `main` is the
     # one that runs, after everything else.
     private def top_seq(program : Compiler::Program, index : Int32) : Nil
-      root = kids(program, program.root)
+      root = kids(program.root)
       if index >= root.size
         run_main
         return
@@ -418,12 +417,12 @@ module CrystalRobots::Battle
         @main_node = stmt
       when :global
         push(Op::TopGlobal, stmt)
-        push(Op::Eval, kids(program, stmt)[4])
+        push(Op::Eval, kids(stmt)[4])
       else
-        expr = kids(program, stmt)[0]
+        expr = kids(stmt)[0]
         if program[stmt].rule == :exprstmt && program[expr].rule == :assign
           push(Op::TopConst, stmt)
-          push(Op::Eval, kids(program, expr)[2])
+          push(Op::Eval, kids(expr)[2])
         else
           @frames << @constants
           push(Op::TopPop)
@@ -525,9 +524,9 @@ module CrystalRobots::Battle
       case program[stmt].rule
       when :exprstmt
         push(Op::ExprDone)
-        push(Op::Eval, kids(program, stmt)[0])
+        push(Op::Eval, kids(stmt)[0])
       when :return
-        k = kids(program, stmt)
+        k = kids(stmt)
         push(Op::Return)
         if k.size > 2
           push(Op::Eval, k[1])
@@ -545,10 +544,10 @@ module CrystalRobots::Battle
         push(Op::LoopCheck, stmt, program[stmt].rule == :while ? 1 : 0)
       when :case
         push(Op::CaseStart, stmt)
-        push(Op::Eval, kids(program, kids(program, stmt)[0])[1])
+        push(Op::Eval, kids(kids(stmt)[0])[1])
       when :global
         push(Op::GlobalSet, stmt)
-        push(Op::Eval, kids(program, stmt)[4])
+        push(Op::Eval, kids(stmt)[4])
       when :def
         define_function(program, stmt)
         @vals << nil
@@ -560,14 +559,14 @@ module CrystalRobots::Battle
     # The result so far sits on @vals; the scan stops at the first head
     # after a taken branch, as `Interpreter#exec_if`'s `break if taken`.
     private def if_seq(program : Compiler::Program, stmt : Int32, index : Int32, taken : Bool) : Nil
-      k = kids(program, stmt)
+      k = kids(stmt)
       return if index >= k.size
       child = k[index]
       case program.type(child)
       when Type::IfHead, Type::ElsifHead
         return if taken
         push(Op::IfCond, stmt, index)
-        push(Op::Eval, kids(program, child)[1])
+        push(Op::Eval, kids(child)[1])
       when Type::ElseKeyword
         return if taken
         push(Op::IfSeq, stmt, index + 1, 1)
@@ -586,7 +585,7 @@ module CrystalRobots::Battle
     # @vals holds the subject, then the result so far; `flags` is taken in
     # bit 0 and done in bit 1. At the end the result replaces the subject.
     private def case_seq(program : Compiler::Program, stmt : Int32, index : Int32, flags : Int32) : Nil
-      k = kids(program, stmt)
+      k = kids(stmt)
       taken = flags & 1 == 1
       done = flags & 2 == 2
       if index >= k.size
@@ -601,7 +600,7 @@ module CrystalRobots::Battle
           return
         end
         push(Op::CaseWhen, stmt, index, flags)
-        push(Op::Eval, kids(program, child)[1])
+        push(Op::Eval, kids(child)[1])
       when Type::ElseKeyword
         if done
           finish_case
@@ -633,43 +632,43 @@ module CrystalRobots::Battle
       when :lex
         eval_leaf(program, i)
       when :literal
-        push(Op::PushInt, 0, program.type(kids(program, i)[0]) == Type::TrueKeyword ? 1 : 0)
+        push(Op::PushInt, 0, program.type(kids(i)[0]) == Type::TrueKeyword ? 1 : 0)
         charge(@step_costs.fetch)
       when :paren
-        push(Op::Eval, kids(program, i)[1])
+        push(Op::Eval, kids(i)[1])
       when :neg
         push(Op::Neg)
-        push(Op::Eval, kids(program, i)[1])
+        push(Op::Eval, kids(i)[1])
       when :mul, :add, :cmp, :eq, :and, :or
-        k = kids(program, i)
+        k = kids(i)
         push(Op::Binop, i)
         push(Op::Eval, k[2])
         push(Op::Eval, k[0])
       when :assign
         push(Op::Assign, i)
-        push(Op::Eval, kids(program, i)[2])
+        push(Op::Eval, kids(i)[2])
       when :opassign
         # The left operand is read before the right one is evaluated, and
         # must exist, as in `Interpreter#eval`.
-        name = text(program, kids(program, i)[0])
+        name = text(kids(i)[0])
         unless defined_var?(name)
           runtime_error("undefined variable #{name}")
           return
         end
         @vals << lookup(name)
         push(Op::OpAssign, i)
-        push(Op::Eval, kids(program, i)[2])
+        push(Op::Eval, kids(i)[2])
       when :call0
         push(Op::Builtin, i, 0)
         charge(@step_costs.builtin)
       when :call1, :command1, :call2, :command2
-        args = call_args(program, i, 1)
-        push(Op::Builtin, kids(program, i)[0], args.size)
+        args = call_args(i, 1)
+        push(Op::Builtin, kids(i)[0], args.size)
         charge(@step_costs.builtin)
         args.reverse_each { |arg| push(Op::Eval, arg) }
       when :call
-        args = call_args(program, i, 2)
-        push(Op::CallUser, kids(program, i)[0], args.size)
+        args = call_args(i, 2)
+        push(Op::CallUser, kids(i)[0], args.size)
         charge(@step_costs.call)
         args.reverse_each { |arg| push(Op::Eval, arg) }
       else
@@ -686,7 +685,7 @@ module CrystalRobots::Battle
         push(Op::PushString, i)
         charge(@step_costs.fetch)
       when Type::Identifier
-        name = text(program, i)
+        name = text(i)
         if defined_var?(name)
           push(Op::Lookup, i)
           charge(@step_costs.fetch)
@@ -705,7 +704,7 @@ module CrystalRobots::Battle
     end
 
     private def opassign_op(program : Compiler::Program, i : Int32) : Type
-      case program.type(kids(program, i)[1])
+      case program.type(kids(i)[1])
       when Type::AddAssign then Type::AddOperator
       when Type::SubAssign then Type::SubOperator
       when Type::MulAssign then Type::MulOperator
@@ -823,23 +822,23 @@ module CrystalRobots::Battle
       @code.not_nil!
     end
 
-    private def kids(program : Compiler::Program, i : Int32) : Array(Int32)
+    private def kids(i : Int32) : Array(Int32)
       code.kids(i)
     end
 
-    private def text(program : Compiler::Program, i : Int32) : String
+    private def text(i : Int32) : String
       code.text(i)
     end
 
-    private def string_literal(program : Compiler::Program, i : Int32) : String
+    private def string_literal(i : Int32) : String
       code.string_literal(i)
     end
 
-    private def body_of(program : Compiler::Program, block : Int32) : Array(Int32)
+    private def body_of(block : Int32) : Array(Int32)
       code.body_of(block)
     end
 
-    private def call_args(program : Compiler::Program, i : Int32, from : Int32) : Array(Int32)
+    private def call_args(i : Int32, from : Int32) : Array(Int32)
       code.call_args(i, from)
     end
   end
@@ -849,8 +848,10 @@ module CrystalRobots::Battle
   # and call arguments computed once. Parsing allocates heavily (several
   # MiB for a large robot), and on wasm32 nothing is freed, so a
   # tournament that parsed every robot again for every fight ran out of
-  # memory. Read-only once built, except for the lazy caches.
-  class StepCode
+  # memory. Read-only once built, except for the lazy caches; private to
+  # this module, and robots keep it out of `Robot#program`, so nothing
+  # else can change what other matches share.
+  private class StepCode
     CACHE_MAX = 64
     @@cache = {} of String => StepCode
 
