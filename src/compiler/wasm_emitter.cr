@@ -158,6 +158,24 @@ module CrystalRobots::Compiler
       program.children(stmt).each { |kid| top_level_constants(program, kid, &block) }
     end
 
+    # The first name under `node` assigned or declared as a variable that
+    # is also a function, other than the enclosing function's parameters
+    # (always set, so never resolved to the function).
+    private def self.variable_function_clash(program : Program, node : Int32, functions : Set(String), params : Set(String)) : String?
+      target = if program[node].rule.in?(:assign, :opassign)
+                 program.lexeme(program.arg(node, 0))
+               elsif program[node].rule == :global
+                 program.lexeme(program.children(node)[2])
+               end
+      return target if target && functions.includes?(target) && !params.includes?(target)
+      program.children(node).each do |kid|
+        if (found = variable_function_clash(program, kid, functions, params))
+          return found
+        end
+      end
+      nil
+    end
+
     def self.resumable_problem(program : Program) : String?
       headings = Set(Int32).new
       program.children(program.root).each do |stmt|
@@ -168,14 +186,15 @@ module CrystalRobots::Compiler
       # cannot tell apart, so it runs on the interpreter.
       functions = program.children(program.root).select { |s| program[s].rule == :def }
         .map { |s| program.lexeme(program.children(program.arg(s, 0))[1]) }.to_set
-      program.ast.each_with_index do |node, index|
-        target = if node.rule.in?(:assign, :opassign)
-                   program.lexeme(program.arg(index, 0))
-                 elsif node.rule == :global
-                   program.lexeme(program.children(index)[2])
-                 end
-        return "#{target} is both a variable and a function" if target && functions.includes?(target)
+      clash = nil
+      program.children(program.root).each do |stmt|
+        params = Set(String).new
+        if program[stmt].rule == :def
+          program.children(program.arg(stmt, 0)).select { |i| program.type(i) == Type::Identifier }[1..].each { |i| params << program.lexeme(i) }
+        end
+        clash ||= variable_function_clash(program, stmt, functions, params)
       end
+      return "#{clash} is both a variable and a function" if clash
       slots = 0
       program.ast.each_with_index do |node, index|
         if node.level == 0 && node.type == Type::String && !headings.any? { |head| program.children(head).includes?(index) }
@@ -305,9 +324,12 @@ module CrystalRobots::Compiler
           @arity[name] = idents.size - 1
         when :global
           @globals << @program.lexeme(@program.children(stmt)[2])
-        when :main
-        else
-          WASM_Emitter.top_level_constants(@program, stmt) { |name| @globals << name unless @globals.includes?(name) }
+        when :exprstmt
+          expr = @program.arg(stmt, 0)
+          if @program[expr].rule == :assign
+            name = @program.lexeme(@program.arg(expr, 0))
+            @globals << name unless @globals.includes?(name)
+          end
         end
       end
     end

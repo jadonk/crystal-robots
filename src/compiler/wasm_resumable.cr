@@ -361,6 +361,16 @@ module CrystalRobots::Compiler
       end
     end
 
+    # Names assigned in top-level code become constants, as in `Interpreter`,
+    # and WebAssembly globals of this (resumable) module. The plain emitter
+    # keeps its own, narrower list.
+    private def resume_constant(node : Int32) : Nil
+      WASM_Emitter.top_level_constants(@program, node) do |name|
+        @resume_constants << name
+        @globals << name unless @globals.includes?(name)
+      end
+    end
+
     private def resumable_wasm : Bytes
       @resume_blocks = [] of Bytes
       @resume_entries = {} of String => Int32
@@ -371,9 +381,11 @@ module CrystalRobots::Compiler
         case @program[stmt].rule
         when :global
           @resume_globals << @program.lexeme(@program.children(stmt)[2])
+          # an assignment in the initializer runs at top level: a constant
+          resume_constant(@program.children(stmt)[4])
         when :def, :main
         else
-          WASM_Emitter.top_level_constants(@program, stmt) { |name| @resume_constants << name }
+          resume_constant(stmt)
         end
       end
       @functions.each_with_index do |name, i|

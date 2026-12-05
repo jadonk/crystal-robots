@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
-import { battle, prepareRobotModules, tournament } from "../../site/wasi-shim.js";
+import { battle, prepareRobotModules, resumable, tournament } from "../../site/wasi-shim.js";
 
 const module = await WebAssembly.compile(await readFile(process.argv[2]));
 const catalog = JSON.parse(await readFile("site/robots.json", "utf8"));
@@ -70,6 +70,8 @@ for (const robot of [
   { name: "earlyconstant", source: 'def f()\n  k\nend\nputs f()\nk = 3\nmain("earlyconstant") do\n  puts k\n  sleep\nend\n' },
   { name: "setlater", source: 'main("setlater") do\n  y = 0\n  while true\n    if y > 2\n      z = y\n    end\n    y += 1\n    if y > 4\n      puts z\n    end\n    sleep\n  end\nend\n' },
   { name: "nestedconstant", source: 'if speed == 0\n  k = 5\nend\nmain("nestedconstant") do\n  if speed > 0\n    k = 1\n  end\n  puts k\n  sleep\nend\n' },
+  { name: "initconstant", source: 'global(g, k = 5)\nmain("initconstant") do\n  if speed > 0\n    k = 1\n  end\n  puts k\n  sleep\nend\n' },
+  { name: "paramname", source: 'def f()\n  1\nend\ndef adjust(f)\n  f += 1\n  f\nend\nmain("paramname") do\n  puts adjust(2)\n  sleep\nend\n' },
   { name: "deeperror", source: 'puts 7\ndef down(n)\n  down(n + 1)\nend\nmain("deeperror") do\n  down(0)\nend\n' },
   { name: "toprand", source: 'drive(rand(360), 50)\nglobal(g, rand(100))\nmain("toprand") do\n  puts g\n  sleep\nend\n' },
 ]) {
@@ -88,6 +90,8 @@ for (const robot of [
 {
   const clash = { name: "clash", source: 'def f()\n  7\nend\nmain("clash") do\n  if speed > 0\n    f = 1\n  end\n  puts f\n  sleep\nend\n' };
   const robots = [clash, target];
+  const refusal = await resumable(module, clash.source);
+  assert(!refusal.trapped && /both a variable and a function/.test(refusal.error || ""), `clash was not refused before compiling: ${JSON.stringify(refusal).slice(0, 200)}`);
   const modules = await prepareRobotModules(module, robots);
   assert(modules[0] === null, "clash compiled instead of falling back");
   const compiled = await battle(module, robots, 1, 600, 300, { engine: "compiled", robotModules: modules, maxFrames: 50 });
