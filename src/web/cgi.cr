@@ -52,7 +52,18 @@ module CrystalRobots::Web
     getter pages : Hash(String, String)
     getter names : Array(String)
 
-    def initialize(@pages : Hash(String, String), @limit : Int32 = 20_000, @error : String? = nil)
+    # Why saved robots are off on this host, shown wherever they would be.
+    OFF_REASON = "this server runs crystal-robots as a WebAssembly app, and reading saved robots needs the host's query call, which is not available yet"
+
+    # Saved robots switched off, with the reason pages show: not a failure,
+    # and not an empty list either.
+    getter off : String?
+
+    def self.switched_off(reason : String = OFF_REASON) : WikiRobots
+      new({} of String => String, off: reason)
+    end
+
+    def initialize(@pages : Hash(String, String), @limit : Int32 = 20_000, @error : String? = nil, @off : String? = nil)
       @names = @pages.keys.select { |n| n =~ NAME }.sort
     end
 
@@ -63,12 +74,13 @@ module CrystalRobots::Web
 
     # The deployed repository, if Fossil told us where it is.
     def self.for_repository(repository : String?) : WikiRobots
-      return new({} of String => String) unless repository && !repository.empty?
       {% if flag?(:wasm32) %}
         # No programs run here, and Process.run would trap. Under the WASM
-        # host API the read becomes its `query` call, not yet wired.
-        failed("this wasm32 build cannot read saved robots yet: it needs the WASM host API's query call")
+        # host API the read becomes its `query` call, not yet wired: until
+        # then saved robots are off, and the pages say so.
+        switched_off
       {% else %}
+        return new({} of String => String) unless repository && !repository.empty?
         return new({} of String => String) unless File.exists?(repository)
         rows = fossil(["sql", "--readonly", "-R", repository, QUERY])
         rows.is_a?(QueryError) ? failed(rows.message) : new(parse_rows(rows))
@@ -403,6 +415,22 @@ module CrystalRobots::Web
       pasted.size > PASTE_LIMIT ? "" : pasted
     end
 
+    def saved_off_note(reason : String) : String
+      "Saved robots are off: #{reason}."
+    end
+
+    # A page that needs saved robots while they are off: the reason, as a
+    # 503, never an empty or partial page.
+    private def saved_off_page : Nil
+      reply("# Saved robots are off\n\n#{saved_off_note(wiki.off || "")}\n\nThe built-in example robots still work. Return to the [overview](#{link_base}).\n", "503 Service Unavailable")
+    end
+
+    # A battle or tournament that asks for saved robots (`w=`) while they
+    # are off gets that page, not a match without them.
+    private def asks_for_off_robots? : Bool
+      !query.fetch_all("w").empty? && wiki_visible? && !wiki.off.nil?
+    end
+
     private def bad_input(problem : String) : Nil
       plain("400 Bad Request", "400 Bad Request: #{problem}")
     end
@@ -459,6 +487,7 @@ module CrystalRobots::Web
         if (problem = query_problem)
           return bad_input(problem)
         end
+        return saved_off_page if asks_for_off_robots?
         # A pasted robot goes to the parser, so it is checked as /parse's is.
         unless pasted_source(query).valid_encoding?
           return bad_input("source is not valid UTF-8")
@@ -468,6 +497,7 @@ module CrystalRobots::Web
         if (problem = query_problem)
           return bad_input(problem)
         end
+        return saved_off_page if asks_for_off_robots?
         entrants = tournament_entrants(query)
         if (error = read_failure)
           return read_failed_page(error)
@@ -488,6 +518,7 @@ module CrystalRobots::Web
       when /\Awiki\/(.+)\z/
         return login_required unless may_run?
         return forbidden unless wiki_visible?
+        return saved_off_page if wiki.off
         name = URI.decode($1)
         if (src = wiki.source(name))
           reply(wiki_page(name, src))
@@ -506,6 +537,9 @@ module CrystalRobots::Web
         # this route and shows the bundled examples only.
         return login_required unless may_run?
         return forbidden unless wiki_visible?
+        if (off = wiki.off)
+          return plain("503 Service Unavailable", saved_off_note(off))
+        end
         reply_json(wiki.names.map { |n| {name: n, source: wiki.source(n) || ""} }.to_json)
       else
         not_found
@@ -614,7 +648,9 @@ module CrystalRobots::Web
         end
         if wiki_visible?
           md << "\n## Saved robots\n\n"
-          if wiki.names.empty?
+          if (off = wiki.off)
+            md << saved_off_note(off) << "\n"
+          elsif wiki.names.empty?
             md << "None yet. Create a wiki page named `robot/<name>` whose Markdown holds exactly one code block, and it appears here and in the battle picker.\n"
           else
             md << "Wiki pages named `robot/<name>` whose one code block is the robot. "
@@ -755,7 +791,9 @@ module CrystalRobots::Web
           md << "<label><input type=\"checkbox\" name=\"r\" value=\"#{name}\"#{checked}> #{name}</label> "
           md << "<a href=\"#{form_base}/examples/#{name}\">view</a><br>\n"
         end
-        if wiki_visible? && !wiki.names.empty?
+        if wiki_visible? && (off = wiki.off)
+          md << "<p>" << HTML.escape(saved_off_note(off)) << "</p>\n"
+        elsif wiki_visible? && !wiki.names.empty?
           md << "<p>Saved robots (wiki pages <code>robot/&lt;name&gt;</code>):</p>\n"
           wiki.names.each do |name|
             checked = picked.includes?(name) ? " checked" : ""
@@ -914,7 +952,9 @@ module CrystalRobots::Web
         md << "<form method=\"get\" action=\"#{form_base}/tournament\">\n"
         md << "<p>Built-in examples:</p>\n"
         all_examples.each { |name| md << big_checkbox("r", name, picked.includes?(name)) }
-        if wiki_visible? && !all_saved.empty?
+        if wiki_visible? && (off = wiki.off)
+          md << "<p>" << HTML.escape(saved_off_note(off)) << "</p>\n"
+        elsif wiki_visible? && !all_saved.empty?
           md << "<p>Saved robots:</p>\n"
           all_saved.each { |name| md << big_checkbox("w", name, picked.includes?(name)) }
         end

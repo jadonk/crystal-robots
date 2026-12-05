@@ -52,13 +52,13 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
     page.should eq native.to_s
   end
 
-  wasm32_it "answers a failed read of the saved robots with the app's 500 page" do
+  wasm32_it "says saved robots are off, with the reason, instead of reading them" do
     report = wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"))
     report["trapped"].as_bool.should be_false
     report["exit"].as_i.should eq 0
     page = report["stdout"].as_s
-    page.should start_with "Status: 500 Internal Server Error\r\nContent-Type: text/plain\r\n\r\n"
-    page.should contain "saved robots: this wasm32 build cannot read saved robots yet"
+    page.should start_with "Status: 503 Service Unavailable\r\nContent-Type: text/plain\r\n\r\n"
+    page.should contain "Saved robots are off: this server runs crystal-robots as a WebAssembly app"
   end
 
   wasm32_it "answers a source that decodes to invalid UTF-8 with the 400 page" do
