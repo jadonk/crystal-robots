@@ -65,9 +65,21 @@ async function loadRobots() {
   examples.forEach((r) => robots.push({ ...r, group: "Examples" }));
 
   if (wikiBase) {
+    // When the server cannot offer saved robots it says why (for example
+    // "Saved robots are off: ..."); show that rather than hiding it.
+    const savedNote = document.getElementById("saved-note");
     const saved = await fetch(`${wikiBase.replace(/\/$/, "")}/wiki-robots.json`, { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : []))
-      .catch(() => []);
+      .then(async (r) => {
+        if (r.ok) return r.json();
+        savedNote.textContent = (await r.text()).trim() || `Saved robots could not be loaded (HTTP ${r.status}).`;
+        savedNote.hidden = false;
+        return [];
+      })
+      .catch(() => {
+        savedNote.textContent = "Saved robots could not be loaded.";
+        savedNote.hidden = false;
+        return [];
+      });
     saved.forEach((r) => robots.push({ ...r, group: "Saved (wiki)" }));
   }
 

@@ -487,11 +487,11 @@ module CrystalRobots::Web
         if (problem = query_problem)
           return bad_input(problem)
         end
-        return saved_off_page if asks_for_off_robots?
         # A pasted robot goes to the parser, so it is checked as /parse's is.
         unless pasted_source(query).valid_encoding?
           return bad_input("source is not valid UTF-8")
         end
+        return saved_off_page if asks_for_off_robots?
         reply(battle_page)
       when "tournament"
         if (problem = query_problem)
@@ -678,7 +678,8 @@ module CrystalRobots::Web
         end
         md << "\n## Editor\n\n[Build your own robot](#{EDITOR_URL}) in the browser: fork an example, get checked as you type, "
         md << "and fight it, all client-side, no server round trip.\n\n"
-        md << "\n## Tournament\n\n[Pick robots and run a tournament](#{base}/tournament): every saved robot and example can enter, pools then a bracket, one champion.\n\n"
+        who = wiki_visible? && wiki.off.nil? ? "every saved robot and example" : "every example robot"
+        md << "\n## Tournament\n\n[Pick robots and run a tournament](#{base}/tournament): #{who} can enter, pools then a bracket, one champion.\n\n"
         md << "See [docs/PARSER.md](/doc/trunk/docs/PARSER.md) for how the passes work, "
         md << "[docs/PLAN.md](/doc/trunk/docs/PLAN.md) for what comes next"
         md << (Docs.built? ? ", and the [API reference](#{base}/docs/index.html) for the robot builtins and the compiler.\n" : ".\n")

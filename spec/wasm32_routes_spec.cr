@@ -13,10 +13,14 @@ require "json"
 private ROUTE_MEMORY_MAX = 128_i64 * 1024 * 1024
 private ROUTE_TIME_MAX   = 60.0
 
-private def route_env(path : String, query : String, caps : String, user : String) : Hash(String, String)
-  {
+# A request: what it is, path, query, capabilities, user, and a POST body
+# (nil for a GET).
+private alias Route = {String, String, String, String, String, String?}
+
+private def route_env(path : String, query : String, caps : String, user : String, body : String?) : Hash(String, String)
+  env = {
     "GATEWAY_INTERFACE"   => "CGI/1.1",
-    "REQUEST_METHOD"      => "GET",
+    "REQUEST_METHOD"      => body ? "POST" : "GET",
     "PATH_INFO"           => path,
     "QUERY_STRING"        => query,
     "SCRIPT_NAME"         => "/ext/robots",
@@ -24,92 +28,118 @@ private def route_env(path : String, query : String, caps : String, user : Strin
     "FOSSIL_USER"         => user,
     "FOSSIL_REPOSITORY"   => "crystal-robots",
   }
+  if body
+    env["CONTENT_LENGTH"] = body.bytesize.to_s
+    env["CONTENT_TYPE"] = "application/x-www-form-urlencoded"
+  end
+  env
 end
 
 # The native page with saved robots off, as the WebAssembly build has them.
-private def native_page(env : Hash(String, String)) : String
+private def native_page(env : Hash(String, String), body : String? = nil) : String
   page = IO::Memory.new
-  cgi = CrystalRobots::Web::CGI.new(env, page, IO::Memory.new)
+  cgi = CrystalRobots::Web::CGI.new(env, page, IO::Memory.new(body || ""))
   cgi.wiki = CrystalRobots::Web::WikiRobots.switched_off
   cgi.serve
   page.to_s
 end
 
-# The links a tournament page offers to its next stage, until the champion.
+private def tournament_page(query : String) : String
+  native_page(route_env("/tournament", query, "oi", "u", nil))
+end
+
+# The queries of a tournament's stages, from its form to the champion.
 private def tournament_stages(start_query : String) : Array(String)
   stages = [start_query]
-  page = native_page(route_env("/tournament", start_query, "oi", "u"))
-  link = page.match(/<a href="[^"?]*\?([^"]*)"><button/).try { |m| HTML.unescape(m[1]) }
+  link = tournament_page(start_query).match(/<a href="[^"?]*\?([^"]*)"><button/).try { |m| HTML.unescape(m[1]) }
   while link && stages.size < 12
     stages << link
-    page = native_page(route_env("/tournament", link, "oi", "u"))
-    link = page.match(/\[Run next round[^\]]*\]\([^)?]*\?([^)]*)\)/).try { |m| m[1] }
+    link = tournament_page(link).match(/\[Run next round[^\]]*\]\([^)?]*\?([^)]*)\)/).try { |m| m[1] }
   end
   stages
 end
 
+private OFF_ROUTES = {"battle asking for a saved robot", "tournament asking for a saved robot", "saved robot page", "saved robots list"}
+
 private ROUTES = [
-  {"overview", "", "", "oij", "u"},
-  {"overview, signed out", "", "", "oh", "nobody"},
-  {"version", "version", "", "oi", "u"},
-  {"docs", "docs", "", "oi", "u"},
-  {"docs page", "docs/index.html", "", "oi", "u"},
-  {"example page", "examples/sniper", "", "oi", "u"},
-  {"unknown page", "nowhere", "", "oi", "u"},
-  {"parse form", "parse", "", "oi", "u"},
-  {"parse a robot", "parse", "src=" + URI.encode_www_form(CrystalRobots::Web::EXAMPLES["counter"]), "oi", "u"},
-  {"parse, signed out", "parse", "", "oh", "nobody"},
-  {"battle form", "battle", "", "oij", "u"},
-  {"battle", "battle", "r=counter&r=rabbit", "oij", "u"},
-  {"battle, four robots, longest", "battle", "r=counter&r=rabbit&r=rook&r=sniper&limit=500000", "oij", "u"},
-  {"battle, four robots, all 500,000 cycles", "battle", "r=target&r=target&r=target&r=target&limit=500000", "oij", "u"},
-  {"series, ten matches", "battle", "r=sniper&r=rook&limit=60000&matches=10", "oij", "u"},
-  {"battle asking for a saved robot", "battle", "r=counter&w=mine", "oij", "u"},
-  {"tournament form", "tournament", "", "oij", "u"},
-  {"tournament asking for a saved robot", "tournament", "r=counter&r=rabbit&w=mine", "oij", "u"},
-  {"saved robot page", "wiki/mine", "", "oij", "u"},
-  {"saved robots list", "wiki-robots.json", "", "oij", "u"},
-]
+  {"overview", "", "", "oij", "u", nil},
+  {"overview, signed out", "", "", "oh", "nobody", nil},
+  {"version", "version", "", "oi", "u", nil},
+  {"docs", "docs", "", "oi", "u", nil},
+  {"docs page", "docs/index.html", "", "oi", "u", nil},
+  {"example page", "examples/sniper", "", "oi", "u", nil},
+  {"unknown page", "nowhere", "", "oi", "u", nil},
+  {"parse form", "parse", "", "oi", "u", nil},
+  {"parse a robot", "parse", "src=" + URI.encode_www_form(CrystalRobots::Web::EXAMPLES["counter"]), "oi", "u", nil},
+  {"parse, POST (redirects)", "parse", "", "oi", "u", "source=" + URI.encode_www_form(CrystalRobots::Web::EXAMPLES["target"])},
+  {"parse, POST past the paste limit (rendered)", "parse", "", "oi", "u", "source=" + URI.encode_www_form("# padding\n" * 700 + CrystalRobots::Web::EXAMPLES["counter"])},
+  {"parse, signed out", "parse", "", "oh", "nobody", nil},
+  {"battle form", "battle", "", "oij", "u", nil},
+  {"battle", "battle", "r=counter&r=rabbit", "oij", "u", nil},
+  {"battle, four robots, longest", "battle", "r=counter&r=rabbit&r=rook&r=sniper&limit=500000", "oij", "u", nil},
+  {"battle, four robots, all 500,000 cycles", "battle", "r=target&r=target&r=target&r=target&limit=500000", "oij", "u", nil},
+  {"series, ten matches", "battle", "r=sniper&r=rook&limit=60000&matches=10", "oij", "u", nil},
+  {"series, all 600,000 cycles", "battle", "r=target&r=target&r=target&r=target&limit=60000&matches=10", "oij", "u", nil},
+  {"battle asking for a saved robot", "battle", "r=counter&w=mine", "oij", "u", nil},
+  {"tournament form", "tournament", "", "oij", "u", nil},
+  {"tournament asking for a saved robot", "tournament", "r=counter&r=rabbit&w=mine", "oij", "u", nil},
+  {"saved robot page", "wiki/mine", "", "oij", "u", nil},
+  {"saved robots list", "wiki-robots.json", "", "oij", "u", nil},
+] of Route
 
 describe "Fossil CGI routes (wasm32-unknown-wasi, saved robots off)" do
-  routes = ROUTES.map { |(what, path, query, caps, user)| {what, "/" + path, query, caps, user} }
+  routes = ROUTES.map { |(what, path, query, caps, user, body)| {what, "/" + path, query, caps, user, body} }
   {% if flag?(:crd_wasm32) %}
-    all = %w[counter rabbit rook sniper target test].map { |n| "r=#{n}" }.join("&")
-    stages = tournament_stages("#{all}&seed=1&limit=30000")
+    names = %w[counter rabbit rook sniper target test]
+    stages = tournament_stages(names.map { |n| "r=#{n}" }.join("&") + "&seed=1&limit=30000")
     # the last stage must be the champion's page, or the ladder was cut short
-    raise "tournament did not reach its champion" unless native_page(route_env("/tournament", stages.last, "oi", "u")).includes?("hampion")
-    stages.each_with_index do |query, k|
-      routes << {"tournament, stage #{k}", "/tournament", query, "oi", "u"}
-    end
+    raise "tournament did not reach its champion" unless tournament_page(stages.last).includes?("wins the Tournament!")
+    stages.each_with_index { |query, k| routes << {"tournament, stage #{k}", "/tournament", query, "oi", "u", nil} }
+    # the most work one request may do: 32 entrants' pools at the cycle
+    # budget (pairs times limit within SERIES_CYCLE_MAX)
+    pairs = CrystalRobots::Tournament.pool_sizes(32).sum { |n| n * (n - 1) // 2 }
+    limit = (CrystalRobots::Web::CGI::SERIES_CYCLE_MAX // pairs).to_i32
+    biggest = tournament_stages((0...32).map { |k| "r=#{names[k % names.size]}" }.join("&") + "&seed=1&limit=#{limit}")
+    raise "32-entrant tournament did not start" unless biggest.size > 1
+    routes << {"tournament, 32 entrants, pools at the cycle budget (limit #{limit})", "/tournament", biggest[1], "oi", "u", nil}
   {% end %}
 
   wasm32_it "serves every route as native does, within 128 MiB and 60 s" do
     {% if flag?(:crd_wasm32) %}
       puts "\n| Route | Status | Same as native | Time | Peak memory |\n| --- | --- | --- | --- | --- |"
-      routes.each do |(what, path, query, caps, user)|
-        env = route_env(path, query, caps, user)
-        body = File.tempfile("crd-route")
-        args = ["spec/support/wasm32_cgi_check.mjs", "bin/crystal-robots-cgi.wasm", body.path] + env.map { |k, v| "#{k}=#{v}" }
+      routes.each do |(what, path, query, caps, user, body)|
+        env = route_env(path, query, caps, user, body)
+        body_file = File.tempfile("crd-route")
+        body_file.print(body || "")
+        body_file.flush
+        # a guest that hangs is cut off past the limit instead of stalling the run
+        args = ["70", "node", "spec/support/wasm32_cgi_check.mjs", "bin/crystal-robots-cgi.wasm", body_file.path] + env.map { |k, v| "#{k}=#{v}" }
         output = IO::Memory.new
         started = Time.instant
-        status = Process.run("node", args, output: output, error: Process::Redirect::Close)
+        status = Process.run("timeout", args, output: output, error: Process::Redirect::Close)
         seconds = (Time.instant - started).total_seconds
-        body.delete
-        status.success?.should be_true
+        body_file.delete
+        {what, status.success?}.should eq({what, true})
         report = JSON.parse(output.to_s)
         page = report["stdout"].as_s
-        native = native_page(env)
+        native = native_page(env, body)
         same = page == native
         memory = report["memory_bytes"].as_i64
         puts "| #{what} | #{page[/\AStatus: ([^\r]*)/, 1]? || "?"} | #{same ? "yes" : "NO"} | #{(seconds * 1000).round.to_i} ms | #{(memory / 1048576.0).round(1)} MiB |"
         {what, report["trapped"].as_bool}.should eq({what, false})
+        {what, report["exit"].as_i?}.should eq({what, 0})
         {what, same}.should eq({what, true})
+        {what, memory < ROUTE_MEMORY_MAX}.should eq({what, true})
+        {what, seconds < ROUTE_TIME_MAX}.should eq({what, true})
         # pages that would list saved robots say they are off, and why
         if {"overview", "battle form", "tournament form"}.includes?(what)
           {what, page.includes?("Saved robots are off: ")}.should eq({what, true})
         end
-        {what, memory < ROUTE_MEMORY_MAX}.should eq({what, true})
-        {what, seconds < ROUTE_TIME_MAX}.should eq({what, true})
+        # requests that need saved robots get a 503 with the reason
+        if OFF_ROUTES.includes?(what)
+          {what, page.starts_with?("Status: 503 Service Unavailable\r\n")}.should eq({what, true})
+          {what, page.includes?(CrystalRobots::Web::WikiRobots::OFF_REASON)}.should eq({what, true})
+        end
       end
     {% end %}
   end
