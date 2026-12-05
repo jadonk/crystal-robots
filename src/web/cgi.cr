@@ -364,13 +364,14 @@ module CrystalRobots::Web
     # A POST's body, once `body_problem` has read it.
     getter body : String = ""
 
-    # Query and form values must be valid UTF-8, raw and decoded, before
-    # anything looks at them. The routes that read them check where they
-    # did before, after their permission checks, and answer the 400 page
-    # (`bad_input`) from the result: returned, not raised, since on wasm32
-    # a `raise` traps the instance (`src/browser.cr`).
+    # The raw query and body must be valid UTF-8 before anything looks at
+    # them. The routes that read them check where they always did, after
+    # their permission checks, and answer the 400 page (`bad_input`) from
+    # the result: returned, not raised, since on wasm32 a `raise` traps the
+    # instance (`src/browser.cr`). A robot's decoded source is checked on
+    # its own, in the parse route.
     private def query_problem : String?
-      "request is not valid UTF-8" unless utf8_form?(env["QUERY_STRING"]? || "")
+      "request is not valid UTF-8" unless (env["QUERY_STRING"]? || "").valid_encoding?
     end
 
     # Reads the body into `body`, or says why it gets a 400.
@@ -381,14 +382,8 @@ module CrystalRobots::Web
       buffer = Bytes.new(length)
       read = @in.read_fully?(buffer) || 0
       @body = String.new(buffer[0, read])
-      return "request body is not valid UTF-8" unless utf8_form?(@body)
+      return "request body is not valid UTF-8" unless @body.valid_encoding?
       nil
-    end
-
-    private def utf8_form?(raw : String) : Bool
-      return false unless raw.valid_encoding?
-      HTTP::Params.parse(raw).each { |key, value| return false unless key.valid_encoding? && value.valid_encoding? }
-      true
     end
 
     private def bad_input(problem : String) : Nil
@@ -421,6 +416,7 @@ module CrystalRobots::Web
         end
         if method == "POST"
           source = HTTP::Params.parse(body)["source"]? || ""
+          return bad_input("source is not valid UTF-8") unless source.valid_encoding?
           # A source this small round-trips through a GET like a pasted
           # battle robot does (`PASTE_LIMIT`, "travels in the battle page's
           # links"): redirecting there means the address bar, refresh and
@@ -433,7 +429,9 @@ module CrystalRobots::Web
             reply(parse_page(source))
           end
         else
-          reply(parse_page(query["src"]? || ""))
+          source = query["src"]? || ""
+          return bad_input("source is not valid UTF-8") unless source.valid_encoding?
+          reply(parse_page(source))
         end
       when "battle"
         return login_required unless may_run?
@@ -446,6 +444,9 @@ module CrystalRobots::Web
           return bad_input(problem)
         end
         entrants = tournament_entrants(query)
+        if (error = read_failure)
+          return read_failed_page(error)
+        end
         if entrants.empty?
           reply(tournament_form(query.fetch_all("pick")))
         else
@@ -857,7 +858,6 @@ module CrystalRobots::Web
     private def tournament_entrants(q : HTTP::Params) : Array(String)
       ex = q.fetch_all("r").select { |n| EXAMPLES.has_key?(n) }
       saved = wiki_visible? ? q.fetch_all("w").select { |n| wiki.names.includes?(n) } : [] of String
-      return [] of String if read_failure # stop here: `reply` sends the 500 page
       order_entrants((ex + saved).first(TOURNAMENT_ENTRANTS_MAX), q["order"]?)
     end
 

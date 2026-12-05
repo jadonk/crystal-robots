@@ -65,6 +65,6 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
     report = wasm32_cgi(cgi_env("/parse", "oi", "src=%FF"))
     report["trapped"].as_bool.should be_false
     report["exit"].as_i.should eq 0
-    report["stdout"].as_s.should eq "Status: 400 Bad Request\r\nContent-Type: text/plain\r\n\r\n400 Bad Request: request is not valid UTF-8\n"
+    report["stdout"].as_s.should eq "Status: 400 Bad Request\r\nContent-Type: text/plain\r\n\r\n400 Bad Request: source is not valid UTF-8\n"
   end
 end

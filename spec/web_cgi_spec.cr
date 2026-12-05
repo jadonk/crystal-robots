@@ -842,5 +842,11 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
   it "checks input only where the route reads it, after the permission check" do
     run_cgi("o", "/version", "GET", "ignored=%FF").should start_with "Status: 200 OK"
     run_cgi("o", "/parse", "POST", "", "source=" + "x" * 70_000).should start_with "Status: 403 Forbidden"
+    # Codex's third review: a field nobody reads may decode to invalid
+    # UTF-8; only the robot source is checked decoded.
+    run_cgi("oi", "/parse", "GET", "src=puts+1&ignored=%FF").should start_with "Status: 200 OK"
+    run_cgi("oi", "/parse", "POST", "", "source=puts+1&ignored=%FF").should start_with "Status: 302"
+    run_cgi("oi", "/parse", "POST", "", "source=%FF").should start_with "Status: 400 Bad Request"
+    run_cgi("oj", "/tournament", "GET", "r=counter&r=rabbit&r=rook&ignored=%FF").should start_with "Status: 403 Forbidden"
   end
 end
