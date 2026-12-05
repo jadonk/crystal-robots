@@ -22,7 +22,8 @@ require "./field"
 # The technique: an explicit machine instead of recursion. `@tasks` is a
 # stack of `Task` structs (what to do next) and `@vals` a stack of values
 # (results waiting for their consumer); both are reused, as are call
-# frames (`@frame_pool`) and every per-node lookup (`kids`, `text`, ...),
+# frames (`@@frame_pool`, shared by every robot, since matches run one at
+# a time) and every per-node lookup (`kids`, `text`, ...),
 # so after warming up a match allocates nothing but what a robot itself
 # produces (its `puts` lines, its error notes). Each task does what one
 # step of `Interpreter`'s recursion does, in the same order. A `Charge`
@@ -100,7 +101,10 @@ module CrystalRobots::Battle
     @constants = {} of String => Value
     @functions = {} of String => StepFunction
     @frames = [] of Hash(String, Value)
-    @frame_pool = [] of Hash(String, Value)
+    # Call frames not in use, shared by all robots: each match's robots are
+    # new, and a pool of their own would allocate its frames afresh every
+    # fight. A robot gives its frames back when its match ends.
+    @@frame_pool = [] of Hash(String, Value)
     @tasks = [] of Task
     @vals = [] of Value?
     @args = [] of Value
@@ -506,14 +510,30 @@ module CrystalRobots::Battle
       fatal("CrystalRobots::Compiler::Interpreter::BreakSignal: break")
     end
 
+    # At the end of a match: frames back to the shared pool.
+    def finish_stepwise : Nil
+      @frames.each { |frame| release_frame(frame) }
+      @frames.clear
+      @tasks.clear
+      @vals.clear
+    end
+
+    # The robot's program as its own tree, parsed afresh: step robots share
+    # one through `StepCode`, which must stay unchanged for other matches.
+    def program : Compiler::Program?
+      return @program unless @code
+      program = Compiler::Program.new(@source)
+      Compiler::Parser.try_parse(program) ? nil : program
+    end
+
     private def take_frame : Hash(String, Value)
-      @frame_pool.pop? || {} of String => Value
+      @@frame_pool.pop? || {} of String => Value
     end
 
     private def release_frame(frame : Hash(String, Value)?) : Nil
       return if frame.nil? || frame.same?(@constants) || frame.same?(@globals)
       frame.clear
-      @frame_pool << frame
+      @@frame_pool << frame
     end
 
     # ---- statements ----
@@ -996,6 +1016,7 @@ module CrystalRobots::Battle
       end
       @cycles = c
       record(c)
+      @robots.each(&.finish_stepwise)
       self
     end
   end

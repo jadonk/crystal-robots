@@ -160,4 +160,14 @@ describe "Field#run_stepwise against Field#run" do
         .should eq({full.winner.try(&.name), full.cycles, full.robots.map { |r| {r.x, r.y, r.damage, r.error, r.restarts} }})
     end
   end
+
+  # Step robots share one parse (StepCode); Robot#program still gives each
+  # caller its own tree, so changing it cannot touch other matches.
+  it "gives each step robot its own program tree" do
+    field = CrystalRobots::Battle::Field.new([{"a", examples["counter"]}, {"b", examples["counter"]}], limit: 300_i64).run_stepwise
+    a = field.robots[0].program.not_nil!
+    b = field.robots[1].program.not_nil!
+    a.same?(b).should be_false
+    a.derivation.should eq b.derivation
+  end
 end
