@@ -73,6 +73,10 @@ private ROUTES = [
   {"parse a robot", "parse", "src=" + URI.encode_www_form(CrystalRobots::Web::EXAMPLES["counter"]), "oi", "u", nil},
   {"parse, POST (redirects)", "parse", "", "oi", "u", "source=" + URI.encode_www_form(CrystalRobots::Web::EXAMPLES["target"])},
   {"parse, POST past the paste limit (rendered)", "parse", "", "oi", "u", "source=" + URI.encode_www_form("# padding\n" * 700 + CrystalRobots::Web::EXAMPLES["counter"])},
+  # at the limits: a source just under SOURCE_LIMIT characters whose body,
+  # comment of € and % (nine and three bytes each, encoded), comes near
+  # BODY_LIMIT
+  {"parse, POST at the source and body limits", "parse", "", "oi", "u", "source=" + URI.encode_www_form("#" + "€" * 850 + "%" * (19_990 - 850 - CrystalRobots::Web::EXAMPLES["target"].size) + "\n" + CrystalRobots::Web::EXAMPLES["target"])},
   {"parse, signed out", "parse", "", "oh", "nobody", nil},
   {"battle form", "battle", "", "oij", "u", nil},
   {"battle", "battle", "r=counter&r=rabbit", "oij", "u", nil},
@@ -102,6 +106,11 @@ describe "Fossil CGI routes (wasm32-unknown-wasi, saved robots off)" do
     biggest = tournament_stages((0...32).map { |k| "r=#{names[k % names.size]}" }.join("&") + "&seed=1&limit=#{limit}")
     raise "32-entrant tournament did not start" unless biggest.size > 1
     routes << {"tournament, 32 entrants, pools at the cycle budget (limit #{limit})", "/tournament", biggest[1], "oi", "u", nil}
+    # 32 robots that never fight back: every pool fight a draw, so the most
+    # retries and tie-breaks the pools can take at that limit
+    targets = tournament_stages((0...32).map { "r=target" }.join("&") + "&seed=1&limit=#{limit}")
+    raise "32-target tournament did not start" unless targets.size > 1
+    routes << {"tournament, 32 targets, pools at the cycle budget (limit #{limit})", "/tournament", targets[1], "oi", "u", nil}
   {% end %}
 
   wasm32_it "serves every route as native does, within 128 MiB and 60 s" do
@@ -134,6 +143,16 @@ describe "Fossil CGI routes (wasm32-unknown-wasi, saved robots off)" do
         # pages that would list saved robots say they are off, and why
         if {"overview", "battle form", "tournament form"}.includes?(what)
           {what, page.includes?("Saved robots are off: ")}.should eq({what, true})
+        end
+        # pool stages finished their fights, not a budget refusal
+        if what.includes?("pools at the cycle budget")
+          {what, page.includes?("The pools are done.")}.should eq({what, true})
+        end
+        if what == "parse, POST (redirects)"
+          {what, page.starts_with?("Status: 302 Found\r\nLocation: /ext/robots/parse?src=")}.should eq({what, true})
+        end
+        if what == "parse, POST at the source and body limits"
+          {what, body.not_nil!.bytesize > 64_000 && body.not_nil!.bytesize <= CrystalRobots::Web::CGI::BODY_LIMIT && page.starts_with?("Status: 200 OK\r\n") && page.includes?("## Derivation")}.should eq({what, true})
         end
         # requests that need saved robots get a 503 with the reason
         if OFF_ROUTES.includes?(what)
