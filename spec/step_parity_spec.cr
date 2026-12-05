@@ -55,12 +55,13 @@ describe "Field#run_stepwise against Field#run" do
   end
 
   # Codex's second review (of 7d107f4a56): stacks left over from a failed
-  # attempt, top-level order and the last `main`, compound assignment's
-  # operand order and undefined left side, and the final error's wording.
+  # attempt (dive(200) reaches the call-depth limit only with a stale frame),
+  # top-level order and the last `main`, compound assignment's operand
+  # order and undefined left side, and the final error's wording.
   it "agrees on Codex's second-review probes" do
     dive = "def dive(n)\n  if n > 0\n    dive(n - 1)\n  else\n    7\n  end\nend\n"
     probes = {
-      "leftover stacks" => dive + "global(a, dive(198))\nmain(\"p\") do\n  puts a\n  puts sqrt(\"oops\")\nend\n",
+      "leftover stacks" => dive + "global(a, dive(200))\nmain(\"p\") do\n  puts a\n  puts sqrt(\"oops\")\nend\n",
       "use before def"  => "puts later()\ndef later()\n  5\nend\n" + lone("puts 1"),
       "two mains"       => "main(\"a\") do\n  puts 1\nend\nmain(\"b\") do\n  puts 2\nend\n",
       "operand order"   => lone("x = 1\n  x += (x = 3)\n  puts x"),

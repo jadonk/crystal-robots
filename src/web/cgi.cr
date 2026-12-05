@@ -396,12 +396,11 @@ module CrystalRobots::Web
       "source is not valid UTF-8"
     end
 
-    # `source_problem` for the battle page's pasted robot, which reaches the
-    # parser when it is not blank and within `PASTE_LIMIT` (`battle_page`).
-    private def pasted_problem(src : String) : String?
-      pasted = src.strip
-      return nil if src.valid_encoding? || pasted.empty? || pasted.size > PASTE_LIMIT
-      "source is not valid UTF-8"
+    # The battle page's pasted robot, trimmed; empty when blank or longer
+    # than `PASTE_LIMIT`. Both the route's check and `battle_page` use it.
+    private def pasted_source(q : HTTP::Params) : String
+      pasted = (q["src"]? || "").strip
+      pasted.size > PASTE_LIMIT ? "" : pasted
     end
 
     private def bad_input(problem : String) : Nil
@@ -460,9 +459,9 @@ module CrystalRobots::Web
         if (problem = query_problem)
           return bad_input(problem)
         end
-        # A pasted robot goes to the parser like /parse's source does.
-        if (problem = pasted_problem(query["src"]? || ""))
-          return bad_input(problem)
+        # A pasted robot goes to the parser, so it is checked as /parse's is.
+        unless pasted_source(query).valid_encoding?
+          return bad_input("source is not valid UTF-8")
         end
         reply(battle_page)
       when "tournament"
@@ -715,8 +714,7 @@ module CrystalRobots::Web
       names = q.fetch_all("r").select { |n| EXAMPLES.has_key?(n) }.first(4)
       saved = wiki_visible? ? q.fetch_all("w").select { |n| wiki.names.includes?(n) }.first(4) : [] of String
       return "" if read_failure # stop here: `reply` sends the 500 page
-      pasted = (q["src"]? || "").strip
-      pasted = "" if pasted.size > PASTE_LIMIT
+      pasted = pasted_source(q)
       return battle_form(q.fetch_all("pick")) if names.empty? && saved.empty? && pasted.empty?
       seed = (q["seed"]?.try(&.to_u64?) || 1_u64)
       limit = (q["limit"]?.try(&.to_i64?) || WEB_CYCLE_LIMIT).clamp(MOTION_STEP, WEB_CYCLE_MAX)
