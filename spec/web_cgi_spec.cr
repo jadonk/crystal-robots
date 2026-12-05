@@ -803,4 +803,26 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     cgi.serve
     reply.to_s.should start_with "Status: 200 OK\r\n"
   end
+
+  # Codex's review of 6ec1d26155: the 500 page answers exactly the requests
+  # that read the saved robots, as the raised error used to.
+  it "leaves a battle of built-in robots alone when the saved robots can't be read" do
+    env = {"REQUEST_METHOD" => "GET", "PATH_INFO" => "/battle", "QUERY_STRING" => "r=counter&r=rabbit&limit=1500",
+           "SCRIPT_NAME" => "/ext/robots", "FOSSIL_CAPABILITIES" => "oij", "FOSSIL_USER" => "jkridner"}
+    reply = IO::Memory.new
+    cgi = CrystalRobots::Web::CGI.new(env, reply)
+    cgi.wiki = CrystalRobots::Web::WikiRobots.failed("fossil sql: exit 1")
+    cgi.serve
+    reply.to_s.should start_with "Status: 200 OK\r\n"
+  end
+
+  it "answers a tournament that picks a saved robot with the 500 page, before the login check" do
+    env = {"REQUEST_METHOD" => "GET", "PATH_INFO" => "/tournament", "QUERY_STRING" => "r=counter&w=mine",
+           "SCRIPT_NAME" => "/ext/robots", "FOSSIL_CAPABILITIES" => "oj", "FOSSIL_USER" => "jkridner"}
+    reply = IO::Memory.new
+    cgi = CrystalRobots::Web::CGI.new(env, reply)
+    cgi.wiki = CrystalRobots::Web::WikiRobots.failed("fossil sql: exit 1")
+    cgi.serve
+    reply.to_s.should start_with "Status: 500 Internal Server Error\r\n"
+  end
 end

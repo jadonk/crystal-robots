@@ -122,7 +122,7 @@ module CrystalRobots::Web
     end
 
     # Why the saved robots could not be read, or nil. A failed read shows
-    # the app's 500 page (`CGI#saved_robots_failed?`) instead of an empty
+    # the app's 500 page (`CGI#read_failure`) instead of an empty
     # listing. It is a value, not an exception: on wasm32 a `raise` traps
     # the instance before any `rescue` runs (`src/browser.cr`).
     getter error : String?
@@ -174,7 +174,13 @@ module CrystalRobots::Web
 
   class CGI
     getter env : Hash(String, String)
-    property wiki : WikiRobots { WikiRobots.for_repository(env["FOSSIL_REPOSITORY"]?) }
+    # The saved robots, read on first use. Specs set them instead.
+    setter wiki : WikiRobots?
+
+    def wiki : WikiRobots
+      @wiki_read = true
+      @wiki ||= WikiRobots.for_repository(env["FOSSIL_REPOSITORY"]?)
+    end
 
     # Saved robots are wiki pages, so seeing them needs Fossil's wiki-read
     # capability (`j`); Setup and Admin imply it.
@@ -255,9 +261,6 @@ module CrystalRobots::Web
     # is deliberately not supported: that needs CORS plus credentialed
     # fetch, a bigger security surface than this ticket opens.
     EDITOR_URL = "https://jadonk.github.io/crystal-robots/editor/"
-
-    class BadRequest < Exception
-    end
 
     # The full request path for raw HTML attributes (form actions). Fossil
     # rewrites Markdown link targets with the repository prefix, but not
@@ -355,41 +358,50 @@ module CrystalRobots::Web
     end
 
     def query : HTTP::Params
-      HTTP::Params.parse(utf8!(env["QUERY_STRING"]?) || "")
+      HTTP::Params.parse(env["QUERY_STRING"]? || "")
     end
 
-    def body : String
+    # A POST's body, read and checked by `bad_request` before routing.
+    getter body : String = ""
+
+    # Why the request gets a 400, or nil. The path, the query and a POST's
+    # form, raw and decoded, must be valid UTF-8 before anything looks at
+    # them. Checked before routing and returned, not raised: on wasm32 a
+    # `raise` traps the instance (`src/browser.cr`).
+    private def bad_request : String?
+      return "path is not valid UTF-8" unless path.valid_encoding?
+      return "request is not valid UTF-8" unless utf8_form?(env["QUERY_STRING"]? || "")
+      return nil unless method == "POST"
       length = (env["CONTENT_LENGTH"]? || "0").to_i? || 0
-      return "" if length <= 0
-      raise BadRequest.new("request body larger than #{BODY_LIMIT} bytes") if length > BODY_LIMIT
+      return nil if length <= 0
+      return "request body larger than #{BODY_LIMIT} bytes" if length > BODY_LIMIT
       buffer = Bytes.new(length)
       read = @in.read_fully?(buffer) || 0
-      text = String.new(buffer[0, read])
-      raise BadRequest.new("request body is not valid UTF-8") unless text.valid_encoding?
-      text
+      @body = String.new(buffer[0, read])
+      return "request body is not valid UTF-8" unless utf8_form?(@body)
+      nil
     end
 
-    # Query and form values must be valid UTF-8 before anything looks at them.
-    private def utf8!(value : String?) : String?
-      return value if value.nil? || value.valid_encoding?
-      raise BadRequest.new("request is not valid UTF-8")
+    private def utf8_form?(raw : String) : Bool
+      return false unless raw.valid_encoding?
+      HTTP::Params.parse(raw).each { |key, value| return false unless key.valid_encoding? && value.valid_encoding? }
+      true
     end
 
     # Every request gets a reply: 400 for bad input, 500 for anything else.
     def serve : Nil
       route
-    rescue e : BadRequest
-      plain("400 Bad Request", "400 Bad Request: #{e.message}")
     rescue e
       plain("500 Internal Server Error", "500 Internal Server Error: #{e.class}: #{e.message}")
     end
 
     def route : Nil
       return forbidden unless allowed?("oh")
-      raise BadRequest.new("path is not valid UTF-8") unless path.valid_encoding?
+      if (problem = bad_request)
+        return plain("400 Bad Request", "400 Bad Request: #{problem}")
+      end
       case path
       when ""
-        return if saved_robots_failed?
         reply(overview)
       when "version"
         reply("#{CrystalRobots.version_line}\n")
@@ -417,16 +429,13 @@ module CrystalRobots::Web
         end
       when "battle"
         return login_required unless may_run?
-        return if saved_robots_failed?
         reply(battle_page)
       when "tournament"
         entrants = tournament_entrants(query)
         if entrants.empty?
-          return if saved_robots_failed?
           reply(tournament_form(query.fetch_all("pick")))
         else
           return login_required unless may_run?
-          return if saved_robots_failed?
           reply(tournament_ladder(query, entrants))
         end
       when /\Aexamples\/([a-z_]+)\z/
@@ -439,7 +448,6 @@ module CrystalRobots::Web
       when /\Awiki\/(.+)\z/
         return login_required unless may_run?
         return forbidden unless wiki_visible?
-        return if saved_robots_failed?
         name = URI.decode($1)
         if (src = wiki.source(name))
           reply(wiki_page(name, src))
@@ -458,24 +466,29 @@ module CrystalRobots::Web
         # this route and shows the bundled examples only.
         return login_required unless may_run?
         return forbidden unless wiki_visible?
-        return if saved_robots_failed?
         reply_json(wiki.names.map { |n| {name: n, source: wiki.source(n) || ""} }.to_json)
       else
         not_found
       end
     end
 
-    # Replies with the 500 page and returns true when this viewer would see
-    # saved robots and reading them failed. A returned answer, not a raise
-    # to `serve`: on wasm32 a `raise` traps the instance (`src/browser.cr`).
-    def saved_robots_failed? : Bool
-      return false unless wiki_visible?
-      error = wiki.error || return false
+    # Why reading the saved robots failed, if this request read them. Pages
+    # read them lazily (`wiki`) while being built, so `reply` and
+    # `reply_json` check this and send the 500 page instead: the same
+    # requests a raised error used to turn into a 500, without a raise,
+    # which on wasm32 traps the instance (`src/browser.cr`).
+    private def read_failure : String?
+      @wiki_read ? @wiki.try(&.error) : nil
+    end
+
+    private def read_failed_page(error : String) : Nil
       plain("500 Internal Server Error", "500 Internal Server Error: saved robots: #{error}")
-      true
     end
 
     def reply(markdown : String, status : String = "200 OK") : Nil
+      if (error = read_failure)
+        return read_failed_page(error)
+      end
       @out << "Status: " << status << "\r\nContent-Type: text/x-markdown\r\n\r\n" << markdown
     end
 
@@ -497,6 +510,9 @@ module CrystalRobots::Web
     end
 
     def reply_json(json : String, status : String = "200 OK") : Nil
+      if (error = read_failure)
+        return read_failed_page(error)
+      end
       @out << "Status: " << status << "\r\nContent-Type: application/json\r\n\r\n" << json
     end
 
