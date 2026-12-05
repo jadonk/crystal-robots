@@ -300,9 +300,13 @@ module CrystalRobots::Browser
       name = CrystalRobots::Battle.function_name(source, code - 1) || "unknown"
       "call depth exceeded #{CrystalRobots::Compiler::Interpreter::MAX_CALL_DEPTH} in #{name}"
     else
-      id, kind = (-code - 1).divmod(2)
+      id, kind = (-code - 1).divmod(3)
       name = CrystalRobots::Battle.identifier_name(source, id) || "unknown"
-      kind == 0 ? "undefined variable or function #{name}" : "undefined variable #{name}"
+      case kind
+      when 0 then "undefined variable or function #{name}"
+      when 1 then "undefined variable #{name}"
+      else        "#{name} expects #{CrystalRobots::Battle.function_arity(source, name)} arguments, got 0"
+      end
     end
   end
 

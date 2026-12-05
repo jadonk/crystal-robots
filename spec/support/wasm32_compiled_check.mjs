@@ -72,6 +72,9 @@ for (const robot of [
   { name: "nestedconstant", source: 'if speed == 0\n  k = 5\nend\nmain("nestedconstant") do\n  if speed > 0\n    k = 1\n  end\n  puts k\n  sleep\nend\n' },
   { name: "initconstant", source: 'global(g, k = 5)\nmain("initconstant") do\n  if speed > 0\n    k = 1\n  end\n  puts k\n  sleep\nend\n' },
   { name: "paramname", source: 'def f()\n  1\nend\ndef adjust(f)\n  f += 1\n  f\nend\nmain("paramname") do\n  puts adjust(2)\n  sleep\nend\n' },
+  { name: "clash", source: 'def f()\n  7\nend\nmain("clash") do\n  if speed > 0\n    f = 1\n  end\n  puts f\n  sleep\nend\n' },
+  { name: "aimunset", source: 'def aim(angle)\n  angle\nend\nmain("aimunset") do\n  if speed > 0\n    aim = 90\n  end\n  puts aim(aim)\n  sleep\nend\n' },
+  { name: "aimset", source: 'def aim(angle)\n  angle\nend\nmain("aimset") do\n  aim = 90\n  puts aim(aim)\n  sleep\nend\n' },
   { name: "deeperror", source: 'puts 7\ndef down(n)\n  down(n + 1)\nend\nmain("deeperror") do\n  down(0)\nend\n' },
   { name: "toprand", source: 'drive(rand(360), 50)\nglobal(g, rand(100))\nmain("toprand") do\n  puts g\n  sleep\nend\n' },
 ]) {
@@ -85,19 +88,20 @@ for (const robot of [
   assert(comparable(compiled) === comparable(interpreted),
     `${robot.name}: compiled differs from interpreted: ${comparable(compiled).slice(0, 300)} vs ${comparable(interpreted).slice(0, 300)}`);
 }
-// A name that is both a variable and a function falls back to the
-// interpreter before compiling, without a trap (ticket 69c06d031b).
+// A global declared inside a block is refused before compiling (the
+// compiled robot would make it a local), without a trap, and the robot
+// runs on the interpreter.
 {
-  const clash = { name: "clash", source: 'def f()\n  7\nend\nmain("clash") do\n  if speed > 0\n    f = 1\n  end\n  puts f\n  sleep\nend\n' };
-  const robots = [clash, target];
-  const refusal = await resumable(module, clash.source);
-  assert(!refusal.trapped && /both a variable and a function/.test(refusal.error || ""), `clash was not refused before compiling: ${JSON.stringify(refusal).slice(0, 200)}`);
+  const blockglobal = { name: "blockglobal", source: 'if speed > 0\n  g = 1\nend\nmain("blockglobal") do\n  global(g, 7)\n  puts g\n  sleep\nend\n' };
+  const refusal = await resumable(module, blockglobal.source);
+  assert(!refusal.trapped && /global declared inside a block/.test(refusal.error || ""), `block global was not refused before compiling: ${JSON.stringify(refusal).slice(0, 200)}`);
+  const robots = [blockglobal, target];
   const modules = await prepareRobotModules(module, robots);
-  assert(modules[0] === null, "clash compiled instead of falling back");
+  assert(modules[0] === null, "block global compiled instead of falling back");
   const compiled = await battle(module, robots, 1, 600, 300, { engine: "compiled", robotModules: modules, maxFrames: 50 });
   const interpreted = await battle(module, robots, 1, 600, 300, { maxFrames: 50 });
-  assert(!compiled.trapped && compiled.robots[0].engine === "interpreter", "clash did not run on the interpreter");
-  assert(comparable(compiled) === comparable(interpreted), "clash fallback differs from the interpreter");
+  assert(!compiled.trapped && compiled.robots[0].engine === "interpreter", "block global did not run on the interpreter");
+  assert(comparable(compiled) === comparable(interpreted), "block global fallback differs from the interpreter");
 }
 const printer = { name: "printer", source: 'main("printer") do\n puts "hello"\n while true\n  sleep\n end\nend\n' };
 const fallbackModules = await prepareRobotModules(module, [printer, anchor]);

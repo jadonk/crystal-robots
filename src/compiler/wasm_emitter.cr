@@ -158,43 +158,17 @@ module CrystalRobots::Compiler
       program.children(stmt).each { |kid| top_level_constants(program, kid, &block) }
     end
 
-    # The first name under `node` assigned or declared as a variable that
-    # is also a function, other than the enclosing function's parameters
-    # (always set, so never resolved to the function).
-    private def self.variable_function_clash(program : Program, node : Int32, functions : Set(String), params : Set(String)) : String?
-      target = if program[node].rule.in?(:assign, :opassign)
-                 program.lexeme(program.arg(node, 0))
-               elsif program[node].rule == :global
-                 program.lexeme(program.children(node)[2])
-               end
-      return target if target && functions.includes?(target) && !params.includes?(target)
-      program.children(node).each do |kid|
-        if (found = variable_function_clash(program, kid, functions, params))
-          return found
-        end
-      end
-      nil
-    end
-
     def self.resumable_problem(program : Program) : String?
       headings = Set(Int32).new
       program.children(program.root).each do |stmt|
         headings << program.arg(stmt, 0) if program[stmt].rule == :main
       end
-      # A name that is both a function and an assigned variable or global:
-      # unset, `Interpreter` calls the function, which a compiled robot
-      # cannot tell apart, so it runs on the interpreter.
-      functions = program.children(program.root).select { |s| program[s].rule == :def }
-        .map { |s| program.lexeme(program.children(program.arg(s, 0))[1]) }.to_set
-      clash = nil
-      program.children(program.root).each do |stmt|
-        params = Set(String).new
-        if program[stmt].rule == :def
-          program.children(program.arg(stmt, 0)).select { |i| program.type(i) == Type::Identifier }[1..].each { |i| params << program.lexeme(i) }
-        end
-        clash ||= variable_function_clash(program, stmt, functions, params)
+      # `global` only at top level: inside a block it would be compiled
+      # as a local (the interpreter declares a true global there).
+      program.ast.each_with_index do |node, index|
+        next unless node.rule == :global
+        return "global declared inside a block" unless program.children(program.root).includes?(index)
       end
-      return "#{clash} is both a variable and a function" if clash
       slots = 0
       program.ast.each_with_index do |node, index|
         if node.level == 0 && node.type == Type::String && !headings.any? { |head| program.children(head).includes?(index) }

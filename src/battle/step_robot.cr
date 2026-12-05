@@ -904,6 +904,11 @@ module CrystalRobots::Battle
     StepCode.for(source).program.identifier_names[index]?
   end
 
+  # The number of parameters of the source's function `name`.
+  def self.function_arity(source : String, name : String) : Int32
+    StepCode.for(source).function_arity(name)
+  end
+
   def self.function_name(source : String, index : Int32) : String?
     StepCode.for(source).function_names[index]?
   end
@@ -988,6 +993,15 @@ module CrystalRobots::Battle
 
     def function_names : Array(String)
       @function_names ||= kids(@program.root).select { |s| @program[s].rule == :def }.map { |s| text(kids(kids(s)[0])[1]) }
+    end
+
+    def function_arity(name : String) : Int32
+      kids(@program.root).each do |stmt|
+        next unless @program[stmt].rule == :def
+        fn = function(stmt)
+        return fn.params.size if fn && fn.name == name
+      end
+      0
     end
 
     # The function a `def` statement defines, or nil if it names none.

@@ -4,9 +4,10 @@
 # step() returns 0 for a pause, 1 when main completes, and 2 for a runtime
 # error. error_code is the one-based index of the function whose call exceeded
 # MAX_CALL_DEPTH, or, negative, a name read before it was set:
-# -(2 * Program#identifier_names index + kind + 1), kind 0 for "undefined
-# variable or function" and 1 for "undefined variable" (a compound
-# assignment's left side), the interpreter's messages.
+# -(3 * Program#identifier_names index + kind + 1), kind 0 for "undefined
+# variable or function", 1 for "undefined variable" (a compound
+# assignment's left side) and 2 for a function of that name called with no
+# arguments that takes some, the interpreter's messages.
 module CrystalRobots::Compiler
   class WASM_Emitter
     private FRAME_BYTES = 2048
@@ -90,18 +91,15 @@ module CrystalRobots::Compiler
     end
 
     # Before a read: whether `name` is set now, as `Interpreter`'s
-    # `defined?` asks at the same point (before the fetch is charged), or
-    # nil when it always is (a parameter). `kind` picks the message: 0 for
-    # a plain read ("undefined variable or function"), 1 for a compound
-    # assignment's left side ("undefined variable").
-    private def set_check(name : String, ctx : ResumeCtx, kind : Int32, after : Int32) : Int32
+    # `defined?` asks at the same point (before the fetch is charged).
+    # Set, it goes on to `after`; unset, to `unset` when given (a function
+    # of that name, as `Interpreter` would call), else it ends the attempt
+    # with `kind`'s message: 0 for a plain read ("undefined variable or
+    # function"), 1 for a compound assignment's left side ("undefined
+    # variable"). A parameter is always set.
+    private def set_check(name : String, ctx : ResumeCtx, kind : Int32, after : Int32, unset : Int32? = nil) : Int32
       param = ctx.vars.has_key?(name) && !ctx.constant_flags.has_key?(name) && !ctx.assigned_flags.has_key?(name)
-      return after if param # always set
-      if @resume_entries.has_key?(name)
-        # unset, `Interpreter` would call the function (resumable_problem
-        # refuses these first; this keeps the emitter honest on its own)
-        raise Unsupported.new("#{name} is both a variable and a function")
-      end
+      return after if param
       set = if (flag = ctx.constant_flags[name]?)
               load_slot(flag) + rg(declared_g(name)) + op(Opcodes::I32_or)
             elsif (flag = ctx.assigned_flags[name]?)
@@ -112,9 +110,20 @@ module CrystalRobots::Compiler
               raise Unsupported.new("undefined variable #{name}")
             end
       code = set + op(Opcodes::I32_eqz) + op(Opcodes::If) + Bytes[BlockVoid]
-      code += attempt_error(-(identifier_id(name) * 2 + kind + 1))
-      code += op(Opcodes::End) + jump(after)
+      if unset
+        code += jump(unset) + op(Opcodes::Else) + jump(after)
+      else
+        code += attempt_error(name_error(name, kind)) + op(Opcodes::Else) + jump(after)
+      end
+      code += op(Opcodes::End)
       block(code)
+    end
+
+    # The error code for `name` and message `kind` (see `error_code` above):
+    # 0 "undefined variable or function", 1 "undefined variable", 2 the
+    # function's "expects N arguments, got 0".
+    private def name_error(name : String, kind : Int32) : Int32
+      -(identifier_id(name) * 3 + kind + 1)
     end
 
     # Ends the attempt with error code `code` (see `error_code` in the
@@ -195,7 +204,15 @@ module CrystalRobots::Compiler
           if !ctx.vars.has_key?(name) && !@globals.includes?(name) && @resume_entries.has_key?(name)
             charge(cost.call, user_call(name, [] of Int32, dst, after))
           else
-            set_check(name, ctx, 0, charge(cost.fetch, block(store_slot(dst, variable(name, ctx)) + jump(after))))
+            unset = if (arity = @arity[name]?)
+                      # unset, `Interpreter` calls the function of that name
+                      if arity == 0
+                        charge(cost.call, user_call(name, [] of Int32, dst, after))
+                      else
+                        charge(cost.call, block(attempt_error(name_error(name, 2))))
+                      end
+                    end
+            set_check(name, ctx, 0, charge(cost.fetch, block(store_slot(dst, variable(name, ctx)) + jump(after))), unset)
           end
         when Type::ZeroArgMethod
           builtin_call(name, [] of Int32, dst, after)
