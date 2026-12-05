@@ -79,16 +79,18 @@ for (const robot of [
   { name: "manyconstants", source: 'k0 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk1 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk2 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk3 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk4 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk5 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk6 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk7 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk8 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk9 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk10 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk11 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk12 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk13 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk14 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk15 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk16 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk17 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk18 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk19 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk20 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk21 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk22 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk23 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk24 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nmain("manyconstants") do\n  sleep\nend\n' },
   { name: "redeclare", source: 'global(heading, 0)\ndef reset()\n  global(heading, 90)\nend\nmain("redeclare") do\n  reset()\n  puts heading\n  sleep\nend\n' },
   { name: "manylocals", source: 'main("manylocals") do\n  k0 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k1 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k2 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k3 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k4 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k5 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k6 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k7 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k8 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k9 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k10 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k11 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k12 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k13 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k14 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k15 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k16 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k17 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k18 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k19 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k20 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k21 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k22 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k23 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k24 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  sleep\nend\n' },
+  { name: "redeclareconstant", source: 'heading = 0\nmain("redeclareconstant") do\n  global(heading, 90)\n  puts heading\n  sleep\nend\n', fallback: true },
   { name: "deeperror", source: 'puts 7\ndef down(n)\n  down(n + 1)\nend\nmain("deeperror") do\n  down(0)\nend\n' },
   { name: "toprand", source: 'drive(rand(360), 50)\nglobal(g, rand(100))\nmain("toprand") do\n  puts g\n  sleep\nend\n' },
 ]) {
   const robots = [robot, target];
   const modules = await prepareRobotModules(module, robots);
-  assert(modules[0], `${robot.name} did not compile`);
+  // `fallback`: refused before compiling, it must run on the interpreter
+  assert(robot.fallback ? modules[0] === null : modules[0], `${robot.name} ${robot.fallback ? "compiled instead of falling back" : "did not compile"}`);
   const compiled = await battle(module, robots, 1, 3000, 300, { engine: "compiled", robotModules: modules, maxFrames: 100 });
   const interpreted = await battle(module, robots, 1, 3000, 300, { maxFrames: 100 });
   assert(!compiled.trapped, `${robot.name}: compiled match trapped: ${compiled.stderr}`);
-  assert(compiled.robots[0].engine === "wasm", `${robot.name}: did not run compiled`);
+  assert(compiled.robots[0].engine === (robot.fallback ? "interpreter" : "wasm"), `${robot.name}: ran on the wrong engine`);
   assert(comparable(compiled) === comparable(interpreted),
     `${robot.name}: compiled differs from interpreted: ${comparable(compiled).slice(0, 300)} vs ${comparable(interpreted).slice(0, 300)}`);
 }

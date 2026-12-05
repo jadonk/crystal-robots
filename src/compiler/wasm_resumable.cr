@@ -10,7 +10,9 @@
 # arguments that takes some, the interpreter's messages.
 module CrystalRobots::Compiler
   class WASM_Emitter
-    private FRAME_BYTES = 2048
+    # A frame per call depth (0 to MAX_CALL_DEPTH): 1024 slots, room for the
+    # assigned flags (ticket 69c06d031b) on top of what 512 slots held.
+    private FRAME_BYTES = 4096
     private SLOT_PC     =    0
     private SLOT_DEST   =    1
     private SLOT_VALUE  =    2
@@ -512,7 +514,8 @@ module CrystalRobots::Compiler
       func_types = [1]
       func_types += [3, 3] if @uses_division
       funcs = createSection(Section::Func, unsignedLEB128(func_types.size) + Bytes.new(func_types.map(&.to_u8).to_unsafe, func_types.size).dup)
-      memory = createSection(Section::Memory, Bytes[1, 0, 7])
+      # (MAX_CALL_DEPTH + 1) frames of FRAME_BYTES: 823,296 bytes, 13 pages
+      memory = createSection(Section::Memory, Bytes[1, 0, 13])
       globals = unsignedLEB128(@globals.size * 2 + 4)
       (@globals.size * 2 + 4).times { globals += Bytes[Valtype::I32.value, 1] + const(0) + op(Opcodes::End) }
       exports = Bytes[3] + encodeString("step") + Bytes[0] + unsignedLEB128(@imports.size) +
