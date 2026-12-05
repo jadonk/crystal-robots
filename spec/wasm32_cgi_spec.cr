@@ -106,4 +106,23 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
     report["exit"].as_i.should eq 0
     report["stdout"].as_s.should eq "Status: 400 Bad Request\r\nContent-Type: text/plain\r\n\r\n400 Bad Request: source is not valid UTF-8\n"
   end
+
+  # The WASM host API caps a request at 128 MiB of linear memory, and
+  # Crystal's allocator on wasm32 never frees. Before the step path stopped
+  # allocating per cycle and parsing per fight, the first case ended at
+  # 450 MiB and the second at 346 MiB.
+  {"a six-robot tournament's first round"             => {"/tournament", "r=counter&r=rabbit&r=rook&r=sniper&r=target&r=test&seed=1&limit=30000&go=1"},
+   "a four-robot battle that runs all 500,000 cycles" => {"/battle", "r=target&r=target&r=target&r=target&limit=500000"}}.each do |what, (path, query)|
+    wasm32_it "fits #{what} in the host's 128 MiB, with the native page" do
+      env = cgi_env(path, "oi", query)
+      report = wasm32_cgi(env)
+      report["trapped"].as_bool.should be_false
+      report["exit"].as_i.should eq 0
+      report["memory_bytes"].as_i64.should be < 128_i64 * 1024 * 1024
+      native = IO::Memory.new
+      CrystalRobots::Web::CGI.new(env, native, IO::Memory.new).serve
+      native.to_s.should start_with "Status: 200 OK\r\n"
+      report["stdout"].as_s.should eq native.to_s
+    end
+  end
 end

@@ -63,8 +63,12 @@ for (const engine of ["compiled", "interpreter"]) {
   assert(!report.trapped && report.cycles > 0, `${engine} stress fight failed`);
   timed[engine] = Math.round(performance.now() - start);
 }
-assert(timed.compiled <= timed.interpreter * 2,
-  `compiled 60,000-cycle fight was more than 2x slower: ${JSON.stringify(timed)}`);
+// The interpreter is the yardstick for a compiled-engine slowdown. Since the
+// step interpreter stopped allocating per cycle (it was about 200 ms here,
+// against 136 ms compiled; now about 75 ms against 150 ms), compiled robots
+// run at about twice its time, so the guard allows three times.
+assert(timed.compiled <= timed.interpreter * 3,
+  `compiled 60,000-cycle fight was more than 3x slower: ${JSON.stringify(timed)}`);
 const stress = await tournament(module, eight, 11, 60000, { engine: "compiled", robotModules: eightModules });
 assert(!stress.trapped && !stress.error && stress.fight_count > 0, "full eight robot stress tournament failed");
 console.log(JSON.stringify({ ok: true, battles, tournamentFights: compiledTournament.fight_count,

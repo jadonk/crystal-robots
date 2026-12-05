@@ -7,6 +7,10 @@
 //
 //   node spec/support/wasm32_cgi_check.mjs CGI.wasm BODY-FILE [NAME=VALUE ...]
 //
+// `memory_bytes` is the instance's linear memory when it ended: the WASM
+// host API caps a request at 128 MiB, and Crystal's allocator on wasm32
+// never frees, so this is the request's peak.
+//
 // `trapped` is true when the instance ended in a WebAssembly trap (Crystal
 // 1.18.2's `raise` on wasm32 prints the exception and traps instead of
 // unwinding to a `rescue`), so the response it had written is unusable.
@@ -32,10 +36,15 @@ const wasi = new WASI({ version: "preview1", args: ["crystal-robots"], env, stdi
 
 let exit = null;
 let trapped = false;
+let memoryBytes = null;
 try {
   const module = await WebAssembly.compile(readFileSync(modulePath));
   const instance = await WebAssembly.instantiate(module, wasi.getImportObject());
-  exit = wasi.start(instance);
+  try {
+    exit = wasi.start(instance);
+  } finally {
+    memoryBytes = instance.exports.memory.buffer.byteLength;
+  }
 } catch (e) {
   if (!(e instanceof WebAssembly.RuntimeError)) throw e;
   trapped = true;
@@ -44,6 +53,7 @@ for (const fd of [stdin, stdout, stderr]) closeSync(fd);
 const report = {
   exit,
   trapped,
+  memory_bytes: memoryBytes,
   stdout: readFileSync(outPath, "utf8"),
   stderr: readFileSync(errPath, "utf8"),
 };

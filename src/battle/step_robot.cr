@@ -3,82 +3,109 @@ require "./field"
 # A second execution path for `Robot`, alongside the fiber-based
 # `start`/`cycle`/`stop` in `field.cr`: `start_stepwise`/`step!` run the
 # same program, against the same `RobotHost`, at the same per-cycle
-# granularity, but without `spawn`/`Channel`/`Fiber` and without ever
-# calling `raise` once a match is under way.
+# granularity, but without `spawn`/`Channel`/`Fiber`, without ever
+# calling `raise` once a match is under way, and without allocating as a
+# match runs.
 #
-# Both restrictions come from `wasm32-unknown-wasi`, which is the reason
-# this file exists (see `src/browser.cr`'s `crd_battle`): Crystal 1.18.2
-# has no working exception handling on that target at all -- `raise`
-# always traps the module, even a `raise` immediately rescued in the same
-# function (confirmed for `crd_run`/`crd_interpret`, Phase 5b-1) -- so a
-# robot's runtime error or step budget cannot be signalled by raising and
-# rescuing the way `field.cr`'s `Interpreter::RuntimeError`/`StepLimit`
-# are. And a battle needs several robots' programs interleaved one
-# instruction at a time, which `field.cr` gets from a fiber per robot
-# parked on a `Channel` inside `Interpreter#on_step`; whether `spawn`
-# reliably schedules fibers at all on this target, once `_start` has
-# already returned control to the WASI host and Crystal's own event loop
-# is no longer the thing driving execution, is not something this project
-# trusts (a plain `Fiber.new`/`resume`/`Fiber.yield` loop already turned
-# out not to behave as expected on the *native* runtime during an earlier,
-# unrelated rewrite -- see docs/PLAN.md -- so a second, less-exercised
-# concurrency primitive is not a chance worth taking on a target with no
-# safety net for getting it wrong).
+# All three restrictions come from `wasm32-unknown-wasi`, which is the
+# reason this file exists (`src/browser.cr`'s `crd_battle`, and the CGI's
+# `run_match` there): Crystal 1.18.2 has no working exception handling on
+# that target -- `raise` always traps the module, even a `raise`
+# immediately rescued in the same function -- so a robot's runtime error
+# cannot be signalled by raising and rescuing the way `field.cr`'s
+# `Interpreter::RuntimeError` is. Fibers, which `field.cr` uses to
+# interleave robots one instruction at a time, are not trusted there
+# either. And its allocator never frees: anything allocated during a
+# request stays until the request ends, and the WASM host API caps a
+# request at 128 MiB, so a match must not allocate per cycle.
 #
-# The technique: every place the tree-walking `Interpreter` (see
-# `interpreter.cr`) would recurse -- evaluate this subexpression, then do
-# X with the result -- is written here in continuation-passing style: a
-# `Proc` to call with the result, instead of a plain return. `tick`, the
-# one place that charges a CROBOTS cycle, is the only place that ever
-# *doesn't* call its continuation immediately: it stores the continuation
-# in `@resume` and returns, unwinding the real (native) call stack all
-# the way back out to `step!` -- no exception, no fiber, just an ordinary
-# method return. The next `step!` call resumes by invoking `@resume`,
-# which re-enters exactly where it left off (the closures captured
-# whatever state they needed), runs synchronously through however much
-# bookkeeping is free, and pauses again at the next `tick`. One `step!`
-# call therefore does exactly one charged cycle-unit of work, the same
-# granularity `field.cr`'s fiber hands the scheduler.
-#
-# A runtime error (undefined call, non-numeric operand, call depth) calls
-# `runtime_error` instead of raising; a `break`/`return` calls the
-# innermost loop's exit or the innermost call's return continuation
-# instead of raising `BreakSignal`/`ReturnSignal`. Both just stop calling
-# further continuations -- in CPS, not calling the continuation *is*
-# unwinding, no stack to unwind explicitly.
+# The technique: an explicit machine instead of recursion. `@tasks` is a
+# stack of `Task` structs (what to do next) and `@vals` a stack of values
+# (results waiting for their consumer); both are reused, as are call
+# frames (`@frame_pool`) and every per-node lookup (`kids`, `text`, ...),
+# so after warming up a match allocates nothing but what a robot itself
+# produces (its `puts` lines, its error notes). Each task does what one
+# step of `Interpreter`'s recursion does, in the same order. A `Charge`
+# task is `Interpreter#tick`: it charges one cycle and returns from the
+# machine, which is the pause; the next `step!` carries on from the task
+# below it. `break` and `return` unwind `@tasks` to their loop or call
+# marker, as `BreakSignal` and `ReturnSignal` unwind `Interpreter`'s
+# stack. spec/step_parity_spec.cr holds the two paths to the same match.
 #
 # Each restart starts afresh, as `field.cr`'s fiber path does with a new
 # `Interpreter`: top-level code runs again and globals, constants and
-# `def`s are rebuilt, so both paths give the same match
-# (spec/step_parity_spec.cr). Where native code would raise on a robot's
-# input (a literal outside Int32, `tan` overflowing), `fatal` takes the
-# robot out with the same message instead.
+# `def`s are rebuilt. Where native code raises on a robot's program (a
+# literal outside Int32, `tan` overflowing, `break` or `return` with
+# nothing to leave), the fiber path takes the robot out with the
+# exception's class and message; `fatal` does the same here.
 module CrystalRobots::Battle
   alias Value = CrystalRobots::Compiler::Value
   alias Type = CrystalRobots::Compiler::Type
 
-  # One suspended user-function (or `main`) activation: where to send the
-  # return value, and how far `@break_stack` must be truncated if a
-  # `return` fires from inside one or more loops in this activation (a
-  # loop's own exit is popped as it exits normally or via `break`, but an
-  # explicit `return` abandons any loops still open in the current call).
-  private record CallCtx, return_cont : Proc(Value, Nil), break_depth : Int32
+  private record StepFunction, name : String, params : Array(String), body : Int32
 
-  private record StepFunction, params : Array(String), body : Array(Int32)
+  # What the machine does next. `node` is a program node; `a` and `b` are
+  # small operands whose meaning depends on `op` (see `Robot#run_machine`).
+  private enum Op
+    Charge     # a: cycles still to charge
+    TopSeq     # a: index into the root's children
+    TopConst   # node: the assignment statement; value on @vals
+    TopStore   # node: the assignment statement; value on @vals
+    TopGlobal  # node: the global statement; value on @vals
+    TopPop     # drop the statement's result, pop the constants frame
+    Exec       # node: a statement; pushes its result (or nil)
+    ExprDone   # charge `statement`, keep the result
+    Return     # value on @vals
+    FinishCall # unwind to the call marker with the value on @vals
+    Break      # unwind to the loop marker
+    IfSeq      # node: if statement; a: child index; b: taken
+    IfCond     # node, a: as IfSeq; condition value on @vals
+    IfStmt     # node, a: as IfSeq; statement result on @vals
+    CaseStart  # node: case statement; subject on @vals
+    CaseSeq    # node; a: child index; b: taken | done << 1
+    CaseWhen   # node, a, b: as CaseSeq; when-value on @vals
+    CaseStmt   # node, a, b: as CaseSeq; statement result on @vals
+    LoopExit   # marker; node: loop statement; a: @vals depth
+    LoopCheck  # node: loop statement; a: 1 for while, 0 for until
+    LoopTest   # node, a: as LoopCheck; condition value on @vals
+    LoopBranch # node, a: as LoopCheck; b: 1 to run the body
+    Drop       # drop one value
+    Body       # node: the block; a: statement index; last value on @vals
+    BodyNext   # node, a: as Body; statement result on @vals
+    CallMark   # marker; a: @vals depth
+    MainMark   # marker; a: @vals depth
+    GlobalSet  # node: global statement; value on @vals
+    Eval       # node: an expression; pushes its value
+    PushInt    # a: the value
+    Neg        # operand on @vals
+    Binop      # node: the operator expression; operands on @vals
+    Assign     # node: the assignment; value on @vals
+    DoAssign   # node: the assignment; value on @vals
+    OpAssign   # node: the assignment; left and right on @vals
+    Number     # node: a number literal
+    PushString # node: a string literal
+    Lookup     # node: an identifier
+    Builtin    # node: the name node; a: argument count on @vals
+    CallUser   # node: the name node; a: argument count on @vals
+  end
+
+  private record Task, op : Op, node : Int32 = 0, a : Int32 = 0, b : Int32 = 0
 
   class Robot
     alias ExternalStep = Proc(Tuple(Symbol, String?))
     @external_step : ExternalStep? = nil
-    @resume : Proc(Nil)? = nil
     @host : RobotHost? = nil
-    @main_body : Array(Int32)? = nil
+    @main_node = -1
     @globals = {} of String => Value
     @constants = {} of String => Value
     @functions = {} of String => StepFunction
     @frames = [] of Hash(String, Value)
-    @break_stack = [] of Proc(Value?, Nil)
-    @return_stack = [] of CallCtx
+    @frame_pool = [] of Hash(String, Value)
+    @tasks = [] of Task
+    @vals = [] of Value?
+    @args = [] of Value
     @halted = false
+    @code : StepCode? = nil
     @attempt_done : Symbol? = nil
     @attempt_error : String? = nil
     property step_costs : Compiler::Interpreter::Costs = Compiler::Interpreter::Costs.crobots
@@ -90,32 +117,23 @@ module CrystalRobots::Battle
     end
 
     # Parse and check the program, same gate as `start`; does not spawn
-    # anything, and -- unlike `start`, which lets `Parser.new` raise and
-    # relies on a native `rescue` -- never raises: `Parser.try_parse`
-    # reports a bad source as a return value, since a `raise` here would
-    # trap the whole match on `wasm32-unknown-wasi` (see the module
-    # comment), not just fail this one robot. `step!` is a no-op until
-    # this succeeds.
+    # anything and never raises: `Parser.try_parse` reports a bad source
+    # as a return value. `step!` is a no-op until this succeeds.
     def start_stepwise : Nil
-      program = Compiler::Program.new(@source)
-      if (parse_error = Compiler::Parser.try_parse(program))
-        @error = parse_error.message
+      code = StepCode.for(@source)
+      if (error = code.error)
+        @error = error
         @active = false
         return
       end
-      @program = program
-      problems = Compiler::Checker.check(@program.not_nil!)
-      unless problems.empty?
-        @error = problems.map(&.to_s).join("; ")
-        @active = false
-        return
-      end
+      @code = code
+      @program = code.program
       @active = true
       @host = RobotHost.new(self, @field)
     end
 
-    # Advance this robot by exactly one charged cycle-unit: resume the
-    # suspended computation, or start the next attempt at running `main`.
+    # Advance this robot by exactly one charged cycle-unit: carry on from
+    # the last pause, or start the next attempt at running the program.
     # When that unit was the last of an attempt -- `main` returned or fell
     # through, or a runtime error fired -- restarts (CROBOTS restarts
     # `main` on return or failure) unless repeated errors mark the robot
@@ -130,11 +148,9 @@ module CrystalRobots::Battle
         @cycles += 1 if status == :paused
         @attempt_done = status unless status == :paused
         @attempt_error = message if status == :error
-      elsif (r = @resume)
-        @resume = nil
-        r.call
       else
-        start_attempt
+        start_attempt if @tasks.empty?
+        run_machine
       end
       case @attempt_done
       when :fatal
@@ -149,12 +165,10 @@ module CrystalRobots::Battle
         else
           @restarts += 1
           @cycles += 1
-          @resume = -> { start_attempt } unless @external_step
         end
       when :completed
         @restarts += 1
         @cycles += 1
-        @resume = -> { start_attempt } unless @external_step
       else
         # paused mid-attempt; nothing else to do this round
       end
@@ -163,168 +177,277 @@ module CrystalRobots::Battle
     # Each attempt starts afresh, as the fiber path's new `Interpreter`
     # does on every restart: top-level code runs again (its `puts`, its
     # `rand` and its actuator calls included), and globals, constants and
-    # functions are rebuilt.
+    # functions are rebuilt -- by clearing, so no new storage.
     private def start_attempt : Nil
-      program = @program
-      return if program.nil?
-      @globals = {} of String => Value
-      @constants = {} of String => Value
-      @functions = {} of String => StepFunction
-      @frames = [] of Hash(String, Value)
-      @return_stack = [] of CallCtx
-      @break_stack = [] of Proc(Value?, Nil)
-      @main_body = nil
-      init_top_level(program) { run_main(program) }
+      return if @program.nil?
+      @globals.clear
+      @constants.clear
+      @functions.clear
+      @frames.each { |frame| release_frame(frame) }
+      @frames.clear
+      @tasks.clear
+      @vals.clear
+      @main_node = -1
+      @tasks << Task.new(Op::TopSeq, 0, 0)
     end
 
-    private def attempt_completed : Nil
+    private def halt(done : Symbol, message : String? = nil) : Nil
+      return if @halted
       @halted = true
-      @attempt_done = :completed
+      @attempt_done = done
+      @attempt_error = message
+      @tasks.clear
+      @vals.clear
     end
 
     private def runtime_error(message : String) : Nil
-      return if @halted
-      @halted = true
-      @attempt_done = :error
-      @attempt_error = message
+      halt(:error, message)
     end
 
     # What the fiber path's `fail` does for an exception other than a
-    # runtime error (a number literal outside Int32, `tan` overflowing):
-    # the robot is out at once, with the exception's class and message.
-    # Signalled, not raised, like `runtime_error`.
+    # runtime error: the robot is out at once, with the exception's class
+    # and message. Signalled, not raised, like `runtime_error`.
     private def fatal(message : String) : Nil
-      return if @halted
-      @halted = true
-      @attempt_done = :fatal
-      @attempt_error = message
+      halt(:fatal, message)
+    end
+
+    # ---- the machine ----
+
+    private def push(op : Op, node : Int32 = 0, a : Int32 = 0, b : Int32 = 0) : Nil
+      @tasks << Task.new(op, node, a, b)
+    end
+
+    # `Interpreter#tick` before the task underneath: push that task first.
+    private def charge(n : Int32) : Nil
+      push(Op::Charge, 0, n)
+    end
+
+    private def pop_val : Value?
+      @vals.pop
+    end
+
+    private def pop_value : Value
+      @vals.pop || 0
+    end
+
+    # Runs tasks until a `Charge` pauses, or the attempt ends.
+    private def run_machine : Nil
+      program = @program
+      return if program.nil?
+      until @halted
+        task = @tasks.pop? || break
+        node = task.node
+        case task.op
+        in .charge?
+          next if task.a <= 0
+          @cycles += 1
+          charge(task.a - 1)
+          return
+        in .top_seq?
+          top_seq(program, task.a)
+        in .top_const?
+          push(Op::TopStore, node)
+          charge(@step_costs.store)
+        in .top_store?
+          name = text(program, kids(program, kids(program, node)[0])[0])
+          @constants[name] = pop_value
+          charge(@step_costs.statement)
+        in .top_global?
+          @globals[text(program, kids(program, node)[2])] = pop_value
+        in .top_pop?
+          pop_val
+          @frames.pop?
+        in .exec?
+          exec(program, node)
+        in .expr_done?
+          charge(@step_costs.statement)
+        in .return?
+          push(Op::FinishCall)
+          charge(@step_costs.branch)
+        in .finish_call?
+          finish_call(pop_value)
+        in .break?
+          do_break
+        in .if_seq?
+          if_seq(program, node, task.a, task.b == 1)
+        in .if_cond?
+          taken = truthy?(pop_value)
+          push(Op::IfSeq, node, task.a + 1, taken ? 1 : 0)
+          charge(@step_costs.branch)
+        in .if_stmt?
+          value = pop_val
+          pop_val
+          @vals << value
+          push(Op::IfSeq, node, task.a + 1, 1)
+        in .case_start?
+          @vals << nil # the result, above the subject
+          push(Op::CaseSeq, node, 1, 0)
+        in .case_seq?
+          case_seq(program, node, task.a, task.b)
+        in .case_when?
+          when_value = pop_value
+          subject = @vals[-2]
+          taken = when_value == subject
+          done = task.b >> 1 == 1 || taken
+          push(Op::CaseSeq, node, task.a + 1, (taken ? 1 : 0) | (done ? 2 : 0))
+          charge(@step_costs.branch)
+        in .case_stmt?
+          value = pop_val
+          pop_val
+          @vals << value
+          push(Op::CaseSeq, node, task.a + 1, task.b)
+        in .loop_exit?
+          # reached when the loop's test fails; the loop's result is nil
+          @vals << nil
+        in .loop_check?
+          push(Op::LoopTest, node, task.a)
+          push(Op::Eval, kids(program, kids(program, node)[0])[1])
+        in .loop_test?
+          test = truthy?(pop_value) == (task.a == 1)
+          push(Op::LoopBranch, node, task.a, test ? 1 : 0)
+          charge(@step_costs.branch)
+        in .loop_branch?
+          if task.b == 1
+            push(Op::LoopCheck, node, task.a)
+            push(Op::Drop)
+            @vals << 0
+            push(Op::Body, node, 0)
+          end
+        in .drop?
+          pop_val
+        in .body?
+          body = body_of(program, node)
+          if task.a < body.size
+            push(Op::BodyNext, node, task.a)
+            push(Op::Exec, body[task.a])
+          end
+        in .body_next?
+          value = pop_val
+          pop_val
+          @vals << (value || 0)
+          push(Op::Body, node, task.a + 1)
+        in .call_mark?, .main_mark?
+          # markers are only ever unwound to, never run
+        in .global_set?
+          @globals[text(program, kids(program, node)[2])] = pop_value
+          @vals << nil
+        in .eval?
+          eval(program, node)
+        in .push_int?
+          @vals << task.a
+        in .neg?
+          if (iv = int(pop_value))
+            push(Op::PushInt, 0, 0 &- iv)
+            charge(@step_costs.operator)
+          end
+        in .binop?
+          right = pop_value
+          left = pop_value
+          if (value = binop(program.type(kids(program, node)[1]), left, right))
+            @vals << value
+            charge(@step_costs.operator)
+          end
+        in .assign?
+          @vals << pop_value
+          push(Op::DoAssign, node)
+          charge(@step_costs.store)
+        in .do_assign?
+          @vals << assign(text(program, kids(program, node)[0]), pop_value)
+        in .op_assign?
+          right = pop_value
+          left = pop_value
+          if (value = binop(opassign_op(program, node), left, right))
+            @vals << value
+            push(Op::DoAssign, node)
+            charge(@step_costs.fetch + @step_costs.operator + @step_costs.store)
+          end
+        in .number?
+          number_text = text(program, node)
+          if (number = number_text.to_i32?)
+            @vals << number
+          else
+            fatal("ArgumentError: Invalid Int32: #{number_text.inspect}")
+          end
+        in .push_string?
+          @vals << string_literal(program, node)
+        in .lookup?
+          @vals << lookup(text(program, node))
+        in .builtin?
+          take_args(task.a)
+          if (value = builtin(text(program, node), @args))
+            @vals << value
+          end
+        in .call_user?
+          take_args(task.a)
+          call_user(program, text(program, node), @args)
+        end
+      end
+    end
+
+    # Pops `count` values into `@args`, first argument first.
+    private def take_args(count : Int32) : Nil
+      @args.clear
+      start = @vals.size - count
+      count.times { |k| @args << (@vals[start + k] || 0) }
+      truncate_vals(start)
+    end
+
+    # Drops values down to `depth`, without `Array#pop(n)`'s new array.
+    private def truncate_vals(depth : Int32) : Nil
+      while @vals.size > depth
+        @vals.pop
+      end
     end
 
     # ---- top level, run again on every attempt, in source order ----
-
-    private def init_top_level(program : Compiler::Program, &done : -> Nil) : Nil
-      # In source order, as `Interpreter#run`: a `def` is defined when it is
-      # reached, and the last `main` is the one that runs.
-      init_top_seq(program, program.children(program.root), 0, done)
-    end
-
-    private def define_function(program : Compiler::Program, stmt : Int32) : Nil
-      head = program.arg(stmt, 0)
-      names = program.children(head).select { |i| program.type(i) == Type::Identifier }.map { |i| program.lexeme(i) }
-      return if names.empty?
-      @functions[names[0]] = StepFunction.new(names[1..], body_of(program, stmt))
-    end
-
-    private def body_of(program : Compiler::Program, block : Int32) : Array(Int32)
-      program.children(block).select { |i| program.type(i) == Type::Statement }
-    end
-
-    private def init_top_seq(program : Compiler::Program, stmts : Array(Int32), index : Int32, done : -> Nil) : Nil
-      return if @halted
-      if index >= stmts.size
-        done.call
+    # As `Interpreter#run`: a `def` is defined when it is reached, a
+    # `global` and other statements run in order, the last `main` is the
+    # one that runs, after everything else.
+    private def top_seq(program : Compiler::Program, index : Int32) : Nil
+      root = kids(program, program.root)
+      if index >= root.size
+        run_main
         return
       end
-      stmt = stmts[index]
+      stmt = root[index]
+      push(Op::TopSeq, 0, index + 1)
       case program[stmt].rule
       when :def
         define_function(program, stmt)
-        init_top_seq(program, stmts, index + 1, done)
       when :main
-        @main_body = body_of(program, stmt)
-        init_top_seq(program, stmts, index + 1, done)
+        @main_node = stmt
       when :global
-        declare_global(program, stmt) do |_|
-          next if @halted
-          init_top_seq(program, stmts, index + 1, done)
-        end
+        push(Op::TopGlobal, stmt)
+        push(Op::Eval, kids(program, stmt)[4])
       else
-        exec_top(program, stmt) do
-          next if @halted
-          init_top_seq(program, stmts, index + 1, done)
+        expr = kids(program, stmt)[0]
+        if program[stmt].rule == :exprstmt && program[expr].rule == :assign
+          push(Op::TopConst, stmt)
+          push(Op::Eval, kids(program, expr)[2])
+        else
+          @frames << @constants
+          push(Op::TopPop)
+          push(Op::Exec, stmt)
         end
       end
     end
 
-    # A bare top-level statement: a constant assignment is stored directly
-    # (so later constants and `main` can see it); anything else runs with
-    # the constants collected so far as its one local frame.
-    private def exec_top(program : Compiler::Program, stmt : Int32, &done : -> Nil) : Nil
-      return if @halted
-      expr = program.arg(stmt, 0)
-      if program[stmt].rule == :exprstmt && program[expr].rule == :assign
-        name = program.lexeme(program.arg(expr, 0))
-        eval(program, program.arg(expr, 2)) do |value|
-          next if @halted
-          tick(@step_costs.store) do
-            next if @halted
-            @constants[name] = value
-            tick(@step_costs.statement) { done.call }
-          end
-        end
-      else
-        @frames << @constants
-        exec(program, stmt) do |_value|
-          next if @halted
-          @frames.pop?
-          done.call
-        end
-      end
+    private def define_function(program : Compiler::Program, stmt : Int32) : Nil
+      fn = code.function(stmt)
+      @functions[fn.name] = fn if fn
     end
 
-    private def declare_global(program : Compiler::Program, stmt : Int32, &cont : Value? -> Nil) : Nil
-      return if @halted
-      kids = program.children(stmt)
-      eval(program, kids[4]) do |value|
-        next if @halted
-        @globals[program.lexeme(kids[2])] = value
-        cont.call(value)
-      end
+    # ---- calls ----
+
+    private def run_main : Nil
+      @frames << take_frame
+      push(Op::MainMark, 0, @vals.size)
+      push(Op::FinishCall)
+      @vals << 0
+      push(Op::Body, @main_node, 0) if @main_node >= 0
     end
 
-    # ---- running (and restarting) `main` ----
-
-    private def run_main(program : Compiler::Program) : Nil
-      @frames = [{} of String => Value]
-      @return_stack = [] of CallCtx
-      @break_stack = [] of Proc(Value?, Nil)
-      push_call(->(_v : Value) { attempt_completed })
-      body = @main_body || [] of Int32
-      exec_body(program, body, 0, 0.as(Value), ->(last : Value) { finish_call(last) })
-    end
-
-    private def push_call(return_cont : Proc(Value, Nil)) : Nil
-      @return_stack << CallCtx.new(return_cont, @break_stack.size)
-    end
-
-    # Explicit `return`, or a function/`main` body falling off the end:
-    # both hand a value to the innermost pending call, truncating any
-    # loops still open inside it (a `return` from inside a `while` never
-    # runs that loop's own exit continuation).
-    private def finish_call(value : Value) : Nil
-      return if @halted
-      ctx = @return_stack.pop?
-      if ctx.nil?
-        runtime_error("return outside of a call")
-        return
-      end
-      @break_stack = @break_stack[0, ctx.break_depth] if @break_stack.size > ctx.break_depth
-      @frames.pop?
-      ctx.return_cont.call(value)
-    end
-
-    private def do_break : Nil
-      return if @halted
-      top = @break_stack.last?
-      if top
-        top.call(nil)
-      else
-        runtime_error("break outside of a loop")
-      end
-    end
-
-    private def call_user(program : Compiler::Program, name : String, args : Array(Value), cont : Value -> Nil) : Nil
-      return if @halted
+    private def call_user(program : Compiler::Program, name : String, args : Array(Value)) : Nil
       fn = @functions[name]?
       if fn.nil?
         runtime_error("undefined function #{name}")
@@ -338,312 +461,255 @@ module CrystalRobots::Battle
         runtime_error("#{name} expects #{fn.params.size} arguments, got #{args.size}")
         return
       end
-      frame = {} of String => Value
+      frame = take_frame
       fn.params.each_with_index { |param, k| frame[param] = args[k] }
       @frames << frame
-      push_call(cont)
-      exec_body(program, fn.body, 0, 0.as(Value), ->(last : Value) { finish_call(last) })
+      push(Op::CallMark, 0, @vals.size)
+      push(Op::FinishCall)
+      @vals << 0
+      push(Op::Body, fn.body, 0)
     end
 
-    # ---- statement sequencing ----
-
-    private def exec_body(program : Compiler::Program, stmts : Array(Int32), index : Int32, last : Value, done : Value -> Nil) : Nil
-      return if @halted
-      if index >= stmts.size
-        done.call(last)
-        return
-      end
-      exec(program, stmts[index]) do |value|
-        next if @halted
-        exec_body(program, stmts, index + 1, value || 0, done)
-      end
-    end
-
-    private def exec(program : Compiler::Program, stmt : Int32, &cont : Value? -> Nil) : Nil
-      return if @halted
-      n = program[stmt]
-      case n.rule
-      when :exprstmt
-        eval(program, program.arg(stmt, 0)) do |value|
-          next if @halted
-          tick(@step_costs.statement) { cont.call(value) }
+    # A `return`, or a body falling off its end: unwind to the innermost
+    # call (open loops inside it are abandoned, as `ReturnSignal` passes
+    # through `exec_loop`), pop its frame, and hand the value on.
+    private def finish_call(value : Value) : Nil
+      while (task = @tasks.pop?)
+        case task.op
+        when .call_mark?
+          truncate_vals(task.a)
+          release_frame(@frames.pop)
+          @vals << value
+          return
+        when .main_mark?
+          release_frame(@frames.pop)
+          halt(:completed)
+          return
         end
+      end
+      fatal("CrystalRobots::Compiler::Interpreter::ReturnSignal: return")
+    end
+
+    # `break`: unwind to the innermost loop, even across calls (their
+    # frames go), as `BreakSignal` passes through `Interpreter#call`. With
+    # no loop before `main`'s end, the signal leaves the program.
+    private def do_break : Nil
+      while (task = @tasks.pop?)
+        case task.op
+        when .loop_exit?
+          truncate_vals(task.a)
+          @vals << nil
+          return
+        when .call_mark?
+          release_frame(@frames.pop)
+        when .main_mark?
+          break
+        end
+      end
+      fatal("CrystalRobots::Compiler::Interpreter::BreakSignal: break")
+    end
+
+    private def take_frame : Hash(String, Value)
+      @frame_pool.pop? || {} of String => Value
+    end
+
+    private def release_frame(frame : Hash(String, Value)?) : Nil
+      return if frame.nil? || frame.same?(@constants) || frame.same?(@globals)
+      frame.clear
+      @frame_pool << frame
+    end
+
+    # ---- statements ----
+
+    private def exec(program : Compiler::Program, stmt : Int32) : Nil
+      case program[stmt].rule
+      when :exprstmt
+        push(Op::ExprDone)
+        push(Op::Eval, kids(program, stmt)[0])
       when :return
-        kids = program.children(stmt)
-        if kids.size > 2
-          eval(program, kids[1]) do |value|
-            next if @halted
-            tick(@step_costs.branch) { finish_call(value) }
-          end
+        k = kids(program, stmt)
+        push(Op::Return)
+        if k.size > 2
+          push(Op::Eval, k[1])
         else
-          tick(@step_costs.branch) { finish_call(0) }
+          @vals << 0
         end
       when :break
-        tick(@step_costs.branch) { do_break }
+        push(Op::Break)
+        charge(@step_costs.branch)
       when :if
-        exec_if(program, stmt, cont)
-      when :while
-        exec_loop(program, stmt, true, cont)
-      when :until
-        exec_loop(program, stmt, false, cont)
+        @vals << nil
+        push(Op::IfSeq, stmt, 0, 0)
+      when :while, :until
+        push(Op::LoopExit, stmt, @vals.size)
+        push(Op::LoopCheck, stmt, program[stmt].rule == :while ? 1 : 0)
       when :case
-        exec_case(program, stmt, cont)
+        push(Op::CaseStart, stmt)
+        push(Op::Eval, kids(program, kids(program, stmt)[0])[1])
       when :global
-        declare_global(program, stmt) { |_v| cont.call(nil) }
+        push(Op::GlobalSet, stmt)
+        push(Op::Eval, kids(program, stmt)[4])
       when :def
-        cont.call(nil)
+        define_function(program, stmt)
+        @vals << nil
       else
-        runtime_error("cannot execute #{n.rule}")
+        runtime_error("cannot execute #{program[stmt].rule}")
       end
     end
 
-    private def exec_if(program : Compiler::Program, stmt : Int32, cont : Value? -> Nil) : Nil
-      return if @halted
-      exec_if_seq(program, program.children(stmt), 0, false, nil, cont)
-    end
-
-    private def exec_if_seq(program : Compiler::Program, kids : Array(Int32), index : Int32, taken : Bool, result : Value?, cont : Value? -> Nil) : Nil
-      return if @halted
-      if index >= kids.size
-        cont.call(result)
-        return
-      end
-      k = kids[index]
-      case program.type(k)
+    # The result so far sits on @vals; the scan stops at the first head
+    # after a taken branch, as `Interpreter#exec_if`'s `break if taken`.
+    private def if_seq(program : Compiler::Program, stmt : Int32, index : Int32, taken : Bool) : Nil
+      k = kids(program, stmt)
+      return if index >= k.size
+      child = k[index]
+      case program.type(child)
       when Type::IfHead, Type::ElsifHead
-        if taken
-          cont.call(result)
-          return
-        end
-        eval(program, program.arg(k, 1)) do |v|
-          next if @halted
-          is_taken = truthy?(v)
-          tick(@step_costs.branch) do
-            next if @halted
-            exec_if_seq(program, kids, index + 1, is_taken, result, cont)
-          end
-        end
+        return if taken
+        push(Op::IfCond, stmt, index)
+        push(Op::Eval, kids(program, child)[1])
       when Type::ElseKeyword
-        if taken
-          cont.call(result)
-        else
-          exec_if_seq(program, kids, index + 1, true, result, cont)
-        end
+        return if taken
+        push(Op::IfSeq, stmt, index + 1, 1)
       when Type::Statement
         if taken
-          exec(program, k) do |v|
-            next if @halted
-            exec_if_seq(program, kids, index + 1, taken, v, cont)
-          end
+          push(Op::IfStmt, stmt, index)
+          push(Op::Exec, child)
         else
-          exec_if_seq(program, kids, index + 1, taken, result, cont)
+          push(Op::IfSeq, stmt, index + 1, 0)
         end
       else
-        exec_if_seq(program, kids, index + 1, taken, result, cont)
+        push(Op::IfSeq, stmt, index + 1, taken ? 1 : 0)
       end
     end
 
-    private def exec_loop(program : Compiler::Program, stmt : Int32, while_true : Bool, cont : Value? -> Nil) : Nil
-      return if @halted
-      head = program.arg(stmt, 0)
-      cond = program.arg(head, 1)
-      body = body_of(program, stmt)
-      exit_loop = ->(v : Value?) do
-        @break_stack.pop?
-        cont.call(v)
-      end
-      @break_stack << exit_loop
-      loop_check(program, cond, body, while_true, exit_loop)
-    end
-
-    private def loop_check(program : Compiler::Program, cond : Int32, body : Array(Int32), while_true : Bool, exit_loop : Value? -> Nil) : Nil
-      return if @halted
-      eval(program, cond) do |v|
-        next if @halted
-        test = truthy?(v) == while_true
-        tick(@step_costs.branch) do
-          next if @halted
-          if test
-            exec_body(program, body, 0, 0.as(Value), ->(_last : Value) { loop_check(program, cond, body, while_true, exit_loop) })
-          else
-            exit_loop.call(nil)
-          end
-        end
-      end
-    end
-
-    private def exec_case(program : Compiler::Program, stmt : Int32, cont : Value? -> Nil) : Nil
-      return if @halted
-      kids = program.children(stmt)
-      eval(program, program.arg(kids[0], 1)) do |subject|
-        next if @halted
-        exec_case_seq(program, kids, 1, subject, false, false, nil, cont)
-      end
-    end
-
-    private def exec_case_seq(program : Compiler::Program, kids : Array(Int32), index : Int32, subject : Value, taken : Bool, done : Bool, result : Value?, cont : Value? -> Nil) : Nil
-      return if @halted
-      if index >= kids.size
-        cont.call(result)
+    # @vals holds the subject, then the result so far; `flags` is taken in
+    # bit 0 and done in bit 1. At the end the result replaces the subject.
+    private def case_seq(program : Compiler::Program, stmt : Int32, index : Int32, flags : Int32) : Nil
+      k = kids(program, stmt)
+      taken = flags & 1 == 1
+      done = flags & 2 == 2
+      if index >= k.size
+        finish_case
         return
       end
-      k = kids[index]
-      case program.type(k)
+      child = k[index]
+      case program.type(child)
       when Type::WhenHead
         if done
-          cont.call(result)
+          finish_case
           return
         end
-        eval(program, program.arg(k, 1)) do |wv|
-          next if @halted
-          is_taken = wv == subject
-          tick(@step_costs.branch) do
-            next if @halted
-            exec_case_seq(program, kids, index + 1, subject, is_taken, done || is_taken, result, cont)
-          end
-        end
+        push(Op::CaseWhen, stmt, index, flags)
+        push(Op::Eval, kids(program, child)[1])
       when Type::ElseKeyword
         if done
-          cont.call(result)
-        else
-          exec_case_seq(program, kids, index + 1, subject, true, true, result, cont)
+          finish_case
+          return
         end
+        push(Op::CaseSeq, stmt, index + 1, 3)
       when Type::Statement
         if taken
-          exec(program, k) do |v|
-            next if @halted
-            exec_case_seq(program, kids, index + 1, subject, taken, done, v, cont)
-          end
+          push(Op::CaseStmt, stmt, index, flags)
+          push(Op::Exec, child)
         else
-          exec_case_seq(program, kids, index + 1, subject, taken, done, result, cont)
+          push(Op::CaseSeq, stmt, index + 1, flags)
         end
       else
-        exec_case_seq(program, kids, index + 1, subject, taken, done, result, cont)
+        push(Op::CaseSeq, stmt, index + 1, flags)
       end
+    end
+
+    private def finish_case : Nil
+      result = pop_val
+      pop_val
+      @vals << result
     end
 
     # ---- expressions ----
 
-    private def eval(program : Compiler::Program, i : Int32, &cont : Value -> Nil) : Nil
-      return if @halted
-      n = program[i]
-      case n.rule
+    private def eval(program : Compiler::Program, i : Int32) : Nil
+      case program[i].rule
       when :lex
-        eval_leaf(program, i, cont)
+        eval_leaf(program, i)
       when :literal
-        literal_value : Value = program.type(program.arg(i, 0)) == Type::TrueKeyword ? 1 : 0
-        tick(@step_costs.fetch) { cont.call(literal_value) }
+        push(Op::PushInt, 0, program.type(kids(program, i)[0]) == Type::TrueKeyword ? 1 : 0)
+        charge(@step_costs.fetch)
       when :paren
-        eval(program, program.arg(i, 1), &cont)
+        push(Op::Eval, kids(program, i)[1])
       when :neg
-        eval(program, program.arg(i, 1)) do |inner|
-          next if @halted
-          if iv = int(inner)
-            tick(@step_costs.operator) { cont.call(0 &- iv) }
-          end
-        end
+        push(Op::Neg)
+        push(Op::Eval, kids(program, i)[1])
       when :mul, :add, :cmp, :eq, :and, :or
-        eval(program, program.arg(i, 0)) do |l|
-          next if @halted
-          eval(program, program.arg(i, 2)) do |r|
-            next if @halted
-            if v = binop(program.type(program.arg(i, 1)), l, r)
-              tick(@step_costs.operator) { cont.call(v) }
-            end
-          end
-        end
+        k = kids(program, i)
+        push(Op::Binop, i)
+        push(Op::Eval, k[2])
+        push(Op::Eval, k[0])
       when :assign
-        eval(program, program.arg(i, 2)) do |value|
-          next if @halted
-          tick(@step_costs.store) { cont.call(assign(program.lexeme(program.arg(i, 0)), value)) }
-        end
+        push(Op::Assign, i)
+        push(Op::Eval, kids(program, i)[2])
       when :opassign
-        name = program.lexeme(program.arg(i, 0))
-        op = case program.type(program.arg(i, 1))
-             when Type::AddAssign then Type::AddOperator
-             when Type::SubAssign then Type::SubOperator
-             when Type::MulAssign then Type::MulOperator
-             else                      Type::ModOperator
-             end
         # The left operand is read before the right one is evaluated, and
         # must exist, as in `Interpreter#eval`.
+        name = text(program, kids(program, i)[0])
         unless defined_var?(name)
           runtime_error("undefined variable #{name}")
           return
         end
-        left = lookup(name)
-        eval(program, program.arg(i, 2)) do |r|
-          next if @halted
-          if v = binop(op, left, r)
-            tick(@step_costs.fetch + @step_costs.operator + @step_costs.store) { cont.call(assign(name, v)) }
-          end
-        end
+        @vals << lookup(name)
+        push(Op::OpAssign, i)
+        push(Op::Eval, kids(program, i)[2])
       when :call0
-        tick(@step_costs.builtin) { builtin(program.lexeme(i), [] of Value, cont) }
+        push(Op::Builtin, i, 0)
+        charge(@step_costs.builtin)
       when :call1, :command1, :call2, :command2
-        kids = program.children(i)
-        args = kids[1..].reject { |k| program.type(k).in?(Type::OpenParen, Type::CloseParen, Type::Comma) }
-        eval_args(program, args, 0, [] of Value) do |values|
-          next if @halted
-          tick(@step_costs.builtin) { builtin(program.lexeme(kids[0]), values, cont) }
-        end
+        args = call_args(program, i, 1)
+        push(Op::Builtin, kids(program, i)[0], args.size)
+        charge(@step_costs.builtin)
+        args.reverse_each { |arg| push(Op::Eval, arg) }
       when :call
-        kids = program.children(i)
-        args = kids[2..].reject { |k| program.type(k).in?(Type::CloseParen, Type::Comma) }
-        eval_args(program, args, 0, [] of Value) do |values|
-          next if @halted
-          tick(@step_costs.call) { call_user(program, program.lexeme(kids[0]), values, cont) }
-        end
+        args = call_args(program, i, 2)
+        push(Op::CallUser, kids(program, i)[0], args.size)
+        charge(@step_costs.call)
+        args.reverse_each { |arg| push(Op::Eval, arg) }
       else
-        runtime_error("cannot evaluate #{n.rule}")
+        runtime_error("cannot evaluate #{program[i].rule}")
       end
     end
 
-    private def eval_args(program : Compiler::Program, args : Array(Int32), index : Int32, acc : Array(Value), &cont : Array(Value) -> Nil) : Nil
-      return if @halted
-      if index >= args.size
-        cont.call(acc)
-        return
-      end
-      eval(program, args[index]) do |v|
-        next if @halted
-        eval_args(program, args, index + 1, acc + [v], &cont)
-      end
-    end
-
-    private def eval_leaf(program : Compiler::Program, i : Int32, cont : Value -> Nil) : Nil
-      return if @halted
-      n = program[i]
-      case n.type
+    private def eval_leaf(program : Compiler::Program, i : Int32) : Nil
+      case program.type(i)
       when Type::Number
-        text = program.value(n)
-        tick(@step_costs.fetch) do
-          if (number = text.to_i32?)
-            cont.call(number)
-          else
-            # After the fetch, native `to_i32` raises this; the fiber path reports it so.
-            fatal("ArgumentError: Invalid Int32: #{text.inspect}")
-          end
-        end
+        push(Op::Number, i)
+        charge(@step_costs.fetch)
       when Type::String
-        tick(@step_costs.fetch) { cont.call(program.value(n)[1...-1]) }
+        push(Op::PushString, i)
+        charge(@step_costs.fetch)
       when Type::Identifier
-        identifier(program, program.value(n), cont)
+        name = text(program, i)
+        if defined_var?(name)
+          push(Op::Lookup, i)
+          charge(@step_costs.fetch)
+        elsif @functions.has_key?(name)
+          push(Op::CallUser, i, 0)
+          charge(@step_costs.call)
+        else
+          runtime_error("undefined variable or function #{name}")
+        end
       when Type::ZeroArgMethod
-        tick(@step_costs.builtin) { builtin(program.value(n), [] of Value, cont) }
+        push(Op::Builtin, i, 0)
+        charge(@step_costs.builtin)
       else
-        runtime_error("#{n.type} is not a value")
+        runtime_error("#{program.type(i)} is not a value")
       end
     end
 
-    private def identifier(program : Compiler::Program, name : String, cont : Value -> Nil) : Nil
-      return if @halted
-      if defined_var?(name)
-        tick(@step_costs.fetch) { cont.call(lookup(name)) }
-      elsif @functions.has_key?(name)
-        tick(@step_costs.call) { call_user(program, name, [] of Value, cont) }
-      else
-        runtime_error("undefined variable or function #{name}")
+    private def opassign_op(program : Compiler::Program, i : Int32) : Type
+      case program.type(kids(program, i)[1])
+      when Type::AddAssign then Type::AddOperator
+      when Type::SubAssign then Type::SubOperator
+      when Type::MulAssign then Type::MulOperator
+      else                      Type::ModOperator
       end
     end
 
@@ -712,96 +778,154 @@ module CrystalRobots::Battle
       end
     end
 
-    private def builtin(name : String, args : Array(Value), cont : Value -> Nil) : Nil
-      return if @halted
+    # A builtin's result, or nil after a runtime error or fatal.
+    private def builtin(name : String, args : Array(Value)) : Value?
       host = @host
       if host.nil?
         runtime_error("no host")
-        return
+        return nil
       end
       case name
       when "puts"
         host.puts(args[0])
-        cont.call(0)
-      when "damage" then cont.call(host.damage)
-      when "speed"  then cont.call(host.speed)
-      when "loc_x"  then cont.call(host.loc_x)
-      when "loc_y"  then cont.call(host.loc_y)
-      when "sleep"  then cont.call(host.sleep)
-      when "rand"
-        if a = int(args[0])
-          cont.call(host.rand(a))
-        end
-      when "sqrt"
-        if a = int(args[0])
-          cont.call(host.sqrt(a))
-        end
-      when "sin"
-        if a = int(args[0])
-          cont.call(host.sin(a))
-        end
-      when "cos"
-        if a = int(args[0])
-          cont.call(host.cos(a))
-        end
+        0
+      when "damage" then host.damage
+      when "speed"  then host.speed
+      when "loc_x"  then host.loc_x
+      when "loc_y"  then host.loc_y
+      when "sleep"  then host.sleep
+      when "rand"   then (a = int(args[0])) ? host.rand(a) : nil
+      when "sqrt"   then (a = int(args[0])) ? host.sqrt(a) : nil
+      when "sin"    then (a = int(args[0])) ? host.sin(a) : nil
+      when "cos"    then (a = int(args[0])) ? host.cos(a) : nil
       when "tan"
-        if a = int(args[0])
-          if (t = host.tan?(a))
-            cont.call(t)
-          else
-            fatal("OverflowError: Arithmetic overflow") # native `tan` raises this
-          end
+        return nil unless (a = int(args[0]))
+        host.tan?(a) || begin
+          fatal("OverflowError: Arithmetic overflow") # native `tan` raises this
+          nil
         end
-      when "atan"
-        if a = int(args[0])
-          cont.call(host.atan(a))
-        end
+      when "atan" then (a = int(args[0])) ? host.atan(a) : nil
       when "scan"
-        if (a = int(args[0])) && (b = int(args[1]))
-          cont.call(host.scan(a, b))
-        end
+        (a = int(args[0])) && (b = int(args[1])) ? host.scan(a, b) : nil
       when "cannon"
-        if (a = int(args[0])) && (b = int(args[1]))
-          cont.call(host.cannon(a, b))
-        end
+        (a = int(args[0])) && (b = int(args[1])) ? host.cannon(a, b) : nil
       when "drive"
-        if (a = int(args[0])) && (b = int(args[1]))
-          cont.call(host.drive(a, b))
-        end
+        (a = int(args[0])) && (b = int(args[1])) ? host.drive(a, b) : nil
       else
         runtime_error("unknown builtin #{name}")
+        nil
       end
     end
 
-    # Charges exactly one cycle and pauses -- unless `n <= 0`, nothing to
-    # charge, run straight through. The pause is `@resume`: a closure that
-    # re-enters here with `n - 1` and the same `after`, so a `tick(n)` call
-    # (a builtin costs 2, a call costs 3, and so on) still pauses once per
-    # unit, matching `field.cr`'s fiber granularity (whose `on_step` hook
-    # likewise charges `@cycles` once per unit, not once per `tick` call).
-    private def tick(n : Int32, &after : -> Nil) : Nil
-      return if @halted
-      if n <= 0
-        after.call
+    # ---- per-program caches, shared through `StepCode` ----
+
+    private def code : StepCode
+      @code.not_nil!
+    end
+
+    private def kids(program : Compiler::Program, i : Int32) : Array(Int32)
+      code.kids(i)
+    end
+
+    private def text(program : Compiler::Program, i : Int32) : String
+      code.text(i)
+    end
+
+    private def string_literal(program : Compiler::Program, i : Int32) : String
+      code.string_literal(i)
+    end
+
+    private def body_of(program : Compiler::Program, block : Int32) : Array(Int32)
+      code.body_of(block)
+    end
+
+    private def call_args(program : Compiler::Program, i : Int32, from : Int32) : Array(Int32)
+      code.call_args(i, from)
+    end
+  end
+
+  # A robot's source, parsed and checked once and shared by every match
+  # that runs it in this process, with each node's children, text, body
+  # and call arguments computed once. Parsing allocates heavily (several
+  # MiB for a large robot), and on wasm32 nothing is freed, so a
+  # tournament that parsed every robot again for every fight ran out of
+  # memory. Read-only once built, except for the lazy caches.
+  class StepCode
+    CACHE_MAX = 64
+    @@cache = {} of String => StepCode
+
+    def self.for(source : String) : StepCode
+      if (code = @@cache[source]?)
+        return code
+      end
+      @@cache.clear if @@cache.size >= CACHE_MAX
+      @@cache[source] = new(source)
+    end
+
+    getter program : Compiler::Program
+    # The parse error or the checker's problems, as `Robot#error` shows them.
+    getter error : String?
+
+    def initialize(source : String)
+      @program = Compiler::Program.new(source)
+      @kid_cache = [] of Array(Int32)?
+      @text_cache = [] of String?
+      @string_cache = [] of String?
+      @body_cache = [] of Array(Int32)?
+      @args_cache = [] of Array(Int32)?
+      @function_cache = [] of StepFunction?
+      if (parse_error = Compiler::Parser.try_parse(@program))
+        @error = parse_error.message
         return
       end
-      @cycles += 1
-      remaining = n - 1
-      @resume = -> { tick(remaining, &after) }
+      size = @program.size
+      @kid_cache = Array(Array(Int32)?).new(size, nil)
+      @text_cache = Array(String?).new(size, nil)
+      @string_cache = Array(String?).new(size, nil)
+      @body_cache = Array(Array(Int32)?).new(size, nil)
+      @args_cache = Array(Array(Int32)?).new(size, nil)
+      @function_cache = Array(StepFunction?).new(size, nil)
+      problems = Compiler::Checker.check(@program)
+      @error = problems.map(&.to_s).join("; ") unless problems.empty?
+    end
+
+    def kids(i : Int32) : Array(Int32)
+      @kid_cache[i] ||= @program.children(i)
+    end
+
+    def text(i : Int32) : String
+      @text_cache[i] ||= @program.lexeme(i)
+    end
+
+    def string_literal(i : Int32) : String
+      @string_cache[i] ||= @program.value(i)[1...-1]
+    end
+
+    def body_of(block : Int32) : Array(Int32)
+      @body_cache[block] ||= kids(block).select { |i| @program.type(i) == Type::Statement }
+    end
+
+    # A call's argument nodes: its children from `from` on, without
+    # parentheses and commas.
+    def call_args(i : Int32, from : Int32) : Array(Int32)
+      @args_cache[i] ||= kids(i)[from..].reject { |k| @program.type(k).in?(Type::OpenParen, Type::CloseParen, Type::Comma) }
+    end
+
+    # The function a `def` statement defines, or nil if it names none.
+    def function(stmt : Int32) : StepFunction?
+      @function_cache[stmt] ||= begin
+        names = kids(kids(stmt)[0]).select { |i| @program.type(i) == Type::Identifier }.map { |i| text(i) }
+        names.empty? ? nil : StepFunction.new(names[0], names[1..], stmt)
+      end
     end
   end
 
   class Field
     # `run`'s non-fiber twin: drives every robot with `Robot#step!`
     # instead of `Robot#cycle`, otherwise identical (same physics, same
-    # frame recording, same cycle/motion accounting). Kept as a separate
-    # method rather than a flag on `run` so the fiber path -- the CLI, and
-    # every other spec in this suite -- is untouched by this file. Used by
-    # `src/browser.cr`'s `crd_battle` (compiled for wasm32-unknown-wasi,
-    # where fibers are not trusted) and, natively, by the differential
-    # spec that proves the wasm32 build agrees with it: both run this
-    # exact method, so "agrees" is guaranteed by construction, not by
-    # reproducing `run`'s own fiber-based scheduling cycle for cycle.
+    # frame recording, same cycle/motion accounting). Used by
+    # `src/browser.cr`'s `crd_battle` and the CGI's `run_match` on wasm32;
+    # spec/step_parity_spec.cr holds it to `run`'s matches.
     def run_stepwise : self
       @robots.each(&.start_stepwise)
       if (positions = @positions)
@@ -814,7 +938,8 @@ module CrystalRobots::Battle
       c = 0_i64
       every = Math.max(1_i64, (@limit // MOTION_CYCLES) // @max_frames)
       updates = 0_i64
-      while active.size > 1 && c < @limit
+      # `count`, not `active.size`: `active` builds an array every cycle
+      while @robots.count(&.active) > 1 && c < @limit
         @current_cycle = c + (MOTION_CYCLES - movement) + 1
         @robots.each { |r| r.step! if r.active }
         movement -= 1
