@@ -53,4 +53,23 @@ describe "Field#run_stepwise against Field#run" do
       native[3][0][4].should_not be_nil
     end
   end
+
+  # Codex's second review (of 7d107f4a56): stacks left over from a failed
+  # attempt, top-level order and the last `main`, compound assignment's
+  # operand order and undefined left side, and the final error's wording.
+  it "agrees on Codex's second-review probes" do
+    dive = "def dive(n)\n  if n > 0\n    dive(n - 1)\n  else\n    7\n  end\nend\n"
+    probes = {
+      "leftover stacks" => dive + "global(a, dive(198))\nmain(\"p\") do\n  puts a\n  puts sqrt(\"oops\")\nend\n",
+      "use before def"  => "puts later()\ndef later()\n  5\nend\n" + lone("puts 1"),
+      "two mains"       => "main(\"a\") do\n  puts 1\nend\nmain(\"b\") do\n  puts 2\nend\n",
+      "operand order"   => lone("x = 1\n  x += (x = 3)\n  puts x"),
+      "undefined left"  => lone("if false\n    x = 1\n  end\n  x += 1\n  puts x"),
+      "final error"     => lone("puts sqrt(\"oops\")"),
+    }
+    probes.each do |what, robot|
+      native, stepwise = both_paths([{"p", robot}, {"target", examples["target"]}], 1_u64, 30_000_i64)
+      {what, stepwise}.should eq({what, native})
+    end
+  end
 end

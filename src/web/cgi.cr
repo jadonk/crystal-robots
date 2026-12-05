@@ -716,6 +716,11 @@ module CrystalRobots::Web
       matches = (q["matches"]?.try(&.to_i?) || 1).clamp(1, MATCHES_MAX)
       if matches > 1
         allowed = Math.min(matches, (SERIES_CYCLE_MAX // limit).to_i32).clamp(1, MATCHES_MAX)
+        # Seeds run seed, seed + 1, ...: the last must fit, or the sum
+        # would raise (and trap on wasm32).
+        if seed > UInt64::MAX - (allowed - 1)
+          return "# Series\n\n[Pick again](#{link_base}/battle)\n\nSeed #{seed} is too large for #{allowed} matches: the last seed would pass #{UInt64::MAX}.\n"
+        end
         return series_page(entries, names, saved, pasted, seed, limit, allowed, matches - allowed)
       end
       field = Battle::Field.new(entries, seed: seed, limit: limit, max_frames: ANIM_FRAMES)
@@ -837,7 +842,7 @@ module CrystalRobots::Web
       end
       String.build do |md|
         md << "# Series: #{entries.map { |(n, _)| inline(n) }.join(" vs ")}\n\n"
-        md << "[Pick again](#{link_base}/battle) · #{matches} matches · seeds #{seed} to #{seed + matches - 1} · limit #{limit} cycles each"
+        md << "[Pick again](#{link_base}/battle) · #{matches} matches · seeds #{seed} to #{seed + (matches - 1)} · limit #{limit} cycles each"
         md << " · #{trimmed} more dropped to keep the series under #{SERIES_CYCLE_MAX} cycles; lower the limit for more matches" if trimmed > 0
         md << "\n\n"
         md << "## Score\n\n| Robot | Wins | Ties |\n| --- | --- | --- |\n"

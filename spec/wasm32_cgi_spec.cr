@@ -76,6 +76,8 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
    {"a series", "/battle", "r=counter&r=sniper&limit=3000&matches=3"},
    {"a tournament's first round", "/tournament", "r=counter&r=rabbit&r=sniper&seed=1&limit=3000"},
    {"a robot with top-level code", "/battle", "r=test&r=target&limit=3000"},
+   {"a series ending at the top seed", "/battle", "r=counter&r=rabbit&matches=2&limit=15&seed=18446744073709551614"},
+   {"a series past the top seed", "/battle", "r=counter&r=rabbit&matches=2&limit=15&seed=18446744073709551615"},
    {"a robot whose literal overflows Int32", "/battle", "r=target&limit=3000&src=" + URI.encode_www_form("main(\"p\") do\n  puts 2147483648\nend\n")}].each do |(what, path, query)|
     wasm32_it "runs #{what} without fibers, with the native page" do
       env = cgi_env(path, "oi", query)

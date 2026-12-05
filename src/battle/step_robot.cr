@@ -144,7 +144,7 @@ module CrystalRobots::Battle
         message = @attempt_error || "runtime error"
         note("runtime error: #{message}")
         if (@errors += 1) >= MAX_ERRORS
-          @error = message
+          @error = "runtime error: #{message}"
           @active = false
         else
           @restarts += 1
@@ -170,6 +170,10 @@ module CrystalRobots::Battle
       @globals = {} of String => Value
       @constants = {} of String => Value
       @functions = {} of String => StepFunction
+      @frames = [] of Hash(String, Value)
+      @return_stack = [] of CallCtx
+      @break_stack = [] of Proc(Value?, Nil)
+      @main_body = nil
       init_top_level(program) { run_main(program) }
     end
 
@@ -196,15 +200,12 @@ module CrystalRobots::Battle
       @attempt_error = message
     end
 
-    # ---- top-level: defs registered once, globals/consts evaluated once ----
+    # ---- top level, run again on every attempt, in source order ----
 
     private def init_top_level(program : Compiler::Program, &done : -> Nil) : Nil
-      root_kids = program.children(program.root)
-      root_kids.each { |stmt| define_function(program, stmt) if program[stmt].rule == :def }
-      main_stmt = root_kids.find { |stmt| program[stmt].rule == :main }
-      @main_body = main_stmt ? body_of(program, main_stmt) : [] of Int32
-      others = root_kids.reject { |stmt| program[stmt].rule.in?(:def, :main) }
-      init_top_seq(program, others, 0, done)
+      # In source order, as `Interpreter#run`: a `def` is defined when it is
+      # reached, and the last `main` is the one that runs.
+      init_top_seq(program, program.children(program.root), 0, done)
     end
 
     private def define_function(program : Compiler::Program, stmt : Int32) : Nil
@@ -225,7 +226,14 @@ module CrystalRobots::Battle
         return
       end
       stmt = stmts[index]
-      if program[stmt].rule == :global
+      case program[stmt].rule
+      when :def
+        define_function(program, stmt)
+        init_top_seq(program, stmts, index + 1, done)
+      when :main
+        @main_body = body_of(program, stmt)
+        init_top_seq(program, stmts, index + 1, done)
+      when :global
         declare_global(program, stmt) do |_|
           next if @halted
           init_top_seq(program, stmts, index + 1, done)
@@ -557,9 +565,16 @@ module CrystalRobots::Battle
              when Type::MulAssign then Type::MulOperator
              else                      Type::ModOperator
              end
+        # The left operand is read before the right one is evaluated, and
+        # must exist, as in `Interpreter#eval`.
+        unless defined_var?(name)
+          runtime_error("undefined variable #{name}")
+          return
+        end
+        left = lookup(name)
         eval(program, program.arg(i, 2)) do |r|
           next if @halted
-          if v = binop(op, lookup(name), r)
+          if v = binop(op, left, r)
             tick(@step_costs.fetch + @step_costs.operator + @step_costs.store) { cont.call(assign(name, v)) }
           end
         end

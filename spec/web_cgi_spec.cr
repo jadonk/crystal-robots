@@ -855,4 +855,14 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     run_cgi("oi", "/parse", "POST", "", "source=" + "a" * 6_001 + "%FF").should start_with "Status: 400 Bad Request"
     run_cgi("oj", "/tournament", "GET", "r=counter&r=rabbit&r=rook&ignored=%FF").should start_with "Status: 403 Forbidden"
   end
+
+  # Codex's review of 7d107f4a56: series seeds near UInt64::MAX raised.
+  it "runs a series that ends at the top seed and refuses one that would pass it" do
+    top = run_cgi("oi", "/battle", "GET", "r=counter&r=rabbit&matches=2&limit=15&seed=18446744073709551614")
+    top.should start_with "Status: 200 OK"
+    top.should contain "seeds 18446744073709551614 to 18446744073709551615"
+    past = run_cgi("oi", "/battle", "GET", "r=counter&r=rabbit&matches=2&limit=15&seed=18446744073709551615")
+    past.should start_with "Status: 200 OK"
+    past.should contain "Seed 18446744073709551615 is too large for 2 matches"
+  end
 end
