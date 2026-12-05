@@ -147,4 +147,17 @@ describe "Field#run_stepwise against Field#run" do
     stepwise.should eq native
     native[3][0][7].first.should eq "48"
   end
+
+  # `replay: false` (tournament fights, series) must change nothing but the
+  # recorded frames.
+  it "gives the same outcome without replay frames, on both paths" do
+    entries = [{"sniper", examples["sniper"]}, {"rook", examples["rook"]}]
+    full = CrystalRobots::Battle::Field.new(entries, seed: 7_u64, limit: 20_000_i64, max_frames: 2).run
+    [CrystalRobots::Battle::Field.new(entries, seed: 7_u64, limit: 20_000_i64, max_frames: 2, replay: false).run,
+     CrystalRobots::Battle::Field.new(entries, seed: 7_u64, limit: 20_000_i64, max_frames: 2, replay: false).run_stepwise].each do |without|
+      without.frames.should be_empty
+      {without.winner.try(&.name), without.cycles, without.robots.map { |r| {r.x, r.y, r.damage, r.error, r.restarts} }}
+        .should eq({full.winner.try(&.name), full.cycles, full.robots.map { |r| {r.x, r.y, r.damage, r.error, r.restarts} }})
+    end
+  end
 end

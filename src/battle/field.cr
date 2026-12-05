@@ -297,7 +297,10 @@ module CrystalRobots::Battle
     # `entries` are {name, source} pairs, at most four. `positions`, when
     # given, are start positions in meters instead of CROBOTS's random
     # quadrants (for specs and demonstrations).
-    def initialize(entries : Array({String, String}), @seed : UInt64 = 1_u64, @limit : Int64 = CYCLE_LIMIT, @max_frames : Int32 = 200, @positions : Array({Int32, Int32})? = nil)
+    # `replay: false` records no frames, for callers that read only the
+    # outcome (tournament fights, series): events would otherwise add a
+    # frame each, and on wasm32 nothing is freed.
+    def initialize(entries : Array({String, String}), @seed : UInt64 = 1_u64, @limit : Int64 = CYCLE_LIMIT, @max_frames : Int32 = 200, @positions : Array({Int32, Int32})? = nil, @replay : Bool = true)
       raise ArgumentError.new("at most 4 robots") if entries.size > 4
       @random = Random.new(@seed)
       entries.each { |(name, source)| @robots << Robot.new(name, source, self) }
@@ -376,6 +379,7 @@ module CrystalRobots::Battle
     end
 
     private def record(c : Int64) : Nil
+      return unless @replay
       missiles = [] of MissileState
       @robots.each_with_index do |r, owner|
         r.missiles.each_with_index do |m, slot|

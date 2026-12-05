@@ -249,10 +249,7 @@ module CrystalRobots::Browser
           engines[slot] = "interpreter"
           next
         end
-        program = CrystalRobots::Compiler::Parser.new(robot.source).program
-        names = program.children(program.root).select { |s| program[s].rule == :def }.map do |s|
-          program.lexeme(program.children(program.arg(s, 0))[1])
-        end
+        names = CrystalRobots::Battle.function_names(robot.source)
         robot.external_step = -> : Tuple(Symbol, String?) do
           case LibCRDHost.robot_step(slot)
           when 0 then {:paused, nil}
@@ -272,15 +269,9 @@ module CrystalRobots::Browser
       compiled = false
     {% end %}
     entries.map do |(_, source)|
+      # Through the step path's source cache: no parse per fight.
       if compiled
-        program = CrystalRobots::Compiler::Program.new(source)
-        if CrystalRobots::Compiler::Parser.try_parse(program).nil? &&
-           CrystalRobots::Compiler::Checker.check(program).empty? &&
-           CrystalRobots::Compiler::WASM_Emitter.resumable_problem(program).nil?
-          "wasm"
-        else
-          "interpreter"
-        end
+        CrystalRobots::Battle.compilable?(source) ? "wasm" : "interpreter"
       else
         "interpreter"
       end
@@ -554,7 +545,7 @@ module CrystalRobots::Browser
     sources = accepted.to_h
     fight = ->(fight_names : Array(String), fight_seed : UInt64, fight_limit : Int32) {
       fight_entries = fight_names.map { |name| {name, sources[name]} }
-      field = CrystalRobots::Battle::Field.new(fight_entries, seed: fight_seed, limit: fight_limit.to_i64)
+      field = CrystalRobots::Battle::Field.new(fight_entries, seed: fight_seed, limit: fight_limit.to_i64, replay: false)
       engines = engines_for(fight_entries, request["engine"]?.try(&.as_s?) != "interpreter")
       install_compiled(field, engines, fight_names.map { |name| accepted.index! { |entry| entry[0] == name } }) if engines.includes?("wasm")
       fight_names.each_with_index { |name, i| @@tournament_engines[name] = engines[i] }

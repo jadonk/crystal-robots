@@ -832,7 +832,7 @@ module CrystalRobots::Web
       rows = [] of String
       matches.times do |m|
         s = seed + m
-        field = Battle::Field.new(entries, seed: s, limit: limit, max_frames: 2)
+        field = Battle::Field.new(entries, seed: s, limit: limit, max_frames: 2, replay: false)
         run_match(field)
         survivors = field.active
         field.robots.each_with_index do |r, i|
@@ -1054,7 +1054,7 @@ module CrystalRobots::Web
     private def tournament_fight(sources : Hash(String, String)) : Tournament::FightFn
       ->(entries : Array(String), seed : UInt64, limit : Int32) {
         battle_entries = entries.map { |n| {n, sources[n]} }
-        field = Battle::Field.new(battle_entries, seed: seed, limit: limit.to_i64, max_frames: 2)
+        field = Battle::Field.new(battle_entries, seed: seed, limit: limit.to_i64, max_frames: 2, replay: false)
         run_match(field)
         field.winner.try(&.name)
       }

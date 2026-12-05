@@ -200,4 +200,31 @@ describe "Browser build (wasm32-unknown-wasi)" do
     report["passes"].as_i.should eq program.passes
     report["derivation"].as_s.should eq program.derivation
   end
+
+  # Crystal's allocator on wasm32 never frees, so a tournament's memory is
+  # the sum of its fights' allocations. Codex's third review of the memory
+  # slice found two that grew without bound: replay frames recorded for
+  # fights that report only a winner (eight scanners at 100,000 cycles:
+  # 176 MiB), and compiled mode parsing every robot twice per fight (eight
+  # copies of a 400-assignment robot: trapped at 2.27 GiB). Both now stay
+  # in single-digit MiB; the bound is the WASM host API's 128 MiB.
+  {"eight scanners at 100,000 cycles"    => {"main(\"s\") do\n  d = 0\n  while true\n    if scan(d, 10) == 0\n      d = (d + 20) % 360\n    end\n  end\nend\n", 100_000, "interpreter"},
+   "eight large robots in compiled mode" => {"main(\"b\") do\n" + (1..400).map { |k| "  x#{k} = #{k}\n" }.join + "  while true\n    sleep\n  end\nend\n", 15, "compiled"}}.each do |what, (source, limit, engine)|
+    wasm32_it "runs a tournament of #{what} in under 128 MiB" do
+      file = File.tempfile("crd-wasm32-tournament-memory", ".json")
+      begin
+        file.print({robots: (1..8).map { |k| {name: "r#{k}", source: source} }, seed: 1, limit: limit, engine: engine}.to_json)
+        file.flush
+        output = IO::Memory.new
+        status = Process.run("node", ["spec/support/wasm32_tournament_memory.mjs", "site/crystal-robots.wasm", file.path], output: output, error: STDERR)
+        status.success?.should be_true
+        report = JSON.parse(output.to_s)
+        report["trapped"].as_bool.should be_false
+        report["fight_count"].as_i.should be > 100
+        report["memory_bytes"].as_i64.should be < 128_i64 * 1024 * 1024
+      ensure
+        file.delete
+      end
+    end
+  end
 end

@@ -62,7 +62,7 @@ module CrystalRobots::Battle
     IfCond     # node, a: as IfSeq; condition value on @vals
     IfStmt     # node, a: as IfSeq; statement result on @vals
     CaseStart  # node: case statement; subject on @vals
-    CaseSeq    # node; a: child index; b: taken | done << 1
+    CaseSeq    # node; a: child index; b: 1 once a branch matched
     CaseWhen   # node, a, b: as CaseSeq; when-value on @vals
     CaseStmt   # node, a, b: as CaseSeq; statement result on @vals
     LoopExit   # marker; node: loop statement; a: @vals depth
@@ -286,9 +286,7 @@ module CrystalRobots::Battle
         in .case_when?
           when_value = pop_value
           subject = @vals[-2]
-          taken = when_value == subject
-          done = task.b >> 1 == 1 || taken
-          push(Op::CaseSeq, node, task.a + 1, (taken ? 1 : 0) | (done ? 2 : 0))
+          push(Op::CaseSeq, node, task.a + 1, when_value == subject ? 1 : 0)
           charge(@step_costs.branch)
         in .case_stmt?
           value = pop_val
@@ -582,12 +580,13 @@ module CrystalRobots::Battle
       end
     end
 
-    # @vals holds the subject, then the result so far; `flags` is taken in
-    # bit 0 and done in bit 1. At the end the result replaces the subject.
-    private def case_seq(program : Compiler::Program, stmt : Int32, index : Int32, flags : Int32) : Nil
+    # @vals holds the subject, then the result so far. `matched` is 1 once a
+    # `when` or the `else` matched: `Interpreter#exec_case`'s `taken` and
+    # `done`, which a `when` only tests before a match, so they always
+    # agree here. At the end the result replaces the subject.
+    private def case_seq(program : Compiler::Program, stmt : Int32, index : Int32, matched : Int32) : Nil
       k = kids(stmt)
-      taken = flags & 1 == 1
-      done = flags & 2 == 2
+      done = matched == 1
       if index >= k.size
         finish_case
         return
@@ -599,23 +598,23 @@ module CrystalRobots::Battle
           finish_case
           return
         end
-        push(Op::CaseWhen, stmt, index, flags)
+        push(Op::CaseWhen, stmt, index, matched)
         push(Op::Eval, kids(child)[1])
       when Type::ElseKeyword
         if done
           finish_case
           return
         end
-        push(Op::CaseSeq, stmt, index + 1, 3)
+        push(Op::CaseSeq, stmt, index + 1, 1)
       when Type::Statement
-        if taken
-          push(Op::CaseStmt, stmt, index, flags)
+        if done
+          push(Op::CaseStmt, stmt, index, matched)
           push(Op::Exec, child)
         else
-          push(Op::CaseSeq, stmt, index + 1, flags)
+          push(Op::CaseSeq, stmt, index + 1, matched)
         end
       else
-        push(Op::CaseSeq, stmt, index + 1, flags)
+        push(Op::CaseSeq, stmt, index + 1, matched)
       end
     end
 
@@ -851,6 +850,17 @@ module CrystalRobots::Battle
     StepCode.for(source).error
   end
 
+  # Whether the browser can compile the source to a resumable WebAssembly
+  # robot, and the names of its `def`s in order (for its call-depth error),
+  # both through `StepCode`'s parse.
+  def self.compilable?(source : String) : Bool
+    StepCode.for(source).compilable?
+  end
+
+  def self.function_names(source : String) : Array(String)
+    StepCode.for(source).function_names
+  end
+
   # A robot's source, parsed and checked once and shared by every match
   # that runs it in this process, with each node's children, text, body
   # and call arguments computed once. Parsing allocates heavily (several
@@ -918,6 +928,19 @@ module CrystalRobots::Battle
     # parentheses and commas.
     def call_args(i : Int32, from : Int32) : Array(Int32)
       @args_cache[i] ||= kids(i)[from..].reject { |k| @program.type(k).in?(Type::OpenParen, Type::CloseParen, Type::Comma) }
+    end
+
+    @compilable : Bool? = nil
+    @function_names : Array(String)? = nil
+
+    def compilable? : Bool
+      compilable = @compilable
+      return compilable unless compilable.nil?
+      @compilable = @error.nil? && Compiler::WASM_Emitter.resumable_problem(@program).nil?
+    end
+
+    def function_names : Array(String)
+      @function_names ||= kids(@program.root).select { |s| @program[s].rule == :def }.map { |s| text(kids(kids(s)[0])[1]) }
     end
 
     # The function a `def` statement defines, or nil if it names none.
