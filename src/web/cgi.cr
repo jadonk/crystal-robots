@@ -361,17 +361,20 @@ module CrystalRobots::Web
       HTTP::Params.parse(env["QUERY_STRING"]? || "")
     end
 
-    # A POST's body, read and checked by `bad_request` before routing.
+    # A POST's body, once `body_problem` has read it.
     getter body : String = ""
 
-    # Why the request gets a 400, or nil. The path, the query and a POST's
-    # form, raw and decoded, must be valid UTF-8 before anything looks at
-    # them. Checked before routing and returned, not raised: on wasm32 a
-    # `raise` traps the instance (`src/browser.cr`).
-    private def bad_request : String?
-      return "path is not valid UTF-8" unless path.valid_encoding?
-      return "request is not valid UTF-8" unless utf8_form?(env["QUERY_STRING"]? || "")
-      return nil unless method == "POST"
+    # Query and form values must be valid UTF-8, raw and decoded, before
+    # anything looks at them. The routes that read them check where they
+    # did before, after their permission checks, and answer the 400 page
+    # (`bad_input`) from the result: returned, not raised, since on wasm32
+    # a `raise` traps the instance (`src/browser.cr`).
+    private def query_problem : String?
+      "request is not valid UTF-8" unless utf8_form?(env["QUERY_STRING"]? || "")
+    end
+
+    # Reads the body into `body`, or says why it gets a 400.
+    private def body_problem : String?
       length = (env["CONTENT_LENGTH"]? || "0").to_i? || 0
       return nil if length <= 0
       return "request body larger than #{BODY_LIMIT} bytes" if length > BODY_LIMIT
@@ -388,6 +391,10 @@ module CrystalRobots::Web
       true
     end
 
+    private def bad_input(problem : String) : Nil
+      plain("400 Bad Request", "400 Bad Request: #{problem}")
+    end
+
     # Every request gets a reply: 400 for bad input, 500 for anything else.
     def serve : Nil
       route
@@ -397,9 +404,7 @@ module CrystalRobots::Web
 
     def route : Nil
       return forbidden unless allowed?("oh")
-      if (problem = bad_request)
-        return plain("400 Bad Request", "400 Bad Request: #{problem}")
-      end
+      return bad_input("path is not valid UTF-8") unless path.valid_encoding?
       case path
       when ""
         reply(overview)
@@ -411,6 +416,9 @@ module CrystalRobots::Web
         docs_file($1)
       when "parse"
         return login_required unless may_run?
+        if (problem = method == "POST" ? body_problem : query_problem)
+          return bad_input(problem)
+        end
         if method == "POST"
           source = HTTP::Params.parse(body)["source"]? || ""
           # A source this small round-trips through a GET like a pasted
@@ -429,8 +437,14 @@ module CrystalRobots::Web
         end
       when "battle"
         return login_required unless may_run?
+        if (problem = query_problem)
+          return bad_input(problem)
+        end
         reply(battle_page)
       when "tournament"
+        if (problem = query_problem)
+          return bad_input(problem)
+        end
         entrants = tournament_entrants(query)
         if entrants.empty?
           reply(tournament_form(query.fetch_all("pick")))
@@ -673,6 +687,7 @@ module CrystalRobots::Web
       q = query
       names = q.fetch_all("r").select { |n| EXAMPLES.has_key?(n) }.first(4)
       saved = wiki_visible? ? q.fetch_all("w").select { |n| wiki.names.includes?(n) }.first(4) : [] of String
+      return "" if read_failure # stop here: `reply` sends the 500 page
       pasted = (q["src"]? || "").strip
       pasted = "" if pasted.size > PASTE_LIMIT
       return battle_form(q.fetch_all("pick")) if names.empty? && saved.empty? && pasted.empty?
@@ -842,6 +857,7 @@ module CrystalRobots::Web
     private def tournament_entrants(q : HTTP::Params) : Array(String)
       ex = q.fetch_all("r").select { |n| EXAMPLES.has_key?(n) }
       saved = wiki_visible? ? q.fetch_all("w").select { |n| wiki.names.includes?(n) } : [] of String
+      return [] of String if read_failure # stop here: `reply` sends the 500 page
       order_entrants((ex + saved).first(TOURNAMENT_ENTRANTS_MAX), q["order"]?)
     end
 

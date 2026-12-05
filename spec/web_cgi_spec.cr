@@ -825,4 +825,22 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     cgi.serve
     reply.to_s.should start_with "Status: 500 Internal Server Error\r\n"
   end
+
+  # Codex's second review (of 098596653c): stop at the failed read, and
+  # check input where the route reads it, after its permission checks.
+  it "stops a battle at the failed read instead of running the match" do
+    env = {"REQUEST_METHOD" => "GET", "PATH_INFO" => "/battle", "SCRIPT_NAME" => "/ext/robots",
+           "QUERY_STRING" => "r=counter&r=rabbit&w=mine&limit=1500&matches=2&seed=18446744073709551615",
+           "FOSSIL_CAPABILITIES" => "oij", "FOSSIL_USER" => "jkridner"}
+    reply = IO::Memory.new
+    cgi = CrystalRobots::Web::CGI.new(env, reply)
+    cgi.wiki = CrystalRobots::Web::WikiRobots.failed("fossil sql: exit 1")
+    cgi.serve
+    reply.to_s.should eq "Status: 500 Internal Server Error\r\nContent-Type: text/plain\r\n\r\n500 Internal Server Error: saved robots: fossil sql: exit 1\n"
+  end
+
+  it "checks input only where the route reads it, after the permission check" do
+    run_cgi("o", "/version", "GET", "ignored=%FF").should start_with "Status: 200 OK"
+    run_cgi("o", "/parse", "POST", "", "source=" + "x" * 70_000).should start_with "Status: 403 Forbidden"
+  end
 end
