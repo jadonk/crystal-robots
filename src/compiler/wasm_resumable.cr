@@ -66,6 +66,18 @@ module CrystalRobots::Compiler
       @globals.size + 4 + (@globals.index(name) || raise Unsupported.new("unknown global #{name}"))
     end
 
+    # 1 while a direct top-level assignment or a global's initializer runs,
+    # else 0: `Interpreter` runs those with no frame, so a call chain begun
+    # there may go one call deeper (ticket 4a444ae142).
+    private def base_g : Int32
+      @globals.size * 2 + 4
+    end
+
+    # MAX_CALL_DEPTH, plus base_g's extra call.
+    private def depth_limit : Bytes
+      const(Compiler::Interpreter::MAX_CALL_DEPTH) + rg(base_g) + op(Opcodes::I32_add)
+    end
+
     private def load_slot(slot : Int32) : Bytes
       local_get(0) + op(Opcodes::I32_load) + Bytes[2] + unsignedLEB128(slot * 4)
     end
@@ -131,7 +143,7 @@ module CrystalRobots::Compiler
     # Ends the attempt with error code `code` (see `error_code` in the
     # header): back to depth 0, and the next step reruns the top-level code.
     private def attempt_error(code : Int32) : Bytes
-      const(code) + rs(error_g) + const(0) + rs(depth_g) + const(0) + rs(init_g) +
+      const(code) + rs(error_g) + const(0) + rs(depth_g) + const(0) + rs(init_g) + const(0) + rs(base_g) +
         frame_pointer + jump(@resume_main_pc) + const(2) + op(Opcodes::Return)
     end
 
@@ -170,7 +182,7 @@ module CrystalRobots::Compiler
       raise Unsupported.new("#{name} expects #{arity} arguments") unless arity == args.size
       # The caller's PC and destination survive while the callee runs.
       code = jump(after) + store_slot(SLOT_DEST, const(dst)) + local_get(0) + local_set(3)
-      code += rg(depth_g) + const(Compiler::Interpreter::MAX_CALL_DEPTH) + op(Opcodes::I32_ge_s)
+      code += rg(depth_g) + depth_limit + op(Opcodes::I32_ge_s)
       code += op(Opcodes::If) + Bytes[BlockVoid]
       code += attempt_error(@resume_function_ids[name])
       code += op(Opcodes::End)
@@ -212,7 +224,7 @@ module CrystalRobots::Compiler
                         charge(cost.call, user_call(name, [] of Int32, dst, after))
                       else
                         # as `Interpreter#call`: the depth limit first, then the arity
-                        depth = rg(depth_g) + const(Compiler::Interpreter::MAX_CALL_DEPTH) + op(Opcodes::I32_ge_s)
+                        depth = rg(depth_g) + depth_limit + op(Opcodes::I32_ge_s)
                         too_deep = attempt_error(@resume_function_ids[name])
                         charge(cost.call, block(depth + op(Opcodes::If) + Bytes[BlockVoid] + too_deep + op(Opcodes::End) + attempt_error(name_error(name, 2))))
                       end
@@ -393,6 +405,13 @@ module CrystalRobots::Compiler
       end
     end
 
+    # A top-level statement `Interpreter#run` evaluates with no frame: a
+    # global's declaration, or a direct `name = value` (`exec_top`).
+    private def frameless?(stmt : Int32) : Bool
+      rule = @program[stmt].rule
+      rule == :global || (rule == :exprstmt && @program[@program.arg(stmt, 0)].rule == :assign)
+    end
+
     private def resumable_wasm : Bytes
       @resume_blocks = [] of Bytes
       @resume_entries = {} of String => Int32
@@ -449,7 +468,15 @@ module CrystalRobots::Compiler
       init_ctx = ResumeCtx.new(top_level: true)
       seed_locals(init_stmts, init_ctx)
       init_finish = block(const(1) + rs(init_g) + jump(main_entry))
-      init_body = compile_body(init_stmts, init_finish, init_ctx)
+      init_body = init_finish
+      init_stmts.reverse_each do |stmt|
+        if frameless?(stmt)
+          done = block(const(0) + rs(base_g) + jump(init_body))
+          init_body = block(const(1) + rs(base_g) + jump(compile_stmt(stmt, done, init_ctx, -1)))
+        else
+          init_body = compile_stmt(stmt, init_body, init_ctx, -1)
+        end
+      end
       @resume_blocks[init_entry] = fresh_attempt + store_slot(SLOT_VALUE, const(0)) + jump(init_body)
       @resume_blocks[@resume_return_pc] = return_from_frame(main_entry)
       resume_module(init_entry)
@@ -514,10 +541,11 @@ module CrystalRobots::Compiler
       func_types = [1]
       func_types += [3, 3] if @uses_division
       funcs = createSection(Section::Func, unsignedLEB128(func_types.size) + Bytes.new(func_types.map(&.to_u8).to_unsafe, func_types.size).dup)
-      # (MAX_CALL_DEPTH + 1) frames of FRAME_BYTES: 823,296 bytes, 13 pages
+      # (MAX_CALL_DEPTH + 2) frames of FRAME_BYTES (one more call from
+      # top-level code, base_g): 827,392 bytes, 13 pages
       memory = createSection(Section::Memory, Bytes[1, 0, 13])
-      globals = unsignedLEB128(@globals.size * 2 + 4)
-      (@globals.size * 2 + 4).times { globals += Bytes[Valtype::I32.value, 1] + const(0) + op(Opcodes::End) }
+      globals = unsignedLEB128(@globals.size * 2 + 5)
+      (@globals.size * 2 + 5).times { globals += Bytes[Valtype::I32.value, 1] + const(0) + op(Opcodes::End) }
       exports = Bytes[3] + encodeString("step") + Bytes[0] + unsignedLEB128(@imports.size) +
                 encodeString("memory") + Bytes[2, 0] + encodeString("error_code") + Bytes[3] + unsignedLEB128(error_g)
       MagicModuleHeader + ModuleVersion + types + importSection + funcs + memory +

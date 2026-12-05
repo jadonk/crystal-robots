@@ -80,6 +80,12 @@ for (const robot of [
   { name: "redeclare", source: 'global(heading, 0)\ndef reset()\n  global(heading, 90)\nend\nmain("redeclare") do\n  reset()\n  puts heading\n  sleep\nend\n' },
   { name: "manylocals", source: 'main("manylocals") do\n  k0 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k1 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k2 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k3 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k4 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k5 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k6 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k7 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k8 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k9 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k10 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k11 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k12 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k13 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k14 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k15 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k16 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k17 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k18 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k19 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k20 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k21 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k22 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k23 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k24 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  sleep\nend\n' },
   { name: "redeclareconstant", source: 'heading = 0\nmain("redeclareconstant") do\n  global(heading, 90)\n  puts heading\n  sleep\nend\n', fallback: true },
+  // Ticket 4a444ae142: a direct top-level assignment or a global's
+  // initializer runs with no frame, so its calls may go one deeper.
+  { name: "topassign", source: 'def descend(n)\n  if n > 0\n    descend(n - 1)\n  end\n  0\nend\nk = descend(200)\nmain("topassign") do\n  puts k\n  sleep\nend\n' },
+  { name: "topglobal", source: 'def descend(n)\n  if n > 0\n    descend(n - 1)\n  end\n  0\nend\nglobal(k, descend(200))\nmain("topglobal") do\n  puts k\n  sleep\nend\n' },
+  { name: "topputs", source: 'def descend(n)\n  if n > 0\n    descend(n - 1)\n  end\n  0\nend\nk = 0\nputs descend(200)\nmain("topputs") do\n  puts k\n  sleep\nend\n' },
+  { name: "topassign201", source: 'def descend(n)\n  if n > 0\n    descend(n - 1)\n  end\n  0\nend\nk = descend(201)\nmain("topassign201") do\n  puts k\n  sleep\nend\n' },
   { name: "deeperror", source: 'puts 7\ndef down(n)\n  down(n + 1)\nend\nmain("deeperror") do\n  down(0)\nend\n' },
   { name: "toprand", source: 'drive(rand(360), 50)\nglobal(g, rand(100))\nmain("toprand") do\n  puts g\n  sleep\nend\n' },
 ]) {
