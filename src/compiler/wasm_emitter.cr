@@ -148,10 +148,33 @@ module CrystalRobots::Compiler
 
     # A conservative gate for the browser's non-raising resumable export.
     # Parser and Checker have already accepted the program at this point.
+    # The names a top-level statement assigns, at any depth: `Interpreter`
+    # runs top-level code with the constants as its frame (`exec_top`), so
+    # each of them is a constant, not only a direct `name = value`.
+    def self.top_level_constants(program : Program, stmt : Int32, &block : String ->) : Nil
+      if program[stmt].rule.in?(:assign, :opassign)
+        yield program.lexeme(program.arg(stmt, 0))
+      end
+      program.children(stmt).each { |kid| top_level_constants(program, kid, &block) }
+    end
+
     def self.resumable_problem(program : Program) : String?
       headings = Set(Int32).new
       program.children(program.root).each do |stmt|
         headings << program.arg(stmt, 0) if program[stmt].rule == :main
+      end
+      # A name that is both a function and an assigned variable or global:
+      # unset, `Interpreter` calls the function, which a compiled robot
+      # cannot tell apart, so it runs on the interpreter.
+      functions = program.children(program.root).select { |s| program[s].rule == :def }
+        .map { |s| program.lexeme(program.children(program.arg(s, 0))[1]) }.to_set
+      program.ast.each_with_index do |node, index|
+        target = if node.rule.in?(:assign, :opassign)
+                   program.lexeme(program.arg(index, 0))
+                 elsif node.rule == :global
+                   program.lexeme(program.children(index)[2])
+                 end
+        return "#{target} is both a variable and a function" if target && functions.includes?(target)
       end
       slots = 0
       program.ast.each_with_index do |node, index|
@@ -174,6 +197,12 @@ module CrystalRobots::Compiler
                  end
         slots += 1 if node.type.in?(Type::IfHead, Type::ElsifHead, Type::WhenHead, Type::Identifier)
       end
+      # plus one assigned-flag slot per distinct assigned name (ResumeCtx#assigned_flags)
+      assigned = Set(String).new
+      program.ast.each_with_index do |node, index|
+        assigned << program.lexeme(program.arg(index, 0)) if node.rule.in?(:assign, :opassign)
+      end
+      slots += assigned.size
       return "too many locals and temporary values for WebAssembly" if slots >= 500
       nil
     end
@@ -276,12 +305,9 @@ module CrystalRobots::Compiler
           @arity[name] = idents.size - 1
         when :global
           @globals << @program.lexeme(@program.children(stmt)[2])
-        when :exprstmt
-          expr = @program.arg(stmt, 0)
-          if @program[expr].rule == :assign
-            name = @program.lexeme(@program.arg(expr, 0))
-            @globals << name unless @globals.includes?(name)
-          end
+        when :main
+        else
+          WASM_Emitter.top_level_constants(@program, stmt) { |name| @globals << name unless @globals.includes?(name) }
         end
       end
     end

@@ -69,6 +69,7 @@ for (const robot of [
   { name: "earlyglobal", source: 'def f()\n  g\nend\nputs f()\nglobal(g, 5)\nmain("earlyglobal") do\n  puts g\n  sleep\nend\n' },
   { name: "earlyconstant", source: 'def f()\n  k\nend\nputs f()\nk = 3\nmain("earlyconstant") do\n  puts k\n  sleep\nend\n' },
   { name: "setlater", source: 'main("setlater") do\n  y = 0\n  while true\n    if y > 2\n      z = y\n    end\n    y += 1\n    if y > 4\n      puts z\n    end\n    sleep\n  end\nend\n' },
+  { name: "nestedconstant", source: 'if speed == 0\n  k = 5\nend\nmain("nestedconstant") do\n  if speed > 0\n    k = 1\n  end\n  puts k\n  sleep\nend\n' },
   { name: "deeperror", source: 'puts 7\ndef down(n)\n  down(n + 1)\nend\nmain("deeperror") do\n  down(0)\nend\n' },
   { name: "toprand", source: 'drive(rand(360), 50)\nglobal(g, rand(100))\nmain("toprand") do\n  puts g\n  sleep\nend\n' },
 ]) {
@@ -81,6 +82,18 @@ for (const robot of [
   assert(compiled.robots[0].engine === "wasm", `${robot.name}: did not run compiled`);
   assert(comparable(compiled) === comparable(interpreted),
     `${robot.name}: compiled differs from interpreted: ${comparable(compiled).slice(0, 300)} vs ${comparable(interpreted).slice(0, 300)}`);
+}
+// A name that is both a variable and a function falls back to the
+// interpreter before compiling, without a trap (ticket 69c06d031b).
+{
+  const clash = { name: "clash", source: 'def f()\n  7\nend\nmain("clash") do\n  if speed > 0\n    f = 1\n  end\n  puts f\n  sleep\nend\n' };
+  const robots = [clash, target];
+  const modules = await prepareRobotModules(module, robots);
+  assert(modules[0] === null, "clash compiled instead of falling back");
+  const compiled = await battle(module, robots, 1, 600, 300, { engine: "compiled", robotModules: modules, maxFrames: 50 });
+  const interpreted = await battle(module, robots, 1, 600, 300, { maxFrames: 50 });
+  assert(!compiled.trapped && compiled.robots[0].engine === "interpreter", "clash did not run on the interpreter");
+  assert(comparable(compiled) === comparable(interpreted), "clash fallback differs from the interpreter");
 }
 const printer = { name: "printer", source: 'main("printer") do\n puts "hello"\n while true\n  sleep\n end\nend\n' };
 const fallbackModules = await prepareRobotModules(module, [printer, anchor]);

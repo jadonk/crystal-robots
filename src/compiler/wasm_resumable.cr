@@ -95,16 +95,17 @@ module CrystalRobots::Compiler
     # a plain read ("undefined variable or function"), 1 for a compound
     # assignment's left side ("undefined variable").
     private def set_check(name : String, ctx : ResumeCtx, kind : Int32, after : Int32) : Int32
-      if @resume_entries.has_key?(name) && (ctx.vars.has_key?(name) || @globals.includes?(name))
-        # unset, `Interpreter` would call the function: leave it to it
+      param = ctx.vars.has_key?(name) && !ctx.constant_flags.has_key?(name) && !ctx.assigned_flags.has_key?(name)
+      return after if param # always set
+      if @resume_entries.has_key?(name)
+        # unset, `Interpreter` would call the function (resumable_problem
+        # refuses these first; this keeps the emitter honest on its own)
         raise Unsupported.new("#{name} is both a variable and a function")
       end
       set = if (flag = ctx.constant_flags[name]?)
               load_slot(flag) + rg(declared_g(name)) + op(Opcodes::I32_or)
             elsif (flag = ctx.assigned_flags[name]?)
               load_slot(flag)
-            elsif ctx.vars.has_key?(name)
-              return after # a parameter
             elsif @globals.includes?(name)
               rg(declared_g(name))
             else
@@ -370,9 +371,9 @@ module CrystalRobots::Compiler
         case @program[stmt].rule
         when :global
           @resume_globals << @program.lexeme(@program.children(stmt)[2])
-        when :exprstmt
-          expr = @program.arg(stmt, 0)
-          @resume_constants << @program.lexeme(@program.arg(expr, 0)) if @program[expr].rule == :assign
+        when :def, :main
+        else
+          WASM_Emitter.top_level_constants(@program, stmt) { |name| @resume_constants << name }
         end
       end
       @functions.each_with_index do |name, i|
