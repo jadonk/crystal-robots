@@ -208,8 +208,9 @@ describe "Browser build (wasm32-unknown-wasi)" do
   # 176 MiB), and compiled mode parsing every robot twice per fight (eight
   # copies of a 400-assignment robot: trapped at 2.27 GiB). Both now stay
   # in single-digit MiB; the bound is the WASM host API's 128 MiB.
-  {"eight scanners at 100,000 cycles"    => {"main(\"s\") do\n  d = 0\n  while true\n    if scan(d, 10) == 0\n      d = (d + 20) % 360\n    end\n  end\nend\n", 100_000, "interpreter"},
-   "eight large robots in compiled mode" => {"main(\"b\") do\n" + (1..400).map { |k| "  x#{k} = #{k}\n" }.join + "  while true\n    sleep\n  end\nend\n", 15, "compiled"}}.each do |what, (source, limit, engine)|
+  {"eight scanners at 100,000 cycles"                                              => {"main(\"s\") do\n  d = 0\n  while true\n    if scan(d, 10) == 0\n      d = (d + 20) % 360\n    end\n  end\nend\n", 100_000, "interpreter"},
+   "eight compiled robots with 100 assignments each"                               => {"main(\"m\") do\n" + (1..100).map { |k| "  x#{k} = #{k}\n" }.join + "  while true\n    sleep\n  end\nend\n", 15, "compiled"},
+   "eight large robots in compiled mode (too large to compile, so they fall back)" => {"main(\"b\") do\n" + (1..400).map { |k| "  x#{k} = #{k}\n" }.join + "  while true\n    sleep\n  end\nend\n", 15, "compiled"}}.each do |what, (source, limit, engine)|
     wasm32_it "runs a tournament of #{what} in under 128 MiB" do
       file = File.tempfile("crd-wasm32-tournament-memory", ".json")
       begin
@@ -222,6 +223,7 @@ describe "Browser build (wasm32-unknown-wasi)" do
         report["trapped"].as_bool.should be_false
         report["fight_count"].as_i.should be > 100
         report["memory_bytes"].as_i64.should be < 128_i64 * 1024 * 1024
+        report["engines"].as_a.uniq.should eq [engine == "compiled" && !what.includes?("fall back") ? "wasm" : "interpreter"]
       ensure
         file.delete
       end

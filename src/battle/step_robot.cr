@@ -851,14 +851,14 @@ module CrystalRobots::Battle
   end
 
   # Whether the browser can compile the source to a resumable WebAssembly
-  # robot, and the names of its `def`s in order (for its call-depth error),
+  # robot, and the name of its `index`th `def` (for its call-depth error),
   # both through `StepCode`'s parse.
   def self.compilable?(source : String) : Bool
     StepCode.for(source).compilable?
   end
 
-  def self.function_names(source : String) : Array(String)
-    StepCode.for(source).function_names
+  def self.function_name(source : String, index : Int32) : String?
+    StepCode.for(source).function_names[index]?
   end
 
   # A robot's source, parsed and checked once and shared by every match

@@ -249,14 +249,14 @@ module CrystalRobots::Browser
           engines[slot] = "interpreter"
           next
         end
-        names = CrystalRobots::Battle.function_names(robot.source)
+        source = robot.source
         robot.external_step = -> : Tuple(Symbol, String?) do
           case LibCRDHost.robot_step(slot)
           when 0 then {:paused, nil}
           when 1 then {:completed, nil}
           else
             code = LibCRDHost.robot_error(slot)
-            name = names[code - 1]? || "unknown"
+            name = CrystalRobots::Battle.function_name(source, code - 1) || "unknown"
             {:error, "call depth exceeded #{CrystalRobots::Compiler::Interpreter::MAX_CALL_DEPTH} in #{name}"}
           end
         end
@@ -547,7 +547,8 @@ module CrystalRobots::Browser
       fight_entries = fight_names.map { |name| {name, sources[name]} }
       field = CrystalRobots::Battle::Field.new(fight_entries, seed: fight_seed, limit: fight_limit.to_i64, replay: false)
       engines = engines_for(fight_entries, request["engine"]?.try(&.as_s?) != "interpreter")
-      install_compiled(field, engines, fight_names.map { |name| accepted.index! { |entry| entry[0] == name } }) if engines.includes?("wasm")
+      # robot modules are prepared per request entry, so index by `entries`, not `accepted`
+      install_compiled(field, engines, fight_names.map { |name| entries.index! { |entry| entry[0] == name } }) if engines.includes?("wasm")
       fight_names.each_with_index { |name, i| @@tournament_engines[name] = engines[i] }
       field.run_stepwise.winner.try(&.name)
     }

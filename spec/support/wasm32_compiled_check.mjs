@@ -43,6 +43,17 @@ assert(!compiledTournament.trapped && !interpretedTournament.trapped, "tournamen
 assert(Object.values(compiledTournament.engines).every((engine) => engine === "wasm"), "tournament engine marker missing");
 assert(comparable(compiledTournament) === comparable(interpretedTournament), "full tournament report mismatch");
 
+// A rejected entrant must not shift which module the others run: modules
+// are prepared per request entry, and the tournament drops the bad one.
+const withBad = [{ name: "bad", source: "if x\n" }, ...catalog.slice(0, 5)];
+const withBadModules = await prepareRobotModules(module, withBad);
+const compiledWithBad = await tournament(module, withBad, 3, 3000, { engine: "compiled", robotModules: withBadModules });
+const interpretedWithBad = await tournament(module, withBad, 3, 3000);
+assert(!compiledWithBad.trapped && !interpretedWithBad.trapped, "tournament with a rejected entrant trapped");
+assert(compiledWithBad.rejected.length === 1, "bad entrant was not rejected");
+assert(Object.values(compiledWithBad.engines).every((engine) => engine === "wasm"), "tournament with a rejected entrant fell back");
+assert(comparable(compiledWithBad) === comparable(interpretedWithBad), "tournament with a rejected entrant: compiled differs");
+
 const printer = { name: "printer", source: 'main("printer") do\n puts "hello"\n while true\n  sleep\n end\nend\n' };
 const fallbackModules = await prepareRobotModules(module, [printer, anchor]);
 assert(fallbackModules[0] === null && fallbackModules[1], "unsupported source did not fall back");

@@ -33,5 +33,6 @@ process.stdout.write(JSON.stringify({
   trapped: !!report.trapped,
   fight_count: report.fight_count ?? null,
   champion: report.champion ?? null,
+  engines: report.engines ? Object.values(report.engines) : [],
   memory_bytes: browserInstance ? browserInstance.exports.memory.buffer.byteLength : null,
 }));
