@@ -10,7 +10,7 @@
 # arguments that takes some, the interpreter's messages.
 module CrystalRobots::Compiler
   class WASM_Emitter
-    # A frame per call depth (0 to MAX_CALL_DEPTH): 1024 slots, room for the
+    # A frame per call depth (0 to MAX_CALL_DEPTH + 1, see base_g): 1024 slots, room for the
     # assigned flags (ticket 69c06d031b) on top of what 512 slots held.
     private FRAME_BYTES = 4096
     private SLOT_PC     =    0
