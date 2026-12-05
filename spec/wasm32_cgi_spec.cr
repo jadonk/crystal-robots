@@ -1,0 +1,63 @@
+require "./spec_helper"
+require "../src/crystal-robots"
+require "../src/web/cgi"
+require "json"
+
+# The Fossil CGI built for wasm32 (`bin/crystal-robots-cgi.wasm`, from
+# `src/cgi_wasm.cr`) must answer its error cases with its own pages. Crystal
+# 1.18.2's `raise` on wasm32 prints the exception and traps instead of
+# unwinding, so any error path that raises ends the instance with no usable
+# response. `spec/support/wasm32_cgi_check.mjs` runs it as a WASI command,
+# a fresh instance per request with only the CGI variables as environment.
+{% if flag?(:crd_wasm32) %}
+  private def wasm32_cgi(env : Hash(String, String)) : JSON::Any
+    body = File.tempfile("crd-wasm32-cgi-body")
+    begin
+      output = IO::Memory.new
+      args = ["spec/support/wasm32_cgi_check.mjs", "bin/crystal-robots-cgi.wasm", body.path] + env.map { |k, v| "#{k}=#{v}" }
+      status = Process.run("node", args, output: output, error: Process::Redirect::Close)
+      raise "CGI driver exited #{status.exit_code}" unless status.success?
+      JSON.parse(output.to_s)
+    ensure
+      body.delete
+    end
+  end
+{% end %}
+
+private def cgi_env(path : String, caps : String, query = "", repository : String? = nil) : Hash(String, String)
+  env = {
+    "GATEWAY_INTERFACE"   => "CGI/1.1",
+    "REQUEST_METHOD"      => "GET",
+    "PATH_INFO"           => path,
+    "QUERY_STRING"        => query,
+    "SCRIPT_NAME"         => "/ext/robots",
+    "FOSSIL_CAPABILITIES" => caps,
+    "FOSSIL_USER"         => "jkridner",
+  }
+  env["FOSSIL_REPOSITORY"] = repository if repository
+  env
+end
+
+describe "Fossil CGI (wasm32-unknown-wasi)" do
+  wasm32_it "shows a robot that doesn't parse on its parse page, the same as native" do
+    env = cgi_env("/parse", "oi", "src=#{URI.encode_www_form("puts {{{")}")
+    report = wasm32_cgi(env)
+    report["trapped"].as_bool.should be_false
+    report["exit"].as_i.should eq 0
+    page = report["stdout"].as_s
+    page.should start_with "Status: 200 OK\r\n"
+    page.should contain "**Parse error:** "
+    native = IO::Memory.new
+    CrystalRobots::Web::CGI.new(env, native, IO::Memory.new).serve
+    page.should eq native.to_s
+  end
+
+  wasm32_it "answers a failed read of the saved robots with the app's 500 page" do
+    report = wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"))
+    report["trapped"].as_bool.should be_false
+    report["exit"].as_i.should eq 0
+    page = report["stdout"].as_s
+    page.should start_with "Status: 500 Internal Server Error\r\nContent-Type: text/plain\r\n\r\n"
+    page.should contain "saved robots: this wasm32 build cannot read saved robots yet"
+  end
+end

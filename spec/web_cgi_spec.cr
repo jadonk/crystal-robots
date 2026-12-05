@@ -773,3 +773,34 @@ describe "CrystalRobots::Web::CGI refusing a viewer who may not read" do
     reply.to_s.should contain %(href="/crystal-robots/login?g=)
   end
 end
+
+describe "CrystalRobots::Web::CGI saved-robot read failures" do
+  it "reports a failed fossil sql as the read's error instead of raising" do
+    file = File.tempfile("not-a-repository", ".fossil")
+    begin
+      file.print("not a Fossil repository")
+      file.flush
+      robots = CrystalRobots::Web::WikiRobots.for_repository(file.path)
+      robots.error.should_not be_nil
+      robots.names.should be_empty
+    ensure
+      file.delete
+    end
+  end
+
+  it "answers with the 500 page for viewers who would see saved robots" do
+    env = {"REQUEST_METHOD" => "GET", "PATH_INFO" => "/", "QUERY_STRING" => "", "SCRIPT_NAME" => "/ext/robots",
+           "FOSSIL_CAPABILITIES" => "oij", "FOSSIL_USER" => "jkridner"}
+    reply = IO::Memory.new
+    cgi = CrystalRobots::Web::CGI.new(env, reply)
+    cgi.wiki = CrystalRobots::Web::WikiRobots.failed("fossil sql: exit 1")
+    cgi.serve
+    reply.to_s.should eq "Status: 500 Internal Server Error\r\nContent-Type: text/plain\r\n\r\n500 Internal Server Error: saved robots: fossil sql: exit 1\n"
+
+    reply = IO::Memory.new
+    cgi = CrystalRobots::Web::CGI.new(env.merge({"FOSSIL_CAPABILITIES" => "oi"}), reply)
+    cgi.wiki = CrystalRobots::Web::WikiRobots.failed("fossil sql: exit 1")
+    cgi.serve
+    reply.to_s.should start_with "Status: 200 OK\r\n"
+  end
+end

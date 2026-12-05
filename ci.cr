@@ -278,6 +278,15 @@ if with_wasm32
   wasm_size = File.size(File.join(CHECKOUT, "site", "crystal-robots.wasm"))
   puts "site/crystal-robots.wasm: #{wasm_size} bytes"
 
+  announce("build bin/crystal-robots-cgi.wasm (the Fossil CGI as a WASI command)")
+  FileUtils.mkdir_p(File.join(CHECKOUT, "bin"))
+  exec!("build bin/crystal-robots-cgi.wasm", ENV["CRYSTAL_WASM32"]?.presence || "crystal", [
+    "build", "--target", "wasm32-unknown-wasi", "src/cgi_wasm.cr",
+    "-o", "bin/crystal-robots-cgi.wasm",
+    "--link-flags=-L#{File.join(wasm32_libs, "lib", "wasm32-wasi")}",
+    "--release", "--no-debug",
+  ])
+
   step!("build site/robots.json (the battle page's example-robot picker, Phase 5b-2)",
     "crystal", ["run", "scripts/build_robots_json.cr"])
 

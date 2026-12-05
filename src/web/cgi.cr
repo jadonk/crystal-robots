@@ -51,7 +51,7 @@ module CrystalRobots::Web
     getter pages : Hash(String, String)
     getter names : Array(String)
 
-    def initialize(@pages : Hash(String, String), @limit : Int32 = 20_000)
+    def initialize(@pages : Hash(String, String), @limit : Int32 = 20_000, @error : String? = nil)
       @names = @pages.keys.select { |n| n =~ NAME }.sort
     end
 
@@ -62,8 +62,16 @@ module CrystalRobots::Web
 
     # The deployed repository, if Fossil told us where it is.
     def self.for_repository(repository : String?) : WikiRobots
-      return new({} of String => String) unless repository && File.exists?(repository)
-      new(parse_rows(fossil(["sql", "--readonly", "-R", repository, QUERY])))
+      return new({} of String => String) unless repository && !repository.empty?
+      {% if flag?(:wasm32) %}
+        # No programs run here, and Process.run would trap. Under the WASM
+        # host API the read becomes its `query` call, not yet wired.
+        failed("this wasm32 build cannot read saved robots yet: it needs the WASM host API's query call")
+      {% else %}
+        return new({} of String => String) unless File.exists?(repository)
+        rows = fossil(["sql", "--readonly", "-R", repository, QUERY])
+        rows.is_a?(QueryError) ? failed(rows.message) : new(parse_rows(rows))
+      {% end %}
     end
 
     # Each row is "<name> <hex>"; the name (a wiki page name after the
@@ -113,12 +121,20 @@ module CrystalRobots::Web
       src.size <= @limit ? src : nil
     end
 
-    # Raised when `fossil sql` fails, so a broken read surfaces as a 500
-    # through `CGI#serve` instead of silently rendering an empty listing.
-    class QueryError < Exception
+    # Why the saved robots could not be read, or nil. A failed read shows
+    # the app's 500 page (`CGI#saved_robots_failed?`) instead of an empty
+    # listing. It is a value, not an exception: on wasm32 a `raise` traps
+    # the instance before any `rescue` runs (`src/browser.cr`).
+    getter error : String?
+
+    def self.failed(message : String) : WikiRobots
+      new({} of String => String, error: message)
     end
 
-    private def self.fossil(args : Array(String)) : String
+    # `fossil sql`'s output, or why it failed.
+    record QueryError, message : String
+
+    private def self.fossil(args : Array(String)) : String | QueryError
       output = IO::Memory.new
       # Fossil serves an ext CGI extension a minimal environment (the CGI
       # variables only): no HOME, so `fossil sql` cannot locate its global
@@ -127,8 +143,12 @@ module CrystalRobots::Web
       scrub = {"GATEWAY_INTERFACE" => nil, "PATH_INFO" => nil, "QUERY_STRING" => nil, "REQUEST_METHOD" => nil,
                "CONTENT_LENGTH" => nil, "SCRIPT_NAME" => nil, "HTTP_COOKIE" => nil,
                "HOME" => ENV["HOME"]? || ENV["FOSSIL_HOME"]? || "/tmp"}
-      status = Process.run(fossil_program, args, env: scrub, output: output, error: Process::Redirect::Close)
-      raise QueryError.new("fossil #{args.first}: exit #{status.exit_code}") unless status.success?
+      status = begin
+        Process.run(fossil_program, args, env: scrub, output: output, error: Process::Redirect::Close)
+      rescue e
+        return QueryError.new("fossil #{args.first}: #{e.message}")
+      end
+      return QueryError.new("fossil #{args.first}: exit #{status.exit_code}") unless status.success?
       output.to_s
     end
 
@@ -369,6 +389,7 @@ module CrystalRobots::Web
       raise BadRequest.new("path is not valid UTF-8") unless path.valid_encoding?
       case path
       when ""
+        return if saved_robots_failed?
         reply(overview)
       when "version"
         reply("#{CrystalRobots.version_line}\n")
@@ -396,13 +417,16 @@ module CrystalRobots::Web
         end
       when "battle"
         return login_required unless may_run?
+        return if saved_robots_failed?
         reply(battle_page)
       when "tournament"
         entrants = tournament_entrants(query)
         if entrants.empty?
+          return if saved_robots_failed?
           reply(tournament_form(query.fetch_all("pick")))
         else
           return login_required unless may_run?
+          return if saved_robots_failed?
           reply(tournament_ladder(query, entrants))
         end
       when /\Aexamples\/([a-z_]+)\z/
@@ -415,6 +439,7 @@ module CrystalRobots::Web
       when /\Awiki\/(.+)\z/
         return login_required unless may_run?
         return forbidden unless wiki_visible?
+        return if saved_robots_failed?
         name = URI.decode($1)
         if (src = wiki.source(name))
           reply(wiki_page(name, src))
@@ -433,10 +458,21 @@ module CrystalRobots::Web
         # this route and shows the bundled examples only.
         return login_required unless may_run?
         return forbidden unless wiki_visible?
+        return if saved_robots_failed?
         reply_json(wiki.names.map { |n| {name: n, source: wiki.source(n) || ""} }.to_json)
       else
         not_found
       end
+    end
+
+    # Replies with the 500 page and returns true when this viewer would see
+    # saved robots and reading them failed. A returned answer, not a raise
+    # to `serve`: on wasm32 a `raise` traps the instance (`src/browser.cr`).
+    def saved_robots_failed? : Bool
+      return false unless wiki_visible?
+      error = wiki.error || return false
+      plain("500 Internal Server Error", "500 Internal Server Error: saved robots: #{error}")
+      true
     end
 
     def reply(markdown : String, status : String = "200 OK") : Nil
@@ -1304,12 +1340,9 @@ module CrystalRobots::Web
       String.build do |md|
         md << "## Derivation\n\n"
         program = Compiler::Program.new(src)
-        error = nil
-        begin
-          Compiler::Parser.parse(program)
-        rescue e : Compiler::Parser::Error
-          error = e
-        end
+        # `try_parse`, not `parse` with a `rescue`: on wasm32 a `raise` traps
+        # the instance before any `rescue` runs (`src/browser.cr`).
+        error = Compiler::Parser.try_parse(program)
         md << "**Parse error:** #{inline(error.message.to_s)}\n\n" if error
         md << "#{program.passes} passes, #{program.size} nodes.\n\n" unless error
         md << fenced(bounded_derivation(program)) if program.passes > 0
