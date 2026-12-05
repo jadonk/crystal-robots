@@ -125,4 +125,19 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
       report["stdout"].as_s.should eq native.to_s
     end
   end
+
+  # Codex's second review of the memory slice: a robot printing a number
+  # every cycle formatted each line before the 200-line cap dropped it.
+  # Two copies (a lone pasted robot is cloned) for 500,000 cycles used
+  # 8.88 MiB then and about 3.8 MiB now.
+  wasm32_it "keeps numbers printed past the output cap from using memory" do
+    printer = "main(\"p\") do\n  while true\n    puts 123456789\n  end\nend\n"
+    env = cgi_env("/battle", "oi", "limit=500000&src=" + URI.encode_www_form(printer))
+    report = wasm32_cgi(env)
+    report["trapped"].as_bool.should be_false
+    report["memory_bytes"].as_i64.should be < 6_i64 * 1024 * 1024
+    native = IO::Memory.new
+    CrystalRobots::Web::CGI.new(env, native, IO::Memory.new).serve
+    report["stdout"].as_s.should eq native.to_s
+  end
 end

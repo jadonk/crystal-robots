@@ -538,16 +538,11 @@ module CrystalRobots::Browser
     accepted = [] of {String, String}
     rejected = [] of NamedTuple(name: String, error: String)
     entries.each do |(name, source)|
-      program = CrystalRobots::Compiler::Program.new(source)
-      if (parse_error = CrystalRobots::Compiler::Parser.try_parse(program))
-        rejected << {name: name, error: parse_error.message.to_s}
+      # Through the step path's source cache: its fights reuse this parse.
+      if (error = CrystalRobots::Battle.source_error(source))
+        rejected << {name: name, error: error}
       else
-        problems = CrystalRobots::Compiler::Checker.check(program)
-        if problems.empty?
-          accepted << {name, source}
-        else
-          rejected << {name: name, error: problems.map(&.to_s).join("; ")}
-        end
+        accepted << {name, source}
       end
     end
     if accepted.size < 3

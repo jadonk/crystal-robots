@@ -378,7 +378,7 @@ module CrystalRobots::Battle
           end
         in .call_user?
           take_args(task.a)
-          call_user(program, text(node), @args)
+          call_user(text(node), @args)
         end
       end
     end
@@ -412,7 +412,7 @@ module CrystalRobots::Battle
       push(Op::TopSeq, 0, index + 1)
       case program[stmt].rule
       when :def
-        define_function(program, stmt)
+        define_function(stmt)
       when :main
         @main_node = stmt
       when :global
@@ -431,7 +431,7 @@ module CrystalRobots::Battle
       end
     end
 
-    private def define_function(program : Compiler::Program, stmt : Int32) : Nil
+    private def define_function(stmt : Int32) : Nil
       fn = code.function(stmt)
       @functions[fn.name] = fn if fn
     end
@@ -446,7 +446,7 @@ module CrystalRobots::Battle
       push(Op::Body, @main_node, 0) if @main_node >= 0
     end
 
-    private def call_user(program : Compiler::Program, name : String, args : Array(Value)) : Nil
+    private def call_user(name : String, args : Array(Value)) : Nil
       fn = @functions[name]?
       if fn.nil?
         runtime_error("undefined function #{name}")
@@ -549,7 +549,7 @@ module CrystalRobots::Battle
         push(Op::GlobalSet, stmt)
         push(Op::Eval, kids(stmt)[4])
       when :def
-        define_function(program, stmt)
+        define_function(stmt)
         @vals << nil
       else
         runtime_error("cannot execute #{program[stmt].rule}")
@@ -841,6 +841,14 @@ module CrystalRobots::Battle
     private def call_args(i : Int32, from : Int32) : Array(Int32)
       code.call_args(i, from)
     end
+  end
+
+  # Why a robot's source can't run (its parse error or checker problems),
+  # or nil. Goes through `StepCode`, so a caller that checks entrants
+  # before their matches (the browser's tournament) parses each source
+  # once, not once to check and again to fight.
+  def self.source_error(source : String) : String?
+    StepCode.for(source).error
   end
 
   # A robot's source, parsed and checked once and shared by every match

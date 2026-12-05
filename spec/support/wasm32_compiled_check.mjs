@@ -56,12 +56,16 @@ assert(fallback.robots[0].output.some((line) => line.text === "hello"), "fallbac
 const four = catalog.slice(0, 4);
 const fourModules = await prepareRobotModules(module, four);
 const timed = {};
+// Best of three for each engine: single runs varied by nearly 2x (warm-up).
 for (const engine of ["compiled", "interpreter"]) {
-  const start = performance.now();
-  const report = await battle(module, four, 1, 60000, 300,
-    { engine, robotModules: fourModules, maxFrames: 500 });
-  assert(!report.trapped && report.cycles > 0, `${engine} stress fight failed`);
-  timed[engine] = Math.round(performance.now() - start);
+  for (let run = 0; run < 3; run++) {
+    const start = performance.now();
+    const report = await battle(module, four, 1, 60000, 300,
+      { engine, robotModules: fourModules, maxFrames: 500 });
+    assert(!report.trapped && report.cycles > 0, `${engine} stress fight failed`);
+    const ms = Math.round(performance.now() - start);
+    timed[engine] = Math.min(timed[engine] ?? ms, ms);
+  }
 }
 // The interpreter is the yardstick for a compiled-engine slowdown. Since the
 // step interpreter stopped allocating per cycle (it was about 200 ms here,

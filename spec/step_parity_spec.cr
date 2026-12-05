@@ -118,5 +118,33 @@ describe "Field#run_stepwise against Field#run" do
     stepwise.should eq native
     native[3][0][7].should_not be_empty # puts lines
     native[3][0][5].should be > 0       # restarts
+
+    # `break` inside the inner loop must leave only that loop: the outer
+    # one adds 10 each time round, so 4 x (2 + 10) = 48.
+    walker = <<-ROBOT
+      def walk()
+        total = 0
+        i = 0
+        while i < 4
+          j = 0
+          until j > 5
+            if j == 2
+              break
+            end
+            total += 1
+            j += 1
+          end
+          total += 10
+          i += 1
+        end
+        total
+      end
+      main("p") do
+        puts walk()
+      end
+      ROBOT
+    native, stepwise = both_paths([{"p", walker}, {"target", examples["target"]}], 1_u64, 3_000_i64)
+    stepwise.should eq native
+    native[3][0][7].first.should eq "48"
   end
 end
