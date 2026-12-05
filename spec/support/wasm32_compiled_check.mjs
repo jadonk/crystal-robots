@@ -54,6 +54,25 @@ assert(compiledWithBad.rejected.length === 1, "bad entrant was not rejected");
 assert(Object.values(compiledWithBad.engines).every((engine) => engine === "wasm"), "tournament with a rejected entrant fell back");
 assert(comparable(compiledWithBad) === comparable(interpretedWithBad), "tournament with a rejected entrant: compiled differs");
 
+// Tickets f583a23702 and 5ef8ce2c9b: compiled robots must match the
+// interpreter when tan overflows (the robot fails, the match goes on) and
+// when a restart reruns top-level code (its puts, its rand, its actuators).
+const target = catalog.find((r) => r.name === "target");
+for (const robot of [
+  { name: "tan", source: 'main("tan") do\n  puts tan(90)\n  while true\n    sleep\n  end\nend\n' },
+  { name: "toplevel", source: 'puts 7\nmain("toplevel") do\n  sleep\nend\n' },
+  { name: "toprand", source: 'drive(rand(360), 50)\nglobal(g, rand(100))\nmain("toprand") do\n  puts g\n  sleep\nend\n' },
+]) {
+  const robots = [robot, target];
+  const modules = await prepareRobotModules(module, robots);
+  assert(modules[0], `${robot.name} did not compile`);
+  const compiled = await battle(module, robots, 1, 3000, 300, { engine: "compiled", robotModules: modules, maxFrames: 100 });
+  const interpreted = await battle(module, robots, 1, 3000, 300, { maxFrames: 100 });
+  assert(!compiled.trapped, `${robot.name}: compiled match trapped: ${compiled.stderr}`);
+  assert(compiled.robots[0].engine === "wasm", `${robot.name}: did not run compiled`);
+  assert(comparable(compiled) === comparable(interpreted),
+    `${robot.name}: compiled differs from interpreted: ${comparable(compiled).slice(0, 300)} vs ${comparable(interpreted).slice(0, 300)}`);
+}
 const printer = { name: "printer", source: 'main("printer") do\n puts "hello"\n while true\n  sleep\n end\nend\n' };
 const fallbackModules = await prepareRobotModules(module, [printer, anchor]);
 assert(fallbackModules[0] === null && fallbackModules[1], "unsupported source did not fall back");

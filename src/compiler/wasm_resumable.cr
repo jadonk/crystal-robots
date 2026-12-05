@@ -369,8 +369,11 @@ module CrystalRobots::Compiler
     end
 
     private def return_from_frame(main_entry : Int32) : Bytes
+      # `main` returned: the attempt is over. Clearing init_g makes the next
+      # step rerun the top-level code before `main`, as `Interpreter` does
+      # with a fresh instance on every restart (ticket 5ef8ce2c9b).
       code = rg(depth_g) + op(Opcodes::I32_eqz) + op(Opcodes::If) + Bytes[BlockVoid]
-      code += jump(main_entry) + const(1) + op(Opcodes::Return)
+      code += const(0) + rs(init_g) + jump(main_entry) + const(1) + op(Opcodes::Return)
       code += op(Opcodes::End)
       code += load_slot(SLOT_VALUE) + local_set(2)
       code += rg(depth_g) + const(1) + op(Opcodes::I32_sub) + rs(depth_g) + frame_pointer
@@ -384,7 +387,7 @@ module CrystalRobots::Compiler
       # block; the selected block runs and branches back to the dispatch loop.
       code = rg(init_g) + op(Opcodes::I32_eqz) + op(Opcodes::If) + Bytes[BlockVoid]
       code += frame_pointer + jump(init_entry)
-      code += const(1) + rs(init_g) # initialization is never repeated
+      code += const(1) + rs(init_g) # until `main` returns (return_from_frame)
       code += op(Opcodes::End)
       code += rg(remain_g) + op(Opcodes::If) + Bytes[BlockVoid]
       code += rg(remain_g) + const(1) + op(Opcodes::I32_sub) + rs(remain_g)

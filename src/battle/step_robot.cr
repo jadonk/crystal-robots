@@ -123,7 +123,8 @@ module CrystalRobots::Battle
     property step_costs : Compiler::Interpreter::Costs = Compiler::Interpreter::Costs.crobots
 
     # Install a runner whose call advances exactly one charged cycle unit.
-    # Results are {:paused, nil}, {:completed, nil}, or {:error, message}.
+    # Results are {:paused, nil}, {:completed, nil}, {:error, message}, or
+    # {:fatal, message} (the robot out at once, as `fatal`).
     def external_step=(step : ExternalStep) : Nil
       @external_step = step
     end
@@ -162,7 +163,7 @@ module CrystalRobots::Battle
         status, message = external.call
         @cycles += 1 if status == :paused
         @attempt_done = status unless status == :paused
-        @attempt_error = message if status == :error
+        @attempt_error = message if status == :error || status == :fatal
       else
         start_attempt if @tasks.empty?
         run_machine

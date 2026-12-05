@@ -242,6 +242,7 @@ module CrystalRobots::Browser
   private def install_compiled(field : CrystalRobots::Battle::Field, engines : Array(String), entrants : Array(Int32)) : Nil
     @@compiled_robots = field.robots
     @@compiled_hosts = field.robots.map { |robot| CrystalRobots::Battle::RobotHost.new(robot, field) }
+    @@compiled_fatal = Array(String?).new(field.robots.size, nil)
     {% if flag?(:wasm32) %}
       field.robots.each_with_index do |robot, slot|
         next unless engines[slot] == "wasm"
@@ -251,13 +252,19 @@ module CrystalRobots::Browser
         end
         source = robot.source
         robot.external_step = -> : Tuple(Symbol, String?) do
-          case LibCRDHost.robot_step(slot)
-          when 0 then {:paused, nil}
-          when 1 then {:completed, nil}
+          status = LibCRDHost.robot_step(slot)
+          if (fatal = @@compiled_fatal[slot]?)
+            # a host call failed the robot (see `compiled_fatal`)
+            {:fatal, fatal}
           else
-            code = LibCRDHost.robot_error(slot)
-            name = CrystalRobots::Battle.function_name(source, code - 1) || "unknown"
-            {:error, "call depth exceeded #{CrystalRobots::Compiler::Interpreter::MAX_CALL_DEPTH} in #{name}"}
+            case status
+            when 0 then {:paused, nil}
+            when 1 then {:completed, nil}
+            else
+              code = LibCRDHost.robot_error(slot)
+              name = CrystalRobots::Battle.function_name(source, code - 1) || "unknown"
+              {:error, "call depth exceeded #{CrystalRobots::Compiler::Interpreter::MAX_CALL_DEPTH} in #{name}"}
+            end
           end
         end
       end
@@ -276,6 +283,16 @@ module CrystalRobots::Browser
         "interpreter"
       end
     end
+  end
+
+  @@compiled_fatal = [] of String?
+
+  # A compiled robot's host call that native code would raise on (`tan`
+  # overflowing) cannot raise here, where it would trap the whole module:
+  # it records the message, returns 0, and the robot's next step reports
+  # it as the interpreter does, the robot out with that message.
+  def compiled_fatal(slot : Int32, message : String) : Nil
+    @@compiled_fatal[slot] = message if slot < @@compiled_fatal.size
   end
 
   def host(slot : Int32) : CrystalRobots::Battle::RobotHost
@@ -737,8 +754,14 @@ fun crd_host_puts(slot : Int32, value : Int32) : Int32
   0
 end
 
-{% for name in %w(sqrt sin cos tan atan) %}
-  fun crd_host_{{name.id}}(slot : Int32, value : Int32) : Int32
+fun crd_host_tan(slot : Int32, value : Int32) : Int32
+  CrystalRobots::Browser.host(slot).tan?(value) || begin
+    CrystalRobots::Browser.compiled_fatal(slot, "OverflowError: Arithmetic overflow")
+    0
+  end
+end
+
+{% for name in %w(sqrt sin cos atan) %}  fun crd_host_{{name.id}}(slot : Int32, value : Int32) : Int32
     CrystalRobots::Browser.host(slot).{{name.id}}(value)
   end
 {% end %}
