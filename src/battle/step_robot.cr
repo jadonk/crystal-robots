@@ -105,9 +105,17 @@ module CrystalRobots::Battle
     # new, and a pool of their own would allocate its frames afresh every
     # fight. A robot gives its frames back when its match ends.
     @@frame_pool = [] of Hash(String, Value)
+    # The machine's stacks, taken from shared pools when a match starts and
+    # given back when it ends (`finish_stepwise`), like the frames: a new
+    # robot's own stacks would grow again in every fight.
     @tasks = [] of Task
     @vals = [] of Value?
     @args = [] of Value
+    @@task_pool = [] of Array(Task)
+    @@val_pool = [] of Array(Value?)
+    @@arg_pool = [] of Array(Value)
+    # The source as it was when the match started, for `program`.
+    @step_source : String? = nil
     @halted = false
     @code : StepCode? = nil
     @attempt_done : Symbol? = nil
@@ -124,6 +132,7 @@ module CrystalRobots::Battle
     # anything and never raises: `Parser.try_parse` reports a bad source
     # as a return value. `step!` is a no-op until this succeeds.
     def start_stepwise : Nil
+      @step_source = @source
       code = StepCode.for(@source)
       if (error = code.error)
         @error = error
@@ -131,6 +140,9 @@ module CrystalRobots::Battle
         return
       end
       @code = code
+      @tasks = @@task_pool.pop? || [] of Task
+      @vals = @@val_pool.pop? || [] of Value?
+      @args = @@arg_pool.pop? || [] of Value
       @active = true
       @host = RobotHost.new(self, @field)
     end
@@ -514,15 +526,23 @@ module CrystalRobots::Battle
     def finish_stepwise : Nil
       @frames.each { |frame| release_frame(frame) }
       @frames.clear
-      @tasks.clear
-      @vals.clear
+      return if @code.nil? # never took pooled stacks
+      @@task_pool << @tasks.clear
+      @@val_pool << @vals.clear
+      @@arg_pool << @args.clear
+      @tasks = [] of Task
+      @vals = [] of Value?
+      @args = [] of Value
     end
 
-    # The robot's program as its own tree, parsed afresh: step robots share
-    # one through `StepCode`, which must stay unchanged for other matches.
+    # The robot's program as its own tree, parsed afresh from the source
+    # its match started with (nil if that does not parse): step robots
+    # share one through `StepCode`, which must stay unchanged for other
+    # matches.
     def program : Compiler::Program?
-      return @program unless @code
-      program = Compiler::Program.new(@source)
+      source = @step_source
+      return @program if source.nil?
+      program = Compiler::Program.new(source)
       Compiler::Parser.try_parse(program) ? nil : program
     end
 

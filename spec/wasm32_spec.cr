@@ -209,8 +209,11 @@ describe "Browser build (wasm32-unknown-wasi)" do
   # copies of a 400-assignment robot: trapped at 2.27 GiB). Both now stay
   # in single-digit MiB; the bound is the WASM host API's 128 MiB. The
   # scoped review found a third: each fight's new robots built their call
-  # frames afresh (the deep-call case: 150 MiB, now 10 MiB with one pool).
-  {"eight robots calling 200 deep with 80 locals each"                             => {"def dive(n)\n" + (1..80).map { |k| "  a#{k} = #{k}\n" }.join + "  if n > 0\n    dive(n - 1)\n  end\n  0\nend\nmain(\"d\") do\n  dive(199)\n  while true\n    sleep\n  end\nend\n", 70_000, "interpreter"},
+  # frames afresh (the deep-call case: 150 MiB, now 10 MiB with one pool),
+  # and its second their task stacks (the pending-additions case: 146 MiB,
+  # now 4.4 MiB).
+  {"eight robots leaving 96 additions pending at each of 200 levels"               => {"def dive(n)\n  if n > 0\n    " + "1 + (" * 96 + "dive(n - 1)" + ")" * 96 + "\n  else\n    0\n  end\nend\nmain(\"p\") do\n  dive(199)\n  while true\n    sleep\n  end\nend\n", 30_000, "interpreter"},
+   "eight robots calling 200 deep with 80 locals each"                             => {"def dive(n)\n" + (1..80).map { |k| "  a#{k} = #{k}\n" }.join + "  if n > 0\n    dive(n - 1)\n  end\n  0\nend\nmain(\"d\") do\n  dive(199)\n  while true\n    sleep\n  end\nend\n", 70_000, "interpreter"},
    "eight scanners at 100,000 cycles"                                              => {"main(\"s\") do\n  d = 0\n  while true\n    if scan(d, 10) == 0\n      d = (d + 20) % 360\n    end\n  end\nend\n", 100_000, "interpreter"},
    "eight compiled robots with 100 assignments each"                               => {"main(\"m\") do\n" + (1..100).map { |k| "  x#{k} = #{k}\n" }.join + "  while true\n    sleep\n  end\nend\n", 15, "compiled"},
    "eight large robots in compiled mode (too large to compile, so they fall back)" => {"main(\"b\") do\n" + (1..400).map { |k| "  x#{k} = #{k}\n" }.join + "  while true\n    sleep\n  end\nend\n", 15, "compiled"}}.each do |what, (source, limit, engine)|

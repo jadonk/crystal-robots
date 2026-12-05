@@ -169,5 +169,15 @@ describe "Field#run_stepwise against Field#run" do
     b = field.robots[1].program.not_nil!
     a.same?(b).should be_false
     a.derivation.should eq b.derivation
+
+    # a robot the checker rejects still has its tree, and the tree is of
+    # the source its match started with
+    rejected = CrystalRobots::Battle::Field.new([{"r", "main(\"r\") do\n  puts missing\nend\n"}, {"b", examples["counter"]}], limit: 300_i64).run_stepwise.robots[0]
+    rejected.error.should_not be_nil
+    rejected.program.should_not be_nil
+    robot = field.robots[0]
+    before = robot.program.not_nil!.derivation
+    robot.source = examples["target"]
+    robot.program.not_nil!.derivation.should eq before
   end
 end
