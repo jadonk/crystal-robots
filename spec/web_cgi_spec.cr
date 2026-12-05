@@ -846,7 +846,13 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     # UTF-8; only the robot source is checked decoded.
     run_cgi("oi", "/parse", "GET", "src=puts+1&ignored=%FF").should start_with "Status: 200 OK"
     run_cgi("oi", "/parse", "POST", "", "source=puts+1&ignored=%FF").should start_with "Status: 302"
-    run_cgi("oi", "/parse", "POST", "", "source=%FF").should start_with "Status: 400 Bad Request"
+    # Codex's fourth review: the decoded check sits where the parser would
+    # see the source; a short POST still redirects, an oversized one still
+    # gets the size-limit page, and the redirect's GET gets the 400.
+    run_cgi("oi", "/parse", "POST", "", "source=%FF").should start_with "Status: 302"
+    run_cgi("oi", "/parse", "POST", "", "source=" + "a" * 20_001 + "%FF").should start_with "Status: 200 OK"
+    run_cgi("oi", "/parse", "GET", "src=%FF").should start_with "Status: 400 Bad Request"
+    run_cgi("oi", "/parse", "POST", "", "source=" + "a" * 6_001 + "%FF").should start_with "Status: 400 Bad Request"
     run_cgi("oj", "/tournament", "GET", "r=counter&r=rabbit&r=rook&ignored=%FF").should start_with "Status: 403 Forbidden"
   end
 end

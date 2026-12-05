@@ -148,7 +148,7 @@ module CrystalRobots::Web
       rescue e
         return QueryError.new("fossil #{args.first}: #{e.message}")
       end
-      return QueryError.new("fossil #{args.first}: exit #{status.exit_code}") unless status.success?
+      return QueryError.new("fossil #{args.first}: exit #{status}") unless status.success?
       output.to_s
     end
 
@@ -386,6 +386,15 @@ module CrystalRobots::Web
       nil
     end
 
+    # A decoded source must be valid UTF-8 where `parse_page` would hand it
+    # to the parser: not empty and within `SOURCE_LIMIT`. Elsewhere it goes
+    # on as before (a short POST redirects; an oversized one gets the
+    # size-limit page).
+    private def source_problem(source : String) : String?
+      return nil if source.valid_encoding? || source.strip.empty? || source.size > SOURCE_LIMIT
+      "source is not valid UTF-8"
+    end
+
     private def bad_input(problem : String) : Nil
       plain("400 Bad Request", "400 Bad Request: #{problem}")
     end
@@ -416,7 +425,6 @@ module CrystalRobots::Web
         end
         if method == "POST"
           source = HTTP::Params.parse(body)["source"]? || ""
-          return bad_input("source is not valid UTF-8") unless source.valid_encoding?
           # A source this small round-trips through a GET like a pasted
           # battle robot does (`PASTE_LIMIT`, "travels in the battle page's
           # links"): redirecting there means the address bar, refresh and
@@ -426,11 +434,16 @@ module CrystalRobots::Web
           if source.size <= PASTE_LIMIT
             redirect("#{form_base}/parse?src=#{URI.encode_www_form(source)}")
           else
+            if (problem = source_problem(source))
+              return bad_input(problem)
+            end
             reply(parse_page(source))
           end
         else
           source = query["src"]? || ""
-          return bad_input("source is not valid UTF-8") unless source.valid_encoding?
+          if (problem = source_problem(source))
+            return bad_input(problem)
+          end
           reply(parse_page(source))
         end
       when "battle"
