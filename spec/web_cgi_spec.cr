@@ -77,6 +77,18 @@ describe CrystalRobots::Web::CGI do
     reply.should_not contain "every saved robot"
   end
 
+  it "names saved robots for the tournament only for a wiki reader while they are on" do
+    on = CrystalRobots::Web::WikiRobots.from_pages({"robot/spinner" => "```crystal\nmain(\"Spinner\") do\nend\n```\n"})
+    {on => "every saved robot and example can enter", CrystalRobots::Web::WikiRobots.switched_off => "every example robot can enter"}.each do |wiki, want|
+      env = {"PATH_INFO" => "/", "SCRIPT_NAME" => "/ext/robots", "FOSSIL_CAPABILITIES" => "oij", "FOSSIL_USER" => "jkridner"}
+      reply = IO::Memory.new
+      cgi = CrystalRobots::Web::CGI.new(env, reply)
+      cgi.wiki = wiki
+      cgi.serve
+      reply.to_s.should contain want
+    end
+  end
+
   it "accepts developer, reader, admin and setup capabilities" do
     ["v", "u", "a", "s"].each do |caps|
       run_cgi(caps, "/version").should contain "crystal-robots #{CrystalRobots::VERSION}"

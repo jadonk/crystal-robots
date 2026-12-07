@@ -13,6 +13,7 @@ import { battle } from "../battle-client.js";
 import { createEditorSurface } from "./shared.js";
 import { loadSavedSource, saveSource } from "../robot-store.js";
 import { mountBattlePlayback } from "../battle-playback.js";
+import { savedRobotsNote } from "./saved-note.js";
 
 // Requests the larger of the two frame budgets `Browser.battle_run`
 // accepts (`src/browser.cr`), same as `../workbench/battle.js`'s in-page battle
@@ -72,11 +73,7 @@ async function loadRobots() {
     const saved = await fetch(`${wikiBase.replace(/\/$/, "")}/wiki-robots.json`, { credentials: "same-origin" })
       .then(async (r) => {
         if (r.ok) return r.json();
-        // the app's 503 carries the reason as plain text; anything else
-        // (another status, or an HTML page from a proxy) gets the generic line
-        const plain = (r.headers.get("Content-Type") || "").startsWith("text/plain");
-        const reason = r.status === 503 && plain ? (await r.text()).trim() : "";
-        savedNote.textContent = reason || `Saved robots could not be loaded (HTTP ${r.status}).`;
+        savedNote.textContent = savedRobotsNote(r.status, r.headers.get("Content-Type"), await r.text());
         savedNote.hidden = false;
         return [];
       })
