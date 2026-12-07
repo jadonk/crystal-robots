@@ -1,11 +1,11 @@
 require "./spec_helper"
 require "json"
 
-# site/editor/saved-note.js: the editor shows a failed saved-robots
-# response's text only for the app's own text/plain 503.
+# site/editor/saved-note.js (loadSavedRobots, the editor's whole fetch of
+# saved robots): a failure's text is read and shown only for a text/plain 503.
 describe "site/editor saved-robots note" do
   if Process.find_executable("node")
-    it "reads and shows only a text/plain 503's reason, any parameters or case; a failed read keeps the status" do
+    it "loads saved robots, and on failure reads and shows only a text/plain 503's reason; a failed read keeps the status" do
       output = IO::Memory.new
       errors = IO::Memory.new
       status = Process.run("node", ["spec/support/saved_note_check.mjs"], output: output, error: errors)

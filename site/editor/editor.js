@@ -13,7 +13,7 @@ import { battle } from "../battle-client.js";
 import { createEditorSurface } from "./shared.js";
 import { loadSavedSource, saveSource } from "../robot-store.js";
 import { mountBattlePlayback } from "../battle-playback.js";
-import { savedRobotsNote } from "./saved-note.js";
+import { loadSavedRobots } from "./saved-note.js";
 
 // Requests the larger of the two frame budgets `Browser.battle_run`
 // accepts (`src/browser.cr`), same as `../workbench/battle.js`'s in-page battle
@@ -70,18 +70,11 @@ async function loadRobots() {
     // for example, "Saved robots are off: ..."); show that rather than
     // hiding it.
     const savedNote = document.getElementById("saved-note");
-    const saved = await fetch(`${wikiBase.replace(/\/$/, "")}/wiki-robots.json`, { credentials: "same-origin" })
-      .then(async (r) => {
-        if (r.ok) return r.json();
-        savedNote.textContent = await savedRobotsNote(r);
-        savedNote.hidden = false;
-        return [];
-      })
-      .catch(() => {
-        savedNote.textContent = "Saved robots could not be loaded.";
-        savedNote.hidden = false;
-        return [];
-      });
+    const { robots: saved, note } = await loadSavedRobots(`${wikiBase.replace(/\/$/, "")}/wiki-robots.json`);
+    if (note) {
+      savedNote.textContent = note;
+      savedNote.hidden = false;
+    }
     saved.forEach((r) => robots.push({ ...r, group: "Saved (wiki)" }));
   }
 
