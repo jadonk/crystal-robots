@@ -73,7 +73,7 @@ async function loadRobots() {
     const saved = await fetch(`${wikiBase.replace(/\/$/, "")}/wiki-robots.json`, { credentials: "same-origin" })
       .then(async (r) => {
         if (r.ok) return r.json();
-        savedNote.textContent = savedRobotsNote(r.status, r.headers.get("Content-Type"), await r.text());
+        savedNote.textContent = await savedRobotsNote(r);
         savedNote.hidden = false;
         return [];
       })

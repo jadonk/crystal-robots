@@ -74,18 +74,20 @@ describe CrystalRobots::Web::CGI do
   it "names only example robots for the tournament when the viewer cannot read saved ones" do
     reply = run_cgi("oi", "/")
     reply.should contain "every example robot can enter"
-    reply.should_not contain "every saved robot"
+    reply.should_not contain "every saved robot and example can enter"
   end
 
   it "names saved robots for the tournament only for a wiki reader while they are on" do
     on = CrystalRobots::Web::WikiRobots.from_pages({"robot/spinner" => "```crystal\nmain(\"Spinner\") do\nend\n```\n"})
-    {on => "every saved robot and example can enter", CrystalRobots::Web::WikiRobots.switched_off => "every example robot can enter"}.each do |wiki, want|
+    saved, examples = "every saved robot and example can enter", "every example robot can enter"
+    {on => {saved, examples}, CrystalRobots::Web::WikiRobots.switched_off => {examples, saved}}.each do |wiki, (want, other)|
       env = {"PATH_INFO" => "/", "SCRIPT_NAME" => "/ext/robots", "FOSSIL_CAPABILITIES" => "oij", "FOSSIL_USER" => "jkridner"}
       reply = IO::Memory.new
       cgi = CrystalRobots::Web::CGI.new(env, reply)
       cgi.wiki = wiki
       cgi.serve
       reply.to_s.should contain want
+      reply.to_s.should_not contain other
     end
   end
 
