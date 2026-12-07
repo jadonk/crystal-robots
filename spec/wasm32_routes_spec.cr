@@ -59,6 +59,23 @@ private def tournament_stages(start_query : String) : Array(String)
   stages
 end
 
+# A POST body of exactly BODY_LIMIT bytes whose source is exactly
+# SOURCE_LIMIT characters: a robot after a comment of characters chosen by
+# their encoded size (a 1, % 3, é 6, € 9 bytes).
+private def limit_body : String
+  robot = CrystalRobots::Web::EXAMPLES["target"]
+  chars = CrystalRobots::Web::CGI::SOURCE_LIMIT - 2 - robot.size # "#" and "\n"
+  bytes = CrystalRobots::Web::CGI::BODY_LIMIT - "source=".bytesize - URI.encode_www_form("#\n" + robot).bytesize
+  extra = bytes - chars # each character costs 1 byte, plus 2, 5 or 8 more
+  e = extra % 2 == 1 ? 1 : 0
+  euro = (extra - 5 * e) // 8
+  pct = (extra - 5 * e - 8 * euro) // 2
+  comment = "€" * euro + "é" * e + "%" * pct + "a" * (chars - euro - e - pct)
+  body = "source=" + URI.encode_www_form("#" + comment + "\n" + robot)
+  raise "limit body is #{body.bytesize} bytes" unless body.bytesize == CrystalRobots::Web::CGI::BODY_LIMIT
+  body
+end
+
 private OFF_ROUTES = {"battle asking for a saved robot", "tournament asking for a saved robot", "saved robot page", "saved robots list"}
 
 private ROUTES = [
@@ -73,10 +90,7 @@ private ROUTES = [
   {"parse a robot", "parse", "src=" + URI.encode_www_form(CrystalRobots::Web::EXAMPLES["counter"]), "oi", "u", nil},
   {"parse, POST (redirects)", "parse", "", "oi", "u", "source=" + URI.encode_www_form(CrystalRobots::Web::EXAMPLES["target"])},
   {"parse, POST past the paste limit (rendered)", "parse", "", "oi", "u", "source=" + URI.encode_www_form("# padding\n" * 700 + CrystalRobots::Web::EXAMPLES["counter"])},
-  # at the limits: a source just under SOURCE_LIMIT characters whose body,
-  # comment of € and % (nine and three bytes each, encoded), comes near
-  # BODY_LIMIT
-  {"parse, POST at the source and body limits", "parse", "", "oi", "u", "source=" + URI.encode_www_form("#" + "€" * 850 + "%" * (19_990 - 850 - CrystalRobots::Web::EXAMPLES["target"].size) + "\n" + CrystalRobots::Web::EXAMPLES["target"])},
+  {"parse, POST at the source and body limits", "parse", "", "oi", "u", limit_body},
   {"parse, signed out", "parse", "", "oh", "nobody", nil},
   {"battle form", "battle", "", "oij", "u", nil},
   {"battle", "battle", "r=counter&r=rabbit", "oij", "u", nil},
@@ -152,7 +166,9 @@ describe "Fossil CGI routes (wasm32-unknown-wasi, saved robots off)" do
           {what, page.starts_with?("Status: 302 Found\r\nLocation: /ext/robots/parse?src=")}.should eq({what, true})
         end
         if what == "parse, POST at the source and body limits"
-          {what, body.not_nil!.bytesize > 64_000 && body.not_nil!.bytesize <= CrystalRobots::Web::CGI::BODY_LIMIT && page.starts_with?("Status: 200 OK\r\n") && page.includes?("## Derivation")}.should eq({what, true})
+          source = HTTP::Params.parse(body.not_nil!)["source"]
+          {what, body.not_nil!.bytesize, source.size}.should eq({what, CrystalRobots::Web::CGI::BODY_LIMIT, CrystalRobots::Web::CGI::SOURCE_LIMIT})
+          {what, page.starts_with?("Status: 200 OK\r\n") && page.includes?("Checks passed")}.should eq({what, true})
         end
         # requests that need saved robots get a 503 with the reason
         if OFF_ROUTES.includes?(what)

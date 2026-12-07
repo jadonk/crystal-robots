@@ -678,7 +678,12 @@ module CrystalRobots::Web
         end
         md << "\n## Editor\n\n[Build your own robot](#{EDITOR_URL}) in the browser: fork an example, get checked as you type, "
         md << "and fight it, all client-side, no server round trip.\n\n"
-        who = wiki_visible? && wiki.off.nil? ? "every saved robot and example" : "every example robot"
+        # Saved robots are named only where they can enter: not when they are
+        # off. For a viewer who cannot see them they are not read; what is
+        # already known decides (robots set or read for this request, or the
+        # wasm32 build, where they are always off).
+        off = wiki_visible? ? !wiki.off.nil? : (@wiki.try { |w| !w.off.nil? } || {{ flag?(:wasm32) }})
+        who = off ? "every example robot" : "every saved robot and example"
         md << "\n## Tournament\n\n[Pick robots and run a tournament](#{base}/tournament): #{who} can enter, pools then a bracket, one champion.\n\n"
         md << "See [docs/PARSER.md](/doc/trunk/docs/PARSER.md) for how the passes work, "
         md << "[docs/PLAN.md](/doc/trunk/docs/PLAN.md) for what comes next"

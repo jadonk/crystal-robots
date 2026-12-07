@@ -65,13 +65,16 @@ async function loadRobots() {
   examples.forEach((r) => robots.push({ ...r, group: "Examples" }));
 
   if (wikiBase) {
-    // When the server cannot offer saved robots it says why (for example
-    // "Saved robots are off: ..."); show that rather than hiding it.
+    // When the server cannot offer saved robots it says why (a 503 with,
+    // for example, "Saved robots are off: ..."); show that rather than
+    // hiding it.
     const savedNote = document.getElementById("saved-note");
     const saved = await fetch(`${wikiBase.replace(/\/$/, "")}/wiki-robots.json`, { credentials: "same-origin" })
       .then(async (r) => {
         if (r.ok) return r.json();
-        savedNote.textContent = (await r.text()).trim() || `Saved robots could not be loaded (HTTP ${r.status}).`;
+        // a 503 carries the reason as plain text; other errors may be HTML pages
+        const reason = r.status === 503 ? (await r.text()).trim() : "";
+        savedNote.textContent = reason || `Saved robots could not be loaded (HTTP ${r.status}).`;
         savedNote.hidden = false;
         return [];
       })
