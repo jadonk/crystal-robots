@@ -16,16 +16,12 @@ async function failureNote(response) {
 
 // Fetches url with fetchImpl (the browser's fetch, or a stand-in in specs)
 // and answers { robots, note }: the saved robots, or none and the line to
-// show the reader.
+// show the reader. It never rejects: anything unexpected gets the plain
+// "could not be loaded" line, as the editor's old handler did.
 export async function loadSavedRobots(url, fetchImpl = fetch) {
-  let response;
   try {
-    response = await fetchImpl(url, { credentials: "same-origin" });
-  } catch {
-    return { robots: [], note: "Saved robots could not be loaded." };
-  }
-  if (!response.ok) return { robots: [], note: await failureNote(response) };
-  try {
+    const response = await fetchImpl(url, { credentials: "same-origin" });
+    if (!response.ok) return { robots: [], note: await failureNote(response) };
     return { robots: await response.json(), note: null };
   } catch {
     return { robots: [], note: "Saved robots could not be loaded." };

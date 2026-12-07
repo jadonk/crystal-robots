@@ -42,4 +42,12 @@ for (const [status, type, body, robots, note, reads] of cases) {
 }
 const down = await loadSavedRobots("/x/wiki-robots.json", () => Promise.reject(new Error("offline")));
 if (JSON.stringify(down) !== JSON.stringify({ robots: [], note: unreachable })) throw new Error(`fetch rejected: got ${JSON.stringify(down)}`);
-console.log(JSON.stringify({ ok: true, cases: cases.length + 1 }));
+// json() on malformed JSON rejects, as a real Response's does
+const bad = response(200, "application/json", "[not json");
+const malformed = await loadSavedRobots("/x/wiki-robots.json", () => Promise.resolve(bad));
+if (JSON.stringify(malformed) !== JSON.stringify({ robots: [], note: unreachable })) throw new Error(`malformed JSON: got ${JSON.stringify(malformed)}`);
+// a response that throws when its headers are read still gets the plain line
+const odd = { status: 500, ok: false, get headers() { throw new Error("no headers"); } };
+const thrown = await loadSavedRobots("/x/wiki-robots.json", () => Promise.resolve(odd));
+if (JSON.stringify(thrown) !== JSON.stringify({ robots: [], note: unreachable })) throw new Error(`throwing headers: got ${JSON.stringify(thrown)}`);
+console.log(JSON.stringify({ ok: true, cases: cases.length + 3 }));
