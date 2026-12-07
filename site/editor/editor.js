@@ -72,8 +72,10 @@ async function loadRobots() {
     const saved = await fetch(`${wikiBase.replace(/\/$/, "")}/wiki-robots.json`, { credentials: "same-origin" })
       .then(async (r) => {
         if (r.ok) return r.json();
-        // a 503 carries the reason as plain text; other errors may be HTML pages
-        const reason = r.status === 503 ? (await r.text()).trim() : "";
+        // the app's 503 carries the reason as plain text; anything else
+        // (another status, or an HTML page from a proxy) gets the generic line
+        const plain = (r.headers.get("Content-Type") || "").startsWith("text/plain");
+        const reason = r.status === 503 && plain ? (await r.text()).trim() : "";
         savedNote.textContent = reason || `Saved robots could not be loaded (HTTP ${r.status}).`;
         savedNote.hidden = false;
         return [];

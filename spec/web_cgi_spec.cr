@@ -71,6 +71,12 @@ describe CrystalRobots::Web::CGI do
     reply.should contain "[Build your own robot](#{CrystalRobots::Web::CGI::EDITOR_URL})"
   end
 
+  it "names only example robots for the tournament when the viewer cannot read saved ones" do
+    reply = run_cgi("oi", "/")
+    reply.should contain "every example robot can enter"
+    reply.should_not contain "every saved robot"
+  end
+
   it "accepts developer, reader, admin and setup capabilities" do
     ["v", "u", "a", "s"].each do |caps|
       run_cgi(caps, "/version").should contain "crystal-robots #{CrystalRobots::VERSION}"
