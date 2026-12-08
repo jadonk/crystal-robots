@@ -1,0 +1,126 @@
+# wasm_root: the pinned Alpine root that `crystal run ci.cr -- build-wasm`
+# builds in (patterns/stage-wasm.md). crystal-robots' own: written from public
+# facts (Alpine's minirootfs and package files, and their SHA-256s), not
+# copied from another repository.
+#
+#   crystal build tools/wasm-root/wasm_root.cr -o wasm_root
+#   ./wasm_root make ROOT   # ROOT absent: the minirootfs, then every package
+#                           # in toolchain-x86_64.txt, each checked by SHA-256
+#   ./wasm_root pin ROOT    # ROOT absent: rewrites toolchain-x86_64.txt for
+#                           # PACKAGES, from what Alpine serves today
+#
+# make installs nothing by name. It downloads each pinned file, refuses any
+# whose SHA-256 differs, and hands apk exactly those files with no
+# repositories, so apk can't fetch anything else. Alpine keeps only the newest
+# build of each package in a branch, so a pinned file can disappear; make
+# then fails naming it, and `pin` writes the new list for review.
+#
+# The root holds Alpine's Crystal (whose LLVM has the WebAssembly target),
+# lld (wasm-ld), node (the wasm32 specs drive the CGI module through it), and
+# the static libraries the native release links. tools/browser-rootfs/
+# ci_shims.cr runs node, wasm-ld and crystal-wasm32 from it, with
+# CI_SHIMS_ROOTFS=ROOT.
+
+require "../browser-rootfs/rootfs"
+
+module WasmRoot
+  PACKAGES = %w[crystal lld nodejs] + BrowserRootfs::STATIC
+  PINS     = Path[__DIR__] / "toolchain-#{BrowserRootfs::ARCH}.txt"
+  # The minirootfs BrowserRootfs.seed fetches, as Alpine published it.
+  MINIROOTFS_SHA256 = "b50bf42e519420ca2be48dd0efa22aa087c708d0602b67d413406533bef9dab5"
+  MIRROR            = "https://dl-cdn.alpinelinux.org/alpine/#{BrowserRootfs::ALPINE_BRANCH}"
+  REPOSITORIES      = %w[main community]
+
+  # One line of PINS: "SHA256  REPOSITORY/FILE.apk".
+  record Pin, sha256 : String, path : String do
+    def url : String
+      "#{MIRROR}/#{path.split('/').first}/#{BrowserRootfs::ARCH}/#{file}"
+    end
+
+    def file : String
+      path.split('/').last
+    end
+  end
+
+  def self.pins : Array(Pin)
+    File.read_lines(PINS).reject { |line| line.blank? || line.starts_with?('#') }.map do |line|
+      sha256, path = line.split(2).map(&.strip)
+      Pin.new(sha256, path)
+    end
+  end
+
+  # A fresh root: the minirootfs, checked against Alpine's .sha256 by
+  # BrowserRootfs.seed and against MINIROOTFS_SHA256 here.
+  def self.seed(root : Path) : Nil
+    abort "#{root} exists: make and pin start from an absent root" if File.exists?(root)
+    BrowserRootfs.seed(root)
+    tarball = root.parent / File.basename(BrowserRootfs.minirootfs_url)
+    actual = Digest::SHA256.hexdigest(File.read(tarball).to_slice)
+    abort "#{tarball}: sha256 #{actual}, not the pinned #{MINIROOTFS_SHA256}" unless actual == MINIROOTFS_SHA256
+    BrowserRootfs.write_resolv_conf(root)
+  end
+
+  def self.make(root : Path) : Nil
+    seed(root)
+    inbox = root / "var/cache/pinned"
+    FileUtils.mkdir_p(inbox)
+    pins.each do |pin|
+      bytes = begin
+        BrowserRootfs.fetch(pin.url)
+      rescue error
+        abort "#{pin.path}: #{error.message}; Alpine may have replaced it (run `wasm_root pin` for a new list)"
+      end
+      actual = Digest::SHA256.hexdigest(bytes)
+      abort "#{pin.path}: sha256 #{actual}, not the pinned #{pin.sha256}" unless actual == pin.sha256
+      File.write(inbox / pin.file, bytes)
+    end
+    files = pins.map { |pin| "/var/cache/pinned/#{pin.file}" }
+    # --force-non-repository: apk otherwise refuses files from no repository,
+    # since they'd be lost on reboot; this root is made for a build and never
+    # booted.
+    BrowserRootfs.run!(BrowserRootfs.enter(root, ["apk", "add", "--no-network", "--no-cache",
+                                                  "--repositories-file", "/dev/null",
+                                                  "--force-non-repository"] + files))
+    FileUtils.rm_rf(inbox)
+    BrowserRootfs.run!(BrowserRootfs.enter(root, ["crystal", "--version"]))
+    BrowserRootfs.run!(BrowserRootfs.enter(root, ["wasm-ld", "--version"]))
+    BrowserRootfs.run!(BrowserRootfs.enter(root, ["node", "--version"]))
+    puts "wasm_root: #{pins.size} pinned packages in #{root}"
+  end
+
+  # Asks apk, in a fresh root, what PACKAGES install today, then fetches each
+  # file and writes its line to PINS, for review as a diff. The root is left
+  # for inspection.
+  def self.pin(root : Path) : Nil
+    seed(root)
+    simulated = IO::Memory.new
+    argv = BrowserRootfs.enter(root, ["apk", "add", "--simulate", "--no-cache"] + PACKAGES)
+    status = Process.run(argv[0], argv[1..], output: simulated, error: STDERR)
+    abort "apk add --simulate exited #{status.exit_code}" unless status.success?
+    # Both what apk installs and what it upgrades in the minirootfs (musl and
+    # zlib, older there than the toolchain needs).
+    lines = simulated.to_s.scan(/(?:Installing (\S+) \((\S+)\)|Upgrading (\S+) \(\S+ -> (\S+)\))/).map do |match|
+      file = "#{match[1]? || match[3]}-#{match[2]? || match[4]}.apk"
+      found = REPOSITORIES.compact_map do |repository|
+        bytes = BrowserRootfs.fetch("#{MIRROR}/#{repository}/#{BrowserRootfs::ARCH}/#{file}") rescue nil
+        "#{Digest::SHA256.hexdigest(bytes)}  #{repository}/#{file}" if bytes
+      end
+      found.first? || abort "#{file} is in neither #{REPOSITORIES.join(" nor ")}"
+    end
+    header = "# wasm_root pin, Alpine #{BrowserRootfs::ALPINE_BRANCH} #{BrowserRootfs::ARCH}: #{PACKAGES.join(" ")}"
+    File.write(PINS, ([header] + lines.sort_by { |line| line.split(2).last }).join("\n") + "\n")
+    puts "wasm_root: #{lines.size} pins written to #{PINS}"
+  end
+
+  def self.main(args : Array(String)) : Int32
+    root = args[1]? ? Path[args[1]].expand : abort("usage: wasm_root make ROOT | pin ROOT")
+    case args.first?
+    when "make" then make(root)
+    when "pin"  then pin(root)
+    else             abort("usage: wasm_root make ROOT | pin ROOT")
+    end
+    0
+  end
+end
+
+exit WasmRoot.main(ARGV)

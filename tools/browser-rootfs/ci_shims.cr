@@ -83,13 +83,17 @@ module CiShims
       me = Process.executable_path || abort("ci_shims: can't find my own path")
       FileUtils.mkdir_p(dir)
       # Copies, not symlinks: bwrap covers a regular file, and each copy
-      # finds its own directory as Process.executable_path.
+      # finds its own directory as Process.executable_path. A name whose
+      # program the root lacks gets no copy, so specs that look for it (the
+      # browser specs, in tools/wasm-root's root) are pending, not failing.
+      root = rootfs
       NAMES.each do |n|
         File.delete(dir / n) if File.exists?(dir / n) || File.symlink?(dir / n)
+        next puts "#{n}: not in #{root}, no shim" unless File.exists?(root / TARGETS[n].lchop("/"))
         FileUtils.cp(me, dir / n)
         File.chmod(dir / n, 0o755)
       end
-      puts "copied ci_shims to #{NAMES.join(", ")} in #{dir}"
+      puts "ci_shims: copies in #{dir} for each program #{root} holds"
     else
       abort("usage: ci_shims make [ROOTFS] | link DIR (then call DIR/node, DIR/wasm-ld, DIR/chromium-browser or DIR/crystal-wasm32)")
     end

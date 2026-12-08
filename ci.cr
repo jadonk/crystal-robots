@@ -192,7 +192,11 @@ end
 # ci.cr follows it): the program it releases, built static, as a CGI.
 ARCHITECTURES = %w(x86_64)
 RELEASED      = "crystal-robots"
-STATIC_LIBS   = File.join(Path.home, "browser-rootfs", "usr", "lib")
+# The Alpine root whose static libraries the release links: CI_SHIMS_ROOTFS
+# when set (the same root ci_shims runs the wasm32 tools from, as
+# patterns/stage-wasm.md sets it to tools/wasm-root's), else
+# $HOME/browser-rootfs (browser_rootfs make-static, patterns/stage.md).
+STATIC_LIBS = File.join(ENV["CI_SHIMS_ROOTFS"]?.presence || File.join(Path.home, "browser-rootfs"), "usr", "lib")
 
 if ARGV == ["programs"]
   puts [{name: RELEASED, source: "src/cli.cr", kinds: %w(cgi), architectures: ARCHITECTURES}].to_json
