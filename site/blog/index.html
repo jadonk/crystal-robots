@@ -49,7 +49,7 @@
   <main class="manual-content blog-content">
     <article>
     <h1>Building crystal-robots</h1>
-    <p class="lede">A robot battle game, a compiler to WebAssembly, and the robots that fight in your browser, built one commit at a time.</p>
+    <p class="lede">A robot battle game, a compiler to WebAssembly (a compact program format every modern browser runs), and the robots that fight in your browser, built one commit at a time.</p>
 <section id="intro">
 <p>Open the <a href="../">play page</a> and a battle is already running: four robots, each a few dozen lines of code, scanning, driving and firing at each other on a thousand-meter square. Click one and you can peel it apart: its source, the steps the compiler took to understand it, and the WebAssembly it became. Or go to the <a href="../challenge/">challenge</a> and write your own, one level at a time, until it is good enough to enter a tournament.</p>
 <p>This post tells how that was built, one commit at a time, and you can use it two ways. Every step works for both. <strong>Read it straight through:</strong> each step shows what its commands printed, so you can see what changed and why without running anything. <strong>Or follow along:</strong> each step names a commit you can check out, and its commands run as written.</p>
@@ -61,7 +61,7 @@
 <section id="follow">
 <h2>Following along</h2>
 <p>A <em>terminal</em> is a window where you type a command and press Enter to run it. The lines below are commands: type one, press Enter, then go to the next.</p>
-<p>Every section below names a commit. Clone the repository, check out that commit, and run the commands under “Try it”. You'll need Crystal 1.18; some steps also use wasmer (installed for you by the CI command from Phase U onward), Node, or the WebAssembly linker from LLVM, and each step says which.</p>
+<p>Every section below names a commit, one saved step in the project's history. Clone the repository, check out that commit, and run the commands under “Try it”. You'll need Crystal 1.18; some steps also use wasmer (a program that runs WebAssembly outside a browser; from Phase U onward, the CI command, the one command that builds and tests everything, installs it for you), Node (a program that runs JavaScript outside a browser), or <code>wasm-ld</code> (the WebAssembly linker from the LLVM compiler tools, which joins compiled pieces into one module), and each step says which.</p>
 <pre><code>git clone https://github.com/jadonk/crystal-robots.git
 cd crystal-robots
 git checkout &lt;commit&gt;
@@ -815,7 +815,7 @@ bin/crystal-robots --version</code></pre>
 <section class="commit commit-small" id="c-u-2">
 <h3>Phase U.2: crystal and riscv emitter placeholders</h3>
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/000319b01ad7867aab89e59046a0cfb78b2a9563" data-subject="Phase U.2: crystal and riscv emitter placeholders">000319b</a></p>
-<p>Two empty files reserve room for ideas the maintainer jotted down early on: a back end that turns robots into Crystal source, and one that targets RISC-V processors (an open processor design that anyone may build). Nothing uses them yet.</p>
+<p>Two empty files reserve room for ideas the maintainer jotted down early on: a back end that turns robots into Crystal source, and one that targets RISC-V processors (RISC-V is an open instruction set, the list of instructions a processor understands, which anyone may build a processor for). Nothing uses them yet.</p>
 
 <div class="diff-view" data-diff="c-u-2"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/000319b01ad7867aab89e59046a0cfb78b2a9563">See the whole change on GitHub</a>.</p></div>
 </section>
@@ -1218,7 +1218,7 @@ crystal run ci.cr -- --with-wasmer</code></pre>
 <section class="commit" id="c-browser-a-whole-tournament-inside-crysta">
 <h3>Browser: a whole tournament inside crystal-robots.wasm</h3>
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/673ccad369f77790e49bd4cb02e3e2f0e89f9e78" data-subject="Browser: a whole tournament inside crystal-robots.wasm">673ccad</a></p>
-<p>Chapter 4's tournament engine never needed a server; it just needed someone to call it. Here <code>crystal-robots.wasm</code> gets a <code>crd_tournament_run</code> export (every function the page can call in the module starts with <code>crd_</code>) that runs pool play and the bracket in one call. Two details matter. First, every fight records its entrants and its seed, so the page can later replay any single fight through the ordinary battle call and get the same winner; a spec replays a pool fight and a bracket game to prove it. Second, everything a robot author can get wrong (too few robots, a duplicate name, a robot that doesn't parse) comes back as data. W.1 established why that matters: on this target any <code>raise</code> stops the whole module, so the tournament refuses to start rather than letting the engine throw.</p>
+<p>Chapter 4's tournament engine never needed a server; it just needed someone to call it. Here <code>crystal-robots.wasm</code> gets a <code>crd_tournament_run</code> export (the functions <code>src/browser.cr</code> exports for the page all start with <code>crd_</code>) that runs pool play and the bracket in one call. Two details matter. First, every fight records its entrants and its seed, so the page can later replay any single fight through the ordinary battle call and get the same winner; a spec replays a pool fight and a bracket game to prove it. Second, everything a robot author can get wrong (too few robots, a duplicate name, a robot that doesn't parse) comes back as data. W.1 established why that matters: on this target any <code>raise</code> stops the whole module, so the tournament refuses to start rather than letting the engine throw.</p>
 <p>An early version also hand-validated the request's JSON syntax, about 120 lines of it. It came out again: the page builds every request with <code>JSON.stringify</code>, so malformed JSON could only be the page's own bug, and the battle call had already set the rule of trapping only on that.</p>
 <div class="diff-view" data-diff="c-browser-a-whole-tournament-inside-crysta"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/673ccad369f77790e49bd4cb02e3e2f0e89f9e78">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
@@ -1479,7 +1479,7 @@ crystal run ci.cr -- --with-wasm32</code></pre>
 <h3>The tokenizer stops copying the program</h3>
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/20a104c8b0f4b1effe199c3203d10dbe7f29fb97" data-subject="Lexer matches in place: parsing no longer copies the rest of the source per token">20a104c</a></p>
 <p>With battles fixed, one more case was still too big: a browser tournament of eight different robots, each close to the 20,000-character limit, used 676 MiB. Battles were no longer the problem; reading the robots was.</p>
-<p>The tokenizer (the first pass from chapter 1, which splits the source into words called tokens) finds each token by matching its patterns against “the rest of the program”, and it made that rest by copying it: <code>text[pos..]</code>, once per token. A robot with a thousand tokens copied itself a thousand times, each copy a little shorter. That is quadratic: parsing one robot of 10,330 characters allocated 26.5 MiB. The fix is a small change to the patterns. They start with <code>\G</code> (“match exactly here”) instead of <code>\A</code> (“match at the start of the string”), and are matched at an offset in the original text, so nothing is copied. Parsing that robot now takes 1.5 MiB, and the eight-robot tournament ends at 15.8 MiB.</p>
+<p>The tokenizer, chapter 1's first pass, finds each token by matching its patterns against “the rest of the program”, and it made that rest by copying it: <code>text[pos..]</code>, once per token. A robot with a thousand tokens copied itself a thousand times, each copy a little shorter. That is quadratic: parsing one robot of 10,330 characters allocated 26.5 MiB. The fix is a small change to the patterns. They start with <code>\G</code> (“match exactly here”) instead of <code>\A</code> (“match at the start of the string”), and are matched at an offset in the original text, so nothing is copied. Parsing that robot now takes 1.5 MiB, and the eight-robot tournament ends at 15.8 MiB.</p>
 <p>A bug like this hides well in a program that frees memory, because the copies are thrown away right after use. It took a platform that never frees to make it visible.</p>
 <div class="diff-view" data-diff="c-lexer-matches-in-place-parsing-no-long"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/20a104c8b0f4b1effe199c3203d10dbe7f29fb97">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
@@ -1497,7 +1497,7 @@ crystal run ci.cr -- --with-wasm32</code></pre>
 <section class="chapter" id="next">
 <h2>What’s next</h2>
 <p>The language is still a careful subset: whole numbers only, no lists, one robot per file. CROBOTS robots fought on a text screen; these fight in an SVG arena, but the arena could do much more with sound, trails and slow motion. The two placeholder back ends from U.2, Crystal source and RISC-V, are still waiting. And the multipass parser could teach more than it does: the plan has long included drawing the interpreter's walk through a program as a diagram.</p>
-<p>The repository also carries a self-hosted web version and an interface for a handheld hardware badge (<code>src/badge</code>), outside this story.</p>
+<p>The repository also carries a self-hosted web version and <code>src/badge</code>, which runs a battle for a handheld hardware badge, publishing the robots' status and taking commands such as stop and resume, outside this story.</p>
 </section>
 <section class="chapter" id="credits">
 <h2>Credits</h2>
@@ -1511,7 +1511,7 @@ crystal run ci.cr -- --with-wasm32</code></pre>
 </section>
 <section id="reading-crystal" class="crystal-primer">
 <h2>Appendix A: Reading Crystal</h2>
-<p>Crystal is the language used to build this project. These small shapes are enough to follow the changes below. A <em>spec</em> is a test: a small program that checks an expected result.</p>
+<p>Crystal is the language used to build this project. These small shapes are enough to follow the changes above. A <em>spec</em> is a test: a small program that checks an expected result.</p>
 <div id="crystal-require"><h3>Bring in a file: <code>require</code></h3><pre><code>require "./compiler/parser"</code></pre><p>Use code written in another file.</p></div>
 <div id="crystal-def"><h3>Name an action: <code>def … end</code></h3><pre><code>def double(n)
   n + n
@@ -1535,7 +1535,7 @@ end</code></pre><p>These group a test, name what it checks, and say what answer 
 <div id="crystal-bytes"><h3>Write bytes: <code>Bytes[…]</code></h3><pre><code>Bytes[0x00, 0x61]</code></pre><p>Bytes are small numbers written directly into a file; <code>0x</code> marks a number written in base 16.</p></div>
 <div id="crystal-channel"><h3>Pass a turn: <code>Channel</code></h3><pre><code>ready.send(nil)
 ready.receive</code></pre><p>One task sends a signal and another waits to receive it before continuing.</p></div>
-<div id="reading-javascript"><h3>Reading JavaScript</h3><p>The browser pages use JavaScript to connect buttons, robot code and WebAssembly. These are the shapes used in the changes below.</p><pre><code>import { run } from "./wasi-shim.js";
+<div id="reading-javascript"><h3>Reading JavaScript</h3><p>The browser pages use JavaScript to connect buttons, robot code and WebAssembly. These are the shapes used in the changes above.</p><pre><code>import { run } from "./wasi-shim.js";
 export const ready = async (source) =&gt; {
   const button = document.querySelector("#run");
   const result = await run(source);
