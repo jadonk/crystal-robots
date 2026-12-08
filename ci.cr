@@ -99,15 +99,13 @@ def download(url : String, dest : String) : Nil
   raise "too many redirects fetching #{url}"
 end
 
-# Ported from scripts/install_wasm32_wasi_libs.sh: downloads the pinned
-# wasm-libs release (https://github.com/lbguilherme/wasm-libs), verifies
-# the extraction produced the expected layout, and installs lib/ and
-# include/ under `dest`. Pinned so a new upstream release cannot change
-# what CI links against silently.
 # CRYSTAL_WASM32 names a compiler whose LLVM has the WebAssembly target, for
 # hosts whose crystal lacks it (tools/browser-rootfs/ci_shims.cr links one).
+# Resolved to a full path once, so a relative name means the same program
+# from the copy the reproduction builds in.
 def wasm32_compiler : String
-  ENV["CRYSTAL_WASM32"]?.presence || "crystal"
+  name = ENV["CRYSTAL_WASM32"]?.presence || "crystal"
+  Process.find_executable(name) || abort "#{name} not found (CRYSTAL_WASM32 or crystal on PATH)"
 end
 
 # The CGI as a WASI command. The output's file name is part of the module (the
@@ -128,14 +126,16 @@ end
 # partial copy.
 CGI_WASM_INPUTS = %w[src examples docs-api manifest.uuid]
 
-# Builds the CGI module a second time, from a copy of its inputs in another
-# directory with its own compiler cache, and refuses unless it matches the
-# gate's build byte for byte. Answers the path of the gate's build.
-def reproduced_cgi_wasm(wasm32_libs : String) : String
+# Builds the CGI module a second time, from a copy of its inputs in a fresh
+# directory with its own compiler cache, and refuses unless it matches
+# `staged`, the gate's build already copied into the release, byte for byte.
+# Comparing the staged copy means the release ships exactly the bytes that
+# were reproduced. The scratch directory sits beside the checkout, so a
+# compiler that sees the checkout (ci_shims binds $HOME) sees it too.
+def reproduce_cgi_wasm(wasm32_libs : String, staged : String) : Nil
   announce("reproduce #{CGI_WASM} from a separate directory and compiler cache")
-  first = File.join(CHECKOUT, CGI_WASM)
-  abort "#{first} is missing: the wasm32 gate should have built it" unless File.exists?(first)
-  scratch = File.tempname("crystal-robots-reproduce")
+  scratch = File.tempname(".crystal-robots-reproduce", "", dir: File.dirname(CHECKOUT))
+  Dir.mkdir(scratch) # fails if it exists: nothing in it predates this build
   begin
     copy = File.join(scratch, "tree")
     FileUtils.mkdir_p(File.join(copy, "bin"))
@@ -146,14 +146,21 @@ def reproduced_cgi_wasm(wasm32_libs : String) : String
     end
     exec!("reproduce #{CGI_WASM}", wasm32_compiler, cgi_wasm_args(wasm32_libs), chdir: copy,
       env: {"CRYSTAL_CACHE_DIR" => File.join(scratch, "cache")})
-    sums = [first, File.join(copy, CGI_WASM)].map { |path| Digest::SHA256.hexdigest(File.read(path).to_slice) }
+    second = File.join(copy, CGI_WASM)
+    abort "the reproduction wrote no #{CGI_WASM}" unless File.exists?(second)
+    sums = [staged, second].map { |path| Digest::SHA256.hexdigest(File.read(path).to_slice) }
     abort "#{CGI_WASM} did not reproduce: #{sums[0]} in the gate, #{sums[1]} from the copy" unless sums[0] == sums[1]
     puts "#{CGI_WASM} reproduced: sha256 #{sums[0]}"
   ensure
     FileUtils.rm_rf(scratch)
   end
-  first
 end
+
+# Ported from scripts/install_wasm32_wasi_libs.sh: downloads the pinned
+# wasm-libs release (https://github.com/lbguilherme/wasm-libs), verifies
+# the extraction produced the expected layout, and installs lib/ and
+# include/ under `dest`. Pinned so a new upstream release cannot change
+# what CI links against silently.
 
 def install_wasm32_wasi_libs(version : String, sha256 : String, dest : String) : Nil
   asset = "wasm32-wasi-sysroot.tar.gz"
@@ -340,7 +347,10 @@ if with_wasm32
 
   announce("build bin/crystal-robots-cgi.wasm (the Fossil CGI as a WASI command)")
   FileUtils.mkdir_p(File.join(CHECKOUT, "bin"))
+  # Removed first, so the module a release stages is this build's.
+  FileUtils.rm_rf(File.join(CHECKOUT, CGI_WASM))
   exec!("build bin/crystal-robots-cgi.wasm", wasm32_compiler, cgi_wasm_args(wasm32_libs))
+  abort "the wasm32 build wrote no #{CGI_WASM}" unless File.exists?(File.join(CHECKOUT, CGI_WASM))
 
   step!("build site/robots.json (the battle page's example-robot picker, Phase 5b-2)",
     "crystal", ["run", "scripts/build_robots_json.cr"])
@@ -426,19 +436,26 @@ if release_dir
     abort "#{RELEASED} didn't answer as it should: #{answer}" unless answer.includes?("usage: #{RELEASED}")
     released = [RELEASED, "gate.txt"]
     if release_wasm
-      app = reproduced_cgi_wasm(wasm32_libs.not_nil!)
-      FileUtils.cp(app, File.join(temporary, "app.wasm"))
+      staged = File.join(temporary, "app.wasm")
+      FileUtils.cp(File.join(CHECKOUT, CGI_WASM), staged)
+      reproduce_cgi_wasm(wasm32_libs.not_nil!, staged)
       gate += "; app.wasm reproduced byte for byte from a separate directory and compiler cache"
       released << "app.wasm"
     end
     File.write(File.join(temporary, "gate.txt"), gate + "\n")
     inventory = released.map { |name| "#{Digest::SHA256.hexdigest(File.read(File.join(temporary, name)).to_slice)}  #{name}" }
     File.write(File.join(temporary, "release.txt"), inventory.join("\n") + "\n")
-    # OCX's importer takes exactly these files; anything more makes the stage
-    # unimportable, so refuse here rather than there.
-    expected = (released + ["release.txt"]).sort
-    actual = Dir.children(temporary).sort
-    abort "release folder holds #{actual.join(", ")}, not exactly #{expected.join(", ")}" unless actual == expected
+    if release_wasm
+      # OCX's importer takes exactly these four files, each a regular file;
+      # anything more makes the stage unimportable, so refuse here rather
+      # than there.
+      expected = (released + ["release.txt"]).sort
+      actual = Dir.children(temporary).sort
+      abort "release folder holds #{actual.join(", ")}, not exactly #{expected.join(", ")}" unless actual == expected
+      expected.each do |name|
+        abort "#{name} in the release is not a regular file" unless File.info(File.join(temporary, name), follow_symlinks: false).file?
+      end
+    end
     Dir.delete(release_dir) if Dir.exists?(release_dir)
     File.rename(temporary, release_dir)
   ensure
