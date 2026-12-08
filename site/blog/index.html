@@ -140,20 +140,32 @@ crystal-robots 0.0.1: nothing to do yet</code></pre>
 <p class="code-label">Try it</p>
 <pre><code>git checkout 27a3ab6
 crystal spec
+git show a9d012a:scripts/install_wasmer.sh | sh -s v4.4.0
+source ~/.wasmer/wasmer.sh
+shards install
 crystal spec -Dwasmer</code></pre>
 
-<p class="cmd-note"><code>-Dwasmer</code> turns on tests that run the WebAssembly output in Wasmer. Look for the new add-function test to pass; the run should end with no failures.</p>
+<p class="cmd-note">The first <code>crystal spec</code> shows the add-function test as pending.</p>
+<p class="cmd-note">The next two lines install wasmer 4.4.0 once, into <code>~/.wasmer</code>. The installer is the project's own, taken from a later commit (<code>a9d012a</code>) with <code>git show</code>, so you don't have to change commits to get it. It also adds a line to your shell's startup file, so new terminals find wasmer too. <code>source</code> sets <code>WASMER_DIR</code> in this terminal now.</p>
+<p class="cmd-note"><code>shards install</code> fetches the Crystal binding for wasmer into <code>lib/</code>. <code>-Dwasmer</code> turns on the tests that run the WebAssembly output in wasmer. Look for the pending test to pass, with no failures. Every later <code>-Dwasmer</code> step uses this same setup.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>..*
 
 Pending:
   CrystalRobots::Compiler::WASM_Emitter runs a hand-assembled add function (run with -Dwasmer)
 
-Finished in 1.04 seconds
+Finished in 2.74 seconds
 3 examples, 0 failures, 0 errors, 1 pending
 ...
+Downloading archive from https://github.com/wasmerio/wasmer/releases/download/v4.4.0/wasmer-linux-musl-amd64.tar.gz
+...
+check: wasmer 4.4.0 installed successfully ✓
+...
+I: Installing wasmer (0.2.3)
+I: Writing shard.lock
+...
 
-Finished in 1.08 seconds
+Finished in 1.89 seconds
 3 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
@@ -197,13 +209,23 @@ Building: crystal-robots
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 613e895
-crystal spec -Dwasmer</code></pre>
+crystal spec -v -Dwasmer</code></pre>
 
-<p class="cmd-note">Look for the arithmetic tests to pass, including a calculation where multiplication happens before addition.</p>
+<p class="cmd-note"><code>-v</code> prints each test's name. Look for the arithmetic tests to pass, including the one where multiplication happens before addition. (Some <code>-Dwasmer</code> runs also print <code>GC Warning</code> lines from the garbage collector, Crystal's automatic memory cleanup. They are not test failures.)</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>...............
+<pre class="output"><code>...
+CrystalRobots::Compiler::WASM_Emitter
+  is the 8-byte magic header and version at the start of every module
+  compiles and runs one puts statement
+  compiles and runs several puts statements in order
+  gives * higher precedence than +
+  is left associative within a precedence level
+...
+  lets parentheses override precedence
+  negates a value
+  computes / // and %
 
-Finished in 2.37 seconds
+Finished in 6.63 seconds
 15 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
@@ -484,10 +506,24 @@ bin/crystal-robots -i b2.cr</code></pre>
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout e52306b
-crystal spec</code></pre>
-<p class="cmd-note">Look for tests that accept a top-level constant and a bare call to a function with no arguments.</p>
+crystal spec -v -Dwasmer</code></pre>
+<p class="cmd-note">Look for tests that accept a top-level constant and a bare call to a function with no arguments, in the checker, the interpreter, the parser and the compiled WebAssembly.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>77 examples, 0 failures, 0 errors, 33 pending</code></pre>
+<pre class="output"><code>...
+CrystalRobots::Compiler::Checker
+...
+  allows a plain top-level assignment as an implicit global constant
+  allows a bare call to a zero-argument function
+...
+  treats a plain top-level assignment as an implicit global, and calls a zero-arg function bare
+...
+  parses a plain top-level assignment and a bare zero-argument call
+...
+  treats a plain top-level assignment as an implicit global constant
+  calls a zero-argument user function without parens
+...
+Finished in 19.26 seconds
+77 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
 </section>
@@ -541,10 +577,21 @@ bin/crystal-robots -i b5.cr</code></pre>
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 3cd6dd9
-crystal spec</code></pre>
-<p class="cmd-note">Look for tests that assign a scan result inside a condition and pass a bare call as an argument.</p>
+crystal spec -v -Dwasmer</code></pre>
+<p class="cmd-note">Look for tests that assign a value inside a loop's condition, as in <code>while (range = i) &gt; 0</code>, and pass a bare builtin call as an argument, as in <code>sum(sqrt 16, sqrt 9)</code>.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>88 examples, 0 failures, 0 errors, 37 pending</code></pre>
+<pre class="output"><code>...
+  allows an assignment inside a condition, at the top level and inside main
+...
+  allows an assignment inside a condition, and a bare builtin call as a call argument
+...
+  parses an assignment inside a condition, and a bare builtin call as a call argument
+...
+  allows an assignment inside a condition
+  allows a bare builtin call as a call argument, ended by the comma
+...
+Finished in 15.33 seconds
+88 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
 </section>
