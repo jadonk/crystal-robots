@@ -95,7 +95,9 @@ describe "blog diff data" do
     html = File.read(File.join(BLOG_ROOT, "site/blog/index.html"))
     notes = YAML.parse(File.read(File.join(BLOG_ROOT, "site/blog/diffs/notes.yml")))["commits"].as_h
     ids = html.scan(/data-diff="([^"]+)"/).map(&.[1])
-    ids.size.should eq(61)
+    # one view per commit section, however many chapters the page has
+    ids.size.should be > 0
+    ids.size.should eq(html.scan(/<section class="commit[ "]/).size)
     ids.each do |id|
       notes.has_key?(YAML::Any.new(id)).should be_true
       File.exists?(File.join(BLOG_ROOT, "site/blog/diffs/#{id}.json")).should be_true

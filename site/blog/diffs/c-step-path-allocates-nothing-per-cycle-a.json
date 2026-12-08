@@ -1,0 +1,423 @@
+{
+  "sha": "1a329eb31b023d56a777c67752ad26d2b105769e",
+  "subject": "Step path allocates nothing per cycle and parses each robot once: a tournament round fits wasm32's 128 MiB",
+  "summary": "A battle reuses its memory instead of allocating a little more every cycle.",
+  "files": [
+    {
+      "path": "spec/support/wasm32_cgi_check.mjs",
+      "added": 11,
+      "removed": 1,
+      "role": "Checks that a piece of the project behaves as expected."
+    },
+    {
+      "path": "spec/support/wasm32_compiled_check.mjs",
+      "added": 6,
+      "removed": 2,
+      "role": "Checks that a piece of the project behaves as expected."
+    },
+    {
+      "path": "spec/wasm32_cgi_spec.cr",
+      "added": 19,
+      "removed": 0,
+      "role": "Checks that a piece of the project behaves as expected."
+    },
+    {
+      "path": "src/battle/step_robot.cr",
+      "added": 626,
+      "removed": 501,
+      "role": "Runs the project command."
+    }
+  ],
+  "excerpts": [
+    {
+      "file": "src/battle/step_robot.cr",
+      "note": "The header explains the new design in one paragraph: instead of a closure for every step, two stacks that are kept and reused. A Charge task is the pause, where one cycle ends and the robot waits for its next turn.",
+      "before": [
+        {
+          "kind": "-",
+          "text": "# which re-enters exactly where it left off (the closures captured",
+          "old": 37,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "# whatever state they needed), runs synchronously through however much",
+          "old": 38,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "# bookkeeping is free, and pauses again at the next `tick`. One `step!`",
+          "old": 39,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "# call therefore does exactly one charged cycle-unit of work, the same",
+          "old": 40,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "# granularity `field.cr`'s fiber hands the scheduler.",
+          "old": 41,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "#",
+          "old": 42,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "# A runtime error (undefined call, non-numeric operand, call depth) calls",
+          "old": 43,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "# `runtime_error` instead of raising; a `break`/`return` calls the",
+          "old": 44,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "# innermost loop's exit or the innermost call's return continuation",
+          "old": 45,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "# instead of raising `BreakSignal`/`ReturnSignal`. Both just stop calling",
+          "old": 46,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "# further continuations -- in CPS, not calling the continuation *is*",
+          "old": 47,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "# unwinding, no stack to unwind explicitly.",
+          "old": 48,
+          "new": null
+        }
+      ],
+      "lines": [
+        {
+          "kind": "+",
+          "text": "# The technique: an explicit machine instead of recursion. `@tasks` is a",
+          "old": null,
+          "new": 22
+        },
+        {
+          "kind": "+",
+          "text": "# stack of `Task` structs (what to do next) and `@vals` a stack of values",
+          "old": null,
+          "new": 23
+        },
+        {
+          "kind": "+",
+          "text": "# (results waiting for their consumer); both are reused, as are call",
+          "old": null,
+          "new": 24
+        },
+        {
+          "kind": "+",
+          "text": "# frames (`@frame_pool`) and every per-node lookup (`kids`, `text`, ...),",
+          "old": null,
+          "new": 25
+        },
+        {
+          "kind": "+",
+          "text": "# so after warming up a match allocates nothing but what a robot itself",
+          "old": null,
+          "new": 26
+        },
+        {
+          "kind": "+",
+          "text": "# produces (its `puts` lines, its error notes). Each task does what one",
+          "old": null,
+          "new": 27
+        },
+        {
+          "kind": "+",
+          "text": "# step of `Interpreter`'s recursion does, in the same order. A `Charge`",
+          "old": null,
+          "new": 28
+        },
+        {
+          "kind": "+",
+          "text": "# task is `Interpreter#tick`: it charges one cycle and returns from the",
+          "old": null,
+          "new": 29
+        },
+        {
+          "kind": "+",
+          "text": "# machine, which is the pause; the next `step!` carries on from the task",
+          "old": null,
+          "new": 30
+        },
+        {
+          "kind": "+",
+          "text": "# below it. `break` and `return` unwind `@tasks` to their loop or call",
+          "old": null,
+          "new": 31
+        },
+        {
+          "kind": "+",
+          "text": "# marker, as `BreakSignal` and `ReturnSignal` unwind `Interpreter`'s",
+          "old": null,
+          "new": 32
+        },
+        {
+          "kind": "+",
+          "text": "# stack. spec/step_parity_spec.cr holds the two paths to the same match.",
+          "old": null,
+          "new": 33
+        }
+      ],
+      "after": [
+        {
+          "kind": " ",
+          "text": "#",
+          "old": 49,
+          "new": 34
+        },
+        {
+          "kind": " ",
+          "text": "# Each restart starts afresh, as `field.cr`'s fiber path does with a new",
+          "old": 50,
+          "new": 35
+        },
+        {
+          "kind": " ",
+          "text": "# `Interpreter`: top-level code runs again and globals, constants and",
+          "old": 51,
+          "new": 36
+        },
+        {
+          "kind": "-",
+          "text": "# `def`s are rebuilt, so both paths give the same match",
+          "old": 52,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "# (spec/step_parity_spec.cr). Where native code would raise on a robot's",
+          "old": 53,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "# input (a literal outside Int32, `tan` overflowing), `fatal` takes the",
+          "old": 54,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "# robot out with the same message instead.",
+          "old": 55,
+          "new": null
+        },
+        {
+          "kind": "+",
+          "text": "# `def`s are rebuilt. Where native code raises on a robot's program (a",
+          "old": null,
+          "new": 37
+        },
+        {
+          "kind": "+",
+          "text": "# literal outside Int32, `tan` overflowing, `break` or `return` with",
+          "old": null,
+          "new": 38
+        },
+        {
+          "kind": "+",
+          "text": "# nothing to leave), the fiber path takes the robot out with the",
+          "old": null,
+          "new": 39
+        },
+        {
+          "kind": "+",
+          "text": "# exception's class and message; `fatal` does the same here.",
+          "old": null,
+          "new": 40
+        },
+        {
+          "kind": " ",
+          "text": "module CrystalRobots::Battle",
+          "old": 56,
+          "new": 41
+        }
+      ],
+      "line_notes": {}
+    },
+    {
+      "file": "src/battle/step_robot.cr",
+      "note": "A task is a small record, not an object on the heap, so pushing one onto the stack doesn't allocate. It says which operation to do and on which part of the program.",
+      "before": [
+        {
+          "kind": "+",
+          "text": "    Binop      # node: the operator expression; operands on @vals",
+          "old": null,
+          "new": 81
+        },
+        {
+          "kind": "+",
+          "text": "    Assign     # node: the assignment; value on @vals",
+          "old": null,
+          "new": 82
+        },
+        {
+          "kind": "+",
+          "text": "    DoAssign   # node: the assignment; value on @vals",
+          "old": null,
+          "new": 83
+        },
+        {
+          "kind": "+",
+          "text": "    OpAssign   # node: the assignment; left and right on @vals",
+          "old": null,
+          "new": 84
+        },
+        {
+          "kind": "+",
+          "text": "    Number     # node: a number literal",
+          "old": null,
+          "new": 85
+        },
+        {
+          "kind": "+",
+          "text": "    PushString # node: a string literal",
+          "old": null,
+          "new": 86
+        },
+        {
+          "kind": "+",
+          "text": "    Lookup     # node: an identifier",
+          "old": null,
+          "new": 87
+        },
+        {
+          "kind": "+",
+          "text": "    Builtin    # node: the name node; a: argument count on @vals",
+          "old": null,
+          "new": 88
+        },
+        {
+          "kind": "+",
+          "text": "    CallUser   # node: the name node; a: argument count on @vals",
+          "old": null,
+          "new": 89
+        },
+        {
+          "kind": "+",
+          "text": "  end",
+          "old": null,
+          "new": 90
+        },
+        {
+          "kind": " ",
+          "text": "",
+          "old": 66,
+          "new": 91
+        },
+        {
+          "kind": "-",
+          "text": "  private record StepFunction, params : Array(String), body : Array(Int32)",
+          "old": 67,
+          "new": null
+        }
+      ],
+      "lines": [
+        {
+          "kind": "+",
+          "text": "  private record Task, op : Op, node : Int32 = 0, a : Int32 = 0, b : Int32 = 0",
+          "old": null,
+          "new": 92
+        }
+      ],
+      "after": [
+        {
+          "kind": " ",
+          "text": "",
+          "old": 68,
+          "new": 93
+        },
+        {
+          "kind": " ",
+          "text": "  class Robot",
+          "old": 69,
+          "new": 94
+        },
+        {
+          "kind": " ",
+          "text": "    alias ExternalStep = Proc(Tuple(Symbol, String?))",
+          "old": 70,
+          "new": 95
+        },
+        {
+          "kind": " ",
+          "text": "    @external_step : ExternalStep? = nil",
+          "old": 71,
+          "new": 96
+        },
+        {
+          "kind": "-",
+          "text": "    @resume : Proc(Nil)? = nil",
+          "old": 72,
+          "new": null
+        },
+        {
+          "kind": " ",
+          "text": "    @host : RobotHost? = nil",
+          "old": 73,
+          "new": 97
+        },
+        {
+          "kind": "-",
+          "text": "    @main_body : Array(Int32)? = nil",
+          "old": 74,
+          "new": null
+        },
+        {
+          "kind": "+",
+          "text": "    @main_node = -1",
+          "old": null,
+          "new": 98
+        },
+        {
+          "kind": " ",
+          "text": "    @globals = {} of String => Value",
+          "old": 75,
+          "new": 99
+        },
+        {
+          "kind": " ",
+          "text": "    @constants = {} of String => Value",
+          "old": 76,
+          "new": 100
+        },
+        {
+          "kind": " ",
+          "text": "    @functions = {} of String => StepFunction",
+          "old": 77,
+          "new": 101
+        },
+        {
+          "kind": " ",
+          "text": "    @frames = [] of Hash(String, Value)",
+          "old": 78,
+          "new": 102
+        }
+      ],
+      "line_notes": {
+        "private record Task": "op is what to do; node is where in the program; a and b are spare numbers some operations need."
+      }
+    }
+  ]
+}

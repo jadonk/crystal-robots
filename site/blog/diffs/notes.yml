@@ -1188,6 +1188,101 @@
           "note": "A small robot marks the site in a browser tab. It gives the finished set of pages a recognizable place to return to."
         }
       ]
+    },
+    "c-step-path-matches-the-fiber-path-top-l": {
+      "summary": "Both ways of running a battle must produce exactly the same match.",
+      "excerpts": [
+        {
+          "file": "spec/step_parity_spec.cr",
+          "anchor": "private def parity_key(",
+          "before": 0,
+          "after": 8,
+          "note": "The test describes a match by everything a page can show: winner, cycles, every frame, and each robot's position, damage, error, restarts and printed lines. Then it runs the same robots and seed both ways and asks for the two descriptions to be equal.",
+          "line_notes": {
+            "stepwise = ": "The same robots, seed and limit, run by the step path the browser uses."
+          }
+        },
+        {
+          "file": "src/battle/step_robot.cr",
+          "anchor": "# Each attempt starts afresh, as the fiber path's new",
+          "before": 0,
+          "after": 16,
+          "note": "Each restart now begins from nothing, as the fiber path does with a new interpreter: globals, constants and functions are rebuilt and top-level code runs again. That matters for a robot whose top-level code drives or picks a random number.",
+          "line_notes": {
+            "@functions = {} of String => StepFunction": "Before, these were built once. Now each attempt starts with empty globals, constants and functions, then runs top-level code and main."
+          }
+        }
+      ]
+    },
+    "c-step-path-allocates-nothing-per-cycle-a": {
+      "summary": "A battle reuses its memory instead of allocating a little more every cycle.",
+      "excerpts": [
+        {
+          "file": "src/battle/step_robot.cr",
+          "anchor": "# The technique: an explicit machine instead of recursion.",
+          "before": 0,
+          "after": 11,
+          "note": "The header explains the new design in one paragraph: instead of a closure for every step, two stacks that are kept and reused. A Charge task is the pause, where one cycle ends and the robot waits for its next turn."
+        },
+        {
+          "file": "src/battle/step_robot.cr",
+          "anchor": "private record Task, op : Op",
+          "before": 0,
+          "after": 0,
+          "note": "A task is a small record, not an object on the heap, so pushing one onto the stack doesn't allocate. It says which operation to do and on which part of the program.",
+          "line_notes": {
+            "private record Task": "op is what to do; node is where in the program; a and b are spare numbers some operations need."
+          }
+        }
+      ]
+    },
+    "c-compiled-browser-robots-match-the-inter": {
+      "summary": "Compiled robots fail and restart exactly as interpreted ones do.",
+      "excerpts": [
+        {
+          "file": "src/browser.cr",
+          "anchor": "fun crd_host_tan(slot",
+          "before": 0,
+          "after": 5,
+          "note": "When a compiled robot asks for tan, the browser module answers. If the answer would overflow, it no longer raises (which would stop every robot); it writes down the error for this robot and returns 0. The robot's next step reports that error, as the interpreter would."
+        },
+        {
+          "file": "spec/support/wasm32_compiled_check.mjs",
+          "anchor": "{ name: \"toprand\"",
+          "before": 3,
+          "after": 9,
+          "note": "Three tiny robots, one for each difference found, fight the same battle compiled and interpreted. The check requires that no match stops early, that the robot really ran compiled, and that both battles are identical."
+        }
+      ]
+    },
+    "c-lexer-matches-in-place-parsing-no-long": {
+      "summary": "Reading a robot no longer copies the program once for every word in it.",
+      "excerpts": [
+        {
+          "file": "src/compiler/parser.cr",
+          "anchor": "# Each anchored at the match's start offset",
+          "before": 0,
+          "after": 10,
+          "note": "Each token pattern now starts with \\G, which means “match exactly at the position I give you”. Before, they started with \\A, “at the start of the string”, which only worked on a fresh copy of the rest of the program."
+        },
+        {
+          "file": "src/compiler/parser.cr",
+          "anchor": "m = regex.match(text, pos)",
+          "before": 3,
+          "after": 3,
+          "note": "The match is made in the original text at the current position, so no copy is made.",
+          "line_notes": {
+            "m = regex.match(text, pos)": "pos is how far the lexer has read; the pattern looks only there."
+          }
+        },
+        {
+          "file": "spec/wasm32_spec.cr",
+          "anchor": "runs a tournament of eight different robots near the source limit",
+          "before": 4,
+          "after": 3,
+          "note": "The test builds eight different robots just under the size limit and runs their whole tournament in the WebAssembly build. Before the fix this used 676 MiB; the test requires less than 128 MiB."
+        }
+      ]
     }
   }
 }

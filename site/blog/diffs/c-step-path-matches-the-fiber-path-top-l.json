@@ -1,0 +1,497 @@
+{
+  "sha": "d6816aa034243c0670a66b429eff82af24c40bcc",
+  "subject": "Step path matches the fiber path: top-level code reruns on restart, no raise on a literal or tan",
+  "summary": "Both ways of running a battle must produce exactly the same match.",
+  "files": [
+    {
+      "path": "spec/step_parity_spec.cr",
+      "added": 56,
+      "removed": 0,
+      "role": "Checks that a piece of the project behaves as expected."
+    },
+    {
+      "path": "spec/wasm32_cgi_spec.cr",
+      "added": 5,
+      "removed": 3,
+      "role": "Checks that a piece of the project behaves as expected."
+    },
+    {
+      "path": "src/battle/step_robot.cr",
+      "added": 42,
+      "removed": 14,
+      "role": "Runs the project command."
+    },
+    {
+      "path": "src/compiler/interpreter.cr",
+      "added": 8,
+      "removed": 1,
+      "role": "Runs robot steps directly so their behavior can be checked."
+    }
+  ],
+  "excerpts": [
+    {
+      "file": "spec/step_parity_spec.cr",
+      "note": "The test describes a match by everything a page can show: winner, cycles, every frame, and each robot's position, damage, error, restarts and printed lines. Then it runs the same robots and seed both ways and asks for the two descriptions to be equal.",
+      "before": [
+        {
+          "kind": "+",
+          "text": "require \"./spec_helper\"",
+          "old": null,
+          "new": 1
+        },
+        {
+          "kind": "+",
+          "text": "require \"../src/web/cgi\"",
+          "old": null,
+          "new": 2
+        },
+        {
+          "kind": "+",
+          "text": "require \"../src/battle/step_robot\"",
+          "old": null,
+          "new": 3
+        },
+        {
+          "kind": "+",
+          "text": "",
+          "old": null,
+          "new": 4
+        },
+        {
+          "kind": "+",
+          "text": "# `Field#run_stepwise` (src/battle/step_robot.cr, no fibers, no raise) runs",
+          "old": null,
+          "new": 5
+        },
+        {
+          "kind": "+",
+          "text": "# matches on wasm32: the browser build and the CGI there. It must agree with",
+          "old": null,
+          "new": 6
+        },
+        {
+          "kind": "+",
+          "text": "# `Field#run`, the native fiber path, on everything a page shows: winner,",
+          "old": null,
+          "new": 7
+        },
+        {
+          "kind": "+",
+          "text": "# cycles, every recorded frame, and each robot's position, damage, error,",
+          "old": null,
+          "new": 8
+        },
+        {
+          "kind": "+",
+          "text": "# restarts and output. Codex's review of 5173170a15 found two gaps, both",
+          "old": null,
+          "new": 9
+        },
+        {
+          "kind": "+",
+          "text": "# covered here: top-level code that ran only once, and a literal and `tan`",
+          "old": null,
+          "new": 10
+        },
+        {
+          "kind": "+",
+          "text": "# that raised.",
+          "old": null,
+          "new": 11
+        }
+      ],
+      "lines": [
+        {
+          "kind": "+",
+          "text": "private def parity_key(field : CrystalRobots::Battle::Field)",
+          "old": null,
+          "new": 12
+        },
+        {
+          "kind": "+",
+          "text": "  {field.winner.try(&.name), field.cycles, field.frames.map(&.to_s),",
+          "old": null,
+          "new": 13
+        },
+        {
+          "kind": "+",
+          "text": "   field.robots.map { |r| {r.name, r.x, r.y, r.damage, r.error, r.restarts, r.cycles, r.output, r.output_cycles} }}",
+          "old": null,
+          "new": 14
+        },
+        {
+          "kind": "+",
+          "text": "end",
+          "old": null,
+          "new": 15
+        },
+        {
+          "kind": "+",
+          "text": "",
+          "old": null,
+          "new": 16
+        },
+        {
+          "kind": "+",
+          "text": "private def both_paths(entries : Array({String, String}), seed : UInt64, limit : Int64)",
+          "old": null,
+          "new": 17
+        },
+        {
+          "kind": "+",
+          "text": "  native = CrystalRobots::Battle::Field.new(entries, seed: seed, limit: limit, max_frames: 100).run",
+          "old": null,
+          "new": 18
+        },
+        {
+          "kind": "+",
+          "text": "  stepwise = CrystalRobots::Battle::Field.new(entries, seed: seed, limit: limit, max_frames: 100).run_stepwise",
+          "old": null,
+          "new": 19
+        },
+        {
+          "kind": "+",
+          "text": "  {parity_key(native), parity_key(stepwise)}",
+          "old": null,
+          "new": 20
+        }
+      ],
+      "after": [
+        {
+          "kind": "+",
+          "text": "end",
+          "old": null,
+          "new": 21
+        },
+        {
+          "kind": "+",
+          "text": "",
+          "old": null,
+          "new": 22
+        },
+        {
+          "kind": "+",
+          "text": "private def lone(body : String) : String",
+          "old": null,
+          "new": 23
+        },
+        {
+          "kind": "+",
+          "text": "  \"main(\\\"p\\\") do\\n  #{body}\\n  while true\\n    sleep\\n  end\\nend\\n\"",
+          "old": null,
+          "new": 24
+        },
+        {
+          "kind": "+",
+          "text": "end",
+          "old": null,
+          "new": 25
+        },
+        {
+          "kind": "+",
+          "text": "",
+          "old": null,
+          "new": 26
+        },
+        {
+          "kind": "+",
+          "text": "describe \"Field#run_stepwise against Field#run\" do",
+          "old": null,
+          "new": 27
+        },
+        {
+          "kind": "+",
+          "text": "  examples = CrystalRobots::Web::EXAMPLES",
+          "old": null,
+          "new": 28
+        },
+        {
+          "kind": "+",
+          "text": "",
+          "old": null,
+          "new": 29
+        },
+        {
+          "kind": "+",
+          "text": "  it \"agrees on every 2-, 3- and 4-robot group of the examples\" do",
+          "old": null,
+          "new": 30
+        },
+        {
+          "kind": "+",
+          "text": "    [2, 3, 4].each do |k|",
+          "old": null,
+          "new": 31
+        },
+        {
+          "kind": "+",
+          "text": "      examples.keys.each_combination(k) do |group|",
+          "old": null,
+          "new": 32
+        }
+      ],
+      "line_notes": {
+        "stepwise = ": "The same robots, seed and limit, run by the step path the browser uses."
+      }
+    },
+    {
+      "file": "src/battle/step_robot.cr",
+      "note": "Each restart now begins from nothing, as the fiber path does with a new interpreter: globals, constants and functions are rebuilt and top-level code runs again. That matters for a robot whose top-level code drives or picks a random number.",
+      "before": [
+        {
+          "kind": " ",
+          "text": "          @cycles += 1",
+          "old": 148,
+          "new": 151
+        },
+        {
+          "kind": " ",
+          "text": "          @resume = -> { start_attempt } unless @external_step",
+          "old": 149,
+          "new": 152
+        },
+        {
+          "kind": " ",
+          "text": "        end",
+          "old": 150,
+          "new": 153
+        },
+        {
+          "kind": " ",
+          "text": "      when :completed",
+          "old": 151,
+          "new": 154
+        },
+        {
+          "kind": " ",
+          "text": "        @restarts += 1",
+          "old": 152,
+          "new": 155
+        },
+        {
+          "kind": " ",
+          "text": "        @cycles += 1",
+          "old": 153,
+          "new": 156
+        },
+        {
+          "kind": " ",
+          "text": "        @resume = -> { start_attempt } unless @external_step",
+          "old": 154,
+          "new": 157
+        },
+        {
+          "kind": " ",
+          "text": "      else",
+          "old": 155,
+          "new": 158
+        },
+        {
+          "kind": " ",
+          "text": "        # paused mid-attempt; nothing else to do this round",
+          "old": 156,
+          "new": 159
+        },
+        {
+          "kind": " ",
+          "text": "      end",
+          "old": 157,
+          "new": 160
+        },
+        {
+          "kind": " ",
+          "text": "    end",
+          "old": 158,
+          "new": 161
+        },
+        {
+          "kind": " ",
+          "text": "",
+          "old": 159,
+          "new": 162
+        }
+      ],
+      "lines": [
+        {
+          "kind": "+",
+          "text": "    # Each attempt starts afresh, as the fiber path's new `Interpreter`",
+          "old": null,
+          "new": 163
+        },
+        {
+          "kind": "+",
+          "text": "    # does on every restart: top-level code runs again (its `puts`, its",
+          "old": null,
+          "new": 164
+        },
+        {
+          "kind": "+",
+          "text": "    # `rand` and its actuator calls included), and globals, constants and",
+          "old": null,
+          "new": 165
+        },
+        {
+          "kind": "+",
+          "text": "    # functions are rebuilt.",
+          "old": null,
+          "new": 166
+        },
+        {
+          "kind": " ",
+          "text": "    private def start_attempt : Nil",
+          "old": 160,
+          "new": 167
+        },
+        {
+          "kind": " ",
+          "text": "      program = @program",
+          "old": 161,
+          "new": 168
+        },
+        {
+          "kind": " ",
+          "text": "      return if program.nil?",
+          "old": 162,
+          "new": 169
+        },
+        {
+          "kind": "-",
+          "text": "      if @initialized",
+          "old": 163,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "        run_main(program)",
+          "old": 164,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "      else",
+          "old": 165,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "        @initialized = true",
+          "old": 166,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "        init_top_level(program) { run_main(program) }",
+          "old": 167,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "      end",
+          "old": 168,
+          "new": null
+        },
+        {
+          "kind": "+",
+          "text": "      @globals = {} of String => Value",
+          "old": null,
+          "new": 170
+        },
+        {
+          "kind": "+",
+          "text": "      @constants = {} of String => Value",
+          "old": null,
+          "new": 171
+        },
+        {
+          "kind": "+",
+          "text": "      @functions = {} of String => StepFunction",
+          "old": null,
+          "new": 172
+        },
+        {
+          "kind": "+",
+          "text": "      init_top_level(program) { run_main(program) }",
+          "old": null,
+          "new": 173
+        }
+      ],
+      "after": [
+        {
+          "kind": " ",
+          "text": "    end",
+          "old": 169,
+          "new": 174
+        },
+        {
+          "kind": " ",
+          "text": "",
+          "old": 170,
+          "new": 175
+        },
+        {
+          "kind": " ",
+          "text": "    private def attempt_completed : Nil",
+          "old": 171,
+          "new": 176
+        },
+        {
+          "kind": " ",
+          "text": "      @halted = true",
+          "old": 172,
+          "new": 177
+        },
+        {
+          "kind": " ",
+          "text": "      @attempt_done = :completed",
+          "old": 173,
+          "new": 178
+        },
+        {
+          "kind": " ",
+          "text": "    end",
+          "old": 174,
+          "new": 179
+        },
+        {
+          "kind": " ",
+          "text": "",
+          "old": 175,
+          "new": 180
+        },
+        {
+          "kind": " ",
+          "text": "    private def runtime_error(message : String) : Nil",
+          "old": 176,
+          "new": 181
+        },
+        {
+          "kind": " ",
+          "text": "      return if @halted",
+          "old": 177,
+          "new": 182
+        },
+        {
+          "kind": " ",
+          "text": "      @halted = true",
+          "old": 178,
+          "new": 183
+        },
+        {
+          "kind": " ",
+          "text": "      @attempt_done = :error",
+          "old": 179,
+          "new": 184
+        },
+        {
+          "kind": " ",
+          "text": "      @attempt_error = message",
+          "old": 180,
+          "new": 185
+        }
+      ],
+      "line_notes": {
+        "@functions = {} of String => StepFunction": "Before, these were built once. Now each attempt starts with empty globals, constants and functions, then runs top-level code and main."
+      }
+    }
+  ]
+}

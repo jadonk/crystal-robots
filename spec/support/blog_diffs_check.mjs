@@ -136,7 +136,9 @@ try {
   await evaluate(`document.documentElement.style.scrollBehavior = "auto"`);
   const ids = await evaluate(`Array.from(document.querySelectorAll('.diff-view[data-diff]')).map(x => x.dataset.diff)`);
   const checks = {};
-  checks.allViewsPresent = ids.length === 61;
+  // one view per commit section, however many chapters the page has
+  const commits = await evaluate(`document.querySelectorAll("section.commit").length`);
+  checks.allViewsPresent = ids.length > 0 && ids.length === commits;
   for (const id of ids) {
     await evaluate(`document.querySelector('[data-diff="${id}"]').scrollIntoView()`);
     await new Promise((resolve) => setTimeout(resolve, 180));

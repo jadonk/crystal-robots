@@ -1,0 +1,626 @@
+{
+  "sha": "20a104c8b0f4b1effe199c3203d10dbe7f29fb97",
+  "subject": "Lexer matches in place: parsing no longer copies the rest of the source per token",
+  "summary": "Reading a robot no longer copies the program once for every word in it.",
+  "files": [
+    {
+      "path": "spec/wasm32_spec.cr",
+      "added": 26,
+      "removed": 0,
+      "role": "Checks the compiler built for the browser."
+    },
+    {
+      "path": "src/compiler/parser.cr",
+      "added": 12,
+      "removed": 9,
+      "role": "Groups the words and symbols in a robot program into meaningful steps."
+    }
+  ],
+  "excerpts": [
+    {
+      "file": "src/compiler/parser.cr",
+      "note": "Each token pattern now starts with \\G, which means “match exactly at the position I give you”. Before, they started with \\A, “at the start of the string”, which only worked on a fresh copy of the rest of the program.",
+      "before": [
+        {
+          "kind": " ",
+          "text": "      \">=\" => Type::GeOperator, \"&&\" => Type::AndOperator, \"||\" => Type::OrOperator,",
+          "old": 50,
+          "new": 50
+        },
+        {
+          "kind": " ",
+          "text": "      \"+=\" => Type::AddAssign, \"-=\" => Type::SubAssign, \"*=\" => Type::MulAssign,",
+          "old": 51,
+          "new": 51
+        },
+        {
+          "kind": " ",
+          "text": "      \"%=\" => Type::ModAssign, \"//\" => Type::FloorDivOperator,",
+          "old": 52,
+          "new": 52
+        },
+        {
+          "kind": " ",
+          "text": "      \"+\" => Type::AddOperator, \"-\" => Type::SubOperator, \"*\" => Type::MulOperator,",
+          "old": 53,
+          "new": 53
+        },
+        {
+          "kind": " ",
+          "text": "      \"/\" => Type::DivOperator, \"%\" => Type::ModOperator, \"<\" => Type::LtOperator,",
+          "old": 54,
+          "new": 54
+        },
+        {
+          "kind": " ",
+          "text": "      \">\" => Type::GtOperator, \"&\" => Type::AndOperator, \"|\" => Type::OrOperator,",
+          "old": 55,
+          "new": 55
+        },
+        {
+          "kind": " ",
+          "text": "      \"^\" => Type::XorOperator, \"=\" => Type::Assign, \"(\" => Type::OpenParen,",
+          "old": 56,
+          "new": 56
+        },
+        {
+          "kind": " ",
+          "text": "      \")\" => Type::CloseParen, \",\" => Type::Comma,",
+          "old": 57,
+          "new": 57
+        },
+        {
+          "kind": " ",
+          "text": "    }",
+          "old": 58,
+          "new": 58
+        },
+        {
+          "kind": " ",
+          "text": "",
+          "old": 59,
+          "new": 59
+        },
+        {
+          "kind": " ",
+          "text": "    # Pass 0 rules, tried in order at the current text position. A nil type",
+          "old": 60,
+          "new": 60
+        },
+        {
+          "kind": " ",
+          "text": "    # drops the match. Operators and words are looked up in the tables.",
+          "old": 61,
+          "new": 61
+        }
+      ],
+      "lines": [
+        {
+          "kind": "+",
+          "text": "    # Each anchored at the match's start offset (\\G): the lexer matches in",
+          "old": null,
+          "new": 62
+        },
+        {
+          "kind": "+",
+          "text": "    # place, `regex.match(text, pos)`, instead of copying the rest of the",
+          "old": null,
+          "new": 63
+        },
+        {
+          "kind": "+",
+          "text": "    # source for every token (quadratic; 26 MiB of copies for a robot of",
+          "old": null,
+          "new": 64
+        },
+        {
+          "kind": "+",
+          "text": "    # 10,000 characters, which on wasm32 are never freed).",
+          "old": null,
+          "new": 65
+        },
+        {
+          "kind": " ",
+          "text": "    LEXICAL = [",
+          "old": 62,
+          "new": 66
+        },
+        {
+          "kind": "-",
+          "text": "      {/\\A#[^\\n]*/, nil},",
+          "old": 63,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "      {/\\A[ \\t\\r]+/, nil},",
+          "old": 64,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "      {/\\A(\\n|;)+/, Type::Newline},",
+          "old": 65,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "      {/\\A\"[^\"]*\"/, Type::String},",
+          "old": 66,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "      {/\\A[0-9]+/, Type::Number},",
+          "old": 67,
+          "new": null
+        },
+        {
+          "kind": "-",
+          "text": "      {/\\A(==|!=|<=|>=|&&|\\|\\||\\+=|-=|\\*=|%=|\\/\\/|[-+*\\/%<>=&|^(),])/, Type::Invalid},",
+          "old": 68,
+          "new": null
+        }
+      ],
+      "after": [
+        {
+          "kind": "-",
+          "text": "      {/\\A[A-Za-z_][A-Za-z0-9_]*/, Type::Identifier},",
+          "old": 69,
+          "new": null
+        },
+        {
+          "kind": "+",
+          "text": "      {/\\G#[^\\n]*/, nil},",
+          "old": null,
+          "new": 67
+        },
+        {
+          "kind": "+",
+          "text": "      {/\\G[ \\t\\r]+/, nil},",
+          "old": null,
+          "new": 68
+        },
+        {
+          "kind": "+",
+          "text": "      {/\\G(\\n|;)+/, Type::Newline},",
+          "old": null,
+          "new": 69
+        },
+        {
+          "kind": "+",
+          "text": "      {/\\G\"[^\"]*\"/, Type::String},",
+          "old": null,
+          "new": 70
+        },
+        {
+          "kind": "+",
+          "text": "      {/\\G[0-9]+/, Type::Number},",
+          "old": null,
+          "new": 71
+        },
+        {
+          "kind": "+",
+          "text": "      {/\\G(==|!=|<=|>=|&&|\\|\\||\\+=|-=|\\*=|%=|\\/\\/|[-+*\\/%<>=&|^(),])/, Type::Invalid},",
+          "old": null,
+          "new": 72
+        },
+        {
+          "kind": "+",
+          "text": "      {/\\G[A-Za-z_][A-Za-z0-9_]*/, Type::Identifier},",
+          "old": null,
+          "new": 73
+        },
+        {
+          "kind": " ",
+          "text": "    ]",
+          "old": 70,
+          "new": 74
+        },
+        {
+          "kind": " ",
+          "text": "",
+          "old": 71,
+          "new": 75
+        },
+        {
+          "kind": " ",
+          "text": "    # Anything that is already a value: number, string, expression, identifier.",
+          "old": 72,
+          "new": 76
+        },
+        {
+          "kind": " ",
+          "text": "    V = \"[№🐍😑𝑥]\"",
+          "old": 73,
+          "new": 77
+        }
+      ],
+      "line_notes": {}
+    },
+    {
+      "file": "src/compiler/parser.cr",
+      "note": "The match is made in the original text at the current position, so no copy is made.",
+      "before": [
+        {
+          "kind": " ",
+          "text": "        raise err",
+          "old": 207,
+          "new": 211
+        },
+        {
+          "kind": " ",
+          "text": "      end",
+          "old": 208,
+          "new": 212
+        },
+        {
+          "kind": " ",
+          "text": "      p.to_s",
+          "old": 209,
+          "new": 213
+        },
+        {
+          "kind": " ",
+          "text": "    end",
+          "old": 210,
+          "new": 214
+        },
+        {
+          "kind": " ",
+          "text": "",
+          "old": 211,
+          "new": 215
+        },
+        {
+          "kind": " ",
+          "text": "    # `lex`'s logic, returning the `Error` instead of raising it.",
+          "old": 212,
+          "new": 216
+        },
+        {
+          "kind": " ",
+          "text": "    def self.try_lex(p : Program) : Error?",
+          "old": 213,
+          "new": 217
+        },
+        {
+          "kind": " ",
+          "text": "      text = p.text",
+          "old": 214,
+          "new": 218
+        },
+        {
+          "kind": " ",
+          "text": "      layer = [] of Int32",
+          "old": 215,
+          "new": 219
+        },
+        {
+          "kind": " ",
+          "text": "      pos = 0",
+          "old": 216,
+          "new": 220
+        },
+        {
+          "kind": " ",
+          "text": "      while pos < text.size",
+          "old": 217,
+          "new": 221
+        },
+        {
+          "kind": "-",
+          "text": "        rest = text[pos..]",
+          "old": 218,
+          "new": null
+        }
+      ],
+      "lines": [
+        {
+          "kind": " ",
+          "text": "        matched = false",
+          "old": 219,
+          "new": 222
+        },
+        {
+          "kind": " ",
+          "text": "        LEXICAL.each do |(regex, type)|",
+          "old": 220,
+          "new": 223
+        },
+        {
+          "kind": "-",
+          "text": "          m = regex.match(rest)",
+          "old": 221,
+          "new": null
+        },
+        {
+          "kind": "+",
+          "text": "          m = regex.match(text, pos)",
+          "old": null,
+          "new": 224
+        },
+        {
+          "kind": " ",
+          "text": "          next unless m",
+          "old": 222,
+          "new": 225
+        },
+        {
+          "kind": " ",
+          "text": "          matched = true",
+          "old": 223,
+          "new": 226
+        },
+        {
+          "kind": " ",
+          "text": "          lexeme = m[0]",
+          "old": 224,
+          "new": 227
+        }
+      ],
+      "after": [
+        {
+          "kind": " ",
+          "text": "          t = type",
+          "old": 225,
+          "new": 228
+        },
+        {
+          "kind": " ",
+          "text": "          if t == Type::Invalid",
+          "old": 226,
+          "new": 229
+        },
+        {
+          "kind": " ",
+          "text": "            t = OPERATORS[lexeme]",
+          "old": 227,
+          "new": 230
+        },
+        {
+          "kind": " ",
+          "text": "          elsif t == Type::Identifier",
+          "old": 228,
+          "new": 231
+        },
+        {
+          "kind": " ",
+          "text": "            t = KEYWORDS.fetch(lexeme, Type::Identifier)",
+          "old": 229,
+          "new": 232
+        },
+        {
+          "kind": " ",
+          "text": "          end",
+          "old": 230,
+          "new": 233
+        },
+        {
+          "kind": " ",
+          "text": "          if t && !(t == Type::Newline && (layer.empty? || p.type(layer.last) == Type::Newline))",
+          "old": 231,
+          "new": 234
+        },
+        {
+          "kind": " ",
+          "text": "            layer << p.push(t, pos, lexeme.size, 0, :lex)",
+          "old": 232,
+          "new": 235
+        },
+        {
+          "kind": " ",
+          "text": "          end",
+          "old": 233,
+          "new": 236
+        }
+      ],
+      "line_notes": {
+        "m = regex.match(text, pos)": "pos is how far the lexer has read; the pattern looks only there."
+      }
+    },
+    {
+      "file": "spec/wasm32_spec.cr",
+      "note": "The test builds eight different robots just under the size limit and runs their whole tournament in the WebAssembly build. Before the fix this used 676 MiB; the test requires less than 128 MiB.",
+      "before": [
+        {
+          "kind": " ",
+          "text": "        status.success?.should be_true",
+          "old": 227,
+          "new": 228
+        },
+        {
+          "kind": " ",
+          "text": "        report = JSON.parse(output.to_s)",
+          "old": 228,
+          "new": 229
+        },
+        {
+          "kind": " ",
+          "text": "        report[\"trapped\"].as_bool.should be_false",
+          "old": 229,
+          "new": 230
+        },
+        {
+          "kind": " ",
+          "text": "        report[\"fight_count\"].as_i.should be > 100",
+          "old": 230,
+          "new": 231
+        },
+        {
+          "kind": " ",
+          "text": "        report[\"memory_bytes\"].as_i64.should be < 128_i64 * 1024 * 1024",
+          "old": 231,
+          "new": 232
+        },
+        {
+          "kind": " ",
+          "text": "        report[\"engines\"].as_a.uniq.should eq [engine == \"compiled\" && !what.includes?(\"fall back\") ? \"wasm\" : \"interpreter\"]",
+          "old": 232,
+          "new": 233
+        },
+        {
+          "kind": " ",
+          "text": "      ensure",
+          "old": 233,
+          "new": 234
+        },
+        {
+          "kind": " ",
+          "text": "        file.delete",
+          "old": 234,
+          "new": 235
+        },
+        {
+          "kind": " ",
+          "text": "      end",
+          "old": 235,
+          "new": 236
+        },
+        {
+          "kind": " ",
+          "text": "    end",
+          "old": 236,
+          "new": 237
+        },
+        {
+          "kind": " ",
+          "text": "  end",
+          "old": 237,
+          "new": 238
+        },
+        {
+          "kind": "+",
+          "text": "",
+          "old": null,
+          "new": 239
+        }
+      ],
+      "lines": [
+        {
+          "kind": "+",
+          "text": "  # Ticket 10bd39642c: the lexer copied the rest of the source for every",
+          "old": null,
+          "new": 240
+        },
+        {
+          "kind": "+",
+          "text": "  # token, so parsing allocated quadratically, never freed on wasm32. A",
+          "old": null,
+          "new": 241
+        },
+        {
+          "kind": "+",
+          "text": "  # tournament of eight different robots near the 20,000-character source",
+          "old": null,
+          "new": 242
+        },
+        {
+          "kind": "+",
+          "text": "  # limit ended at 676 MiB; it now ends at about 16 MiB.",
+          "old": null,
+          "new": 243
+        },
+        {
+          "kind": "+",
+          "text": "  wasm32_it \"runs a tournament of eight different robots near the source limit in under 128 MiB\" do",
+          "old": null,
+          "new": 244
+        },
+        {
+          "kind": "+",
+          "text": "    robots = (1..8).map do |r|",
+          "old": null,
+          "new": 245
+        },
+        {
+          "kind": "+",
+          "text": "      {name: \"big#{r}\", source: \"main(\\\"b#{r}\\\") do\\n\" + (1..1250).map { |k| \"  v#{r}x#{k} = #{k}\\n\" }.join + \"  while true\\n    sleep\\n  end\\nend\\n\"}",
+          "old": null,
+          "new": 246
+        },
+        {
+          "kind": "+",
+          "text": "    end",
+          "old": null,
+          "new": 247
+        }
+      ],
+      "after": [
+        {
+          "kind": "+",
+          "text": "    robots.max_of(&.[:source].size).should be < CrystalRobots::Web::CGI::SOURCE_LIMIT",
+          "old": null,
+          "new": 248
+        },
+        {
+          "kind": "+",
+          "text": "    file = File.tempfile(\"crd-wasm32-distinct\", \".json\")",
+          "old": null,
+          "new": 249
+        },
+        {
+          "kind": "+",
+          "text": "    begin",
+          "old": null,
+          "new": 250
+        },
+        {
+          "kind": "+",
+          "text": "      file.print({robots: robots, seed: 1, limit: 15, engine: \"interpreter\"}.to_json)",
+          "old": null,
+          "new": 251
+        },
+        {
+          "kind": "+",
+          "text": "      file.flush",
+          "old": null,
+          "new": 252
+        },
+        {
+          "kind": "+",
+          "text": "      output = IO::Memory.new",
+          "old": null,
+          "new": 253
+        },
+        {
+          "kind": "+",
+          "text": "      status = Process.run(\"node\", [\"spec/support/wasm32_tournament_memory.mjs\", \"site/crystal-robots.wasm\", file.path], output: output, error: STDERR)",
+          "old": null,
+          "new": 254
+        },
+        {
+          "kind": "+",
+          "text": "      status.success?.should be_true",
+          "old": null,
+          "new": 255
+        },
+        {
+          "kind": "+",
+          "text": "      report = JSON.parse(output.to_s)",
+          "old": null,
+          "new": 256
+        },
+        {
+          "kind": "+",
+          "text": "      report[\"trapped\"].as_bool.should be_false",
+          "old": null,
+          "new": 257
+        },
+        {
+          "kind": "+",
+          "text": "      report[\"fight_count\"].as_i.should eq 153",
+          "old": null,
+          "new": 258
+        },
+        {
+          "kind": "+",
+          "text": "      report[\"memory_bytes\"].as_i64.should be < 128_i64 * 1024 * 1024",
+          "old": null,
+          "new": 259
+        }
+      ],
+      "line_notes": {}
+    }
+  ]
+}
