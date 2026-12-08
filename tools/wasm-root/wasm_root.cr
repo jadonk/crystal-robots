@@ -31,16 +31,30 @@ require "../browser-rootfs/rootfs"
 
 module WasmRoot
   PACKAGES = %w[crystal shards lld nodejs git yaml-dev openssl-dev] + BrowserRootfs::STATIC
-  PINS     = Path[__DIR__] / "toolchain-#{BrowserRootfs::ARCH}.txt"
-  # The minirootfs BrowserRootfs.seed fetches, as Alpine published it.
-  MINIROOTFS_SHA256 = "b50bf42e519420ca2be48dd0efa22aa087c708d0602b67d413406533bef9dab5"
-  MIRROR            = "https://dl-cdn.alpinelinux.org/alpine/#{BrowserRootfs::ALPINE_BRANCH}"
-  REPOSITORIES      = %w[main community]
+  # The architecture this program was built for. make builds a root it can
+  # enter, so for this host.
+  HOST = {{ flag?(:aarch64) ? "aarch64" : "x86_64" }}
+  # Each architecture's minirootfs (BrowserRootfs::ALPINE_VERSION), with the
+  # SHA-256 Alpine published for it.
+  MINIROOTFS_SHA256 = {
+    "x86_64"  => "b50bf42e519420ca2be48dd0efa22aa087c708d0602b67d413406533bef9dab5",
+    "aarch64" => "0a6c278a906bb7dc1c14f3dae426b4494280cdc421697977459bd37f91287d09",
+  }
+  MIRROR       = "https://dl-cdn.alpinelinux.org/alpine/#{BrowserRootfs::ALPINE_BRANCH}"
+  REPOSITORIES = %w[main community]
 
-  # One line of PINS: "SHA256  REPOSITORY/FILE.apk".
-  record Pin, sha256 : String, path : String do
+  def self.pins_path(arch : String) : Path
+    Path[__DIR__] / "toolchain-#{arch}.txt"
+  end
+
+  def self.minirootfs_url(arch : String) : String
+    "#{MIRROR}/releases/#{arch}/alpine-minirootfs-#{BrowserRootfs::ALPINE_VERSION}-#{arch}.tar.gz"
+  end
+
+  # One line of a pin list: "SHA256  REPOSITORY/FILE.apk".
+  record Pin, sha256 : String, path : String, arch : String do
     def url : String
-      "#{MIRROR}/#{path.split('/').first}/#{BrowserRootfs::ARCH}/#{file}"
+      "#{MIRROR}/#{path.split('/').first}/#{arch}/#{file}"
     end
 
     def file : String
@@ -48,10 +62,10 @@ module WasmRoot
     end
   end
 
-  def self.pins : Array(Pin)
-    File.read_lines(PINS).reject { |line| line.blank? || line.starts_with?('#') }.map do |line|
+  def self.pins(arch : String) : Array(Pin)
+    File.read_lines(pins_path(arch)).reject { |line| line.blank? || line.starts_with?('#') }.map do |line|
       sha256, path = line.split(2).map(&.strip)
-      Pin.new(sha256, path)
+      Pin.new(sha256, path, arch)
     end
   end
 
@@ -59,12 +73,13 @@ module WasmRoot
   # anything is extracted. Its own packages (musl, busybox, apk-tools, the
   # SSL libraries and a few more) are covered by that digest as a whole, not
   # one by one.
-  def self.seed(root : Path) : Nil
+  def self.seed(root : Path, arch : String = HOST) : Nil
     abort "#{root} exists: make and pin start from an absent root" if File.exists?(root)
-    url = BrowserRootfs.minirootfs_url
+    pinned = MINIROOTFS_SHA256[arch]? || abort "no pinned minirootfs for #{arch} (#{MINIROOTFS_SHA256.keys.join(", ")})"
+    url = minirootfs_url(arch)
     bytes = BrowserRootfs.fetch(url)
     actual = Digest::SHA256.hexdigest(bytes)
-    abort "#{url}: sha256 #{actual}, not the pinned #{MINIROOTFS_SHA256}" unless actual == MINIROOTFS_SHA256
+    abort "#{url}: sha256 #{actual}, not the pinned #{pinned}" unless actual == pinned
     tarball = root.parent / File.basename(url)
     File.write(tarball, bytes)
     FileUtils.mkdir_p(root)
@@ -75,6 +90,7 @@ module WasmRoot
 
   def self.make(root : Path) : Nil
     seed(root)
+    pins = pins(HOST)
     inbox = root / "var/cache/pinned"
     FileUtils.mkdir_p(inbox)
     pins.each do |pin|
@@ -95,7 +111,7 @@ module WasmRoot
                                                   "--repositories-file", "/dev/null",
                                                   "--force-non-repository"] + files))
     FileUtils.rm_rf(inbox)
-    # Every package the root promises, so a row dropped from PINS fails here
+    # Every package the root promises, so a row dropped from the pin list fails here
     # rather than as a missing library at link time.
     BrowserRootfs.run!(BrowserRootfs.enter(root, ["apk", "info", "-e"] + PACKAGES))
     BrowserRootfs.run!(BrowserRootfs.enter(root, ["crystal", "--version"]))
@@ -104,13 +120,21 @@ module WasmRoot
     puts "wasm_root: #{pins.size} pinned packages in #{root}"
   end
 
-  # Asks apk, in a fresh root, what PACKAGES install today, then fetches each
-  # file and writes its line to PINS, for review as a diff. The root is left
+  # Asks apk, in a fresh root, what PACKAGES install today on `arch`, then
+  # fetches each file and writes its line to toolchain-ARCH.txt, for review
+  # as a diff. For another architecture, the target's minirootfs is
+  # extracted inside this host's root and this host's apk resolves against
+  # it (--root, --arch), so nothing of the target's is run. The root is left
   # for inspection.
-  def self.pin(root : Path) : Nil
+  def self.pin(root : Path, arch : String = HOST) : Nil
     seed(root)
+    apk = ["apk", "add", "--simulate", "--no-cache"]
+    unless arch == HOST
+      seed(root / "mnt/target", arch)
+      apk = ["apk", "--root", "/mnt/target", "--arch", arch, "add", "--simulate", "--no-cache"]
+    end
     simulated = IO::Memory.new
-    argv = BrowserRootfs.enter(root, ["apk", "add", "--simulate", "--no-cache"] + PACKAGES)
+    argv = BrowserRootfs.enter(root, apk + PACKAGES)
     status = Process.run(argv[0], argv[1..], output: simulated, error: STDERR)
     abort "apk add --simulate exited #{status.exit_code}" unless status.success?
     # Both what apk installs and what it upgrades in the minirootfs (musl and
@@ -118,22 +142,25 @@ module WasmRoot
     lines = simulated.to_s.scan(/(?:Installing (\S+) \((\S+)\)|Upgrading (\S+) \(\S+ -> (\S+)\))/).map do |match|
       file = "#{match[1]? || match[3]}-#{match[2]? || match[4]}.apk"
       found = REPOSITORIES.compact_map do |repository|
-        bytes = BrowserRootfs.fetch("#{MIRROR}/#{repository}/#{BrowserRootfs::ARCH}/#{file}") rescue nil
+        bytes = BrowserRootfs.fetch("#{MIRROR}/#{repository}/#{arch}/#{file}") rescue nil
         "#{Digest::SHA256.hexdigest(bytes)}  #{repository}/#{file}" if bytes
       end
-      found.first? || abort "#{file} is in neither #{REPOSITORIES.join(" nor ")}"
+      found.first? || abort "#{file} is in neither #{REPOSITORIES.join(" nor ")} for #{arch}"
     end
-    header = "# wasm_root pin, Alpine #{BrowserRootfs::ALPINE_BRANCH} #{BrowserRootfs::ARCH}: #{PACKAGES.join(" ")}"
-    File.write(PINS, ([header] + lines.sort_by { |line| line.split(2).last }).join("\n") + "\n")
-    puts "wasm_root: #{lines.size} pins written to #{PINS}"
+    header = "# wasm_root pin, Alpine #{BrowserRootfs::ALPINE_BRANCH} #{arch}: #{PACKAGES.join(" ")}"
+    path = pins_path(arch)
+    File.write(path, ([header] + lines.sort_by { |line| line.split(2).last }).join("\n") + "\n")
+    puts "wasm_root: #{lines.size} pins written to #{path}"
   end
 
+  USAGE = "usage: wasm_root make ROOT | pin ROOT [ARCH]"
+
   def self.main(args : Array(String)) : Int32
-    root = args[1]? ? Path[args[1]].expand : abort("usage: wasm_root make ROOT | pin ROOT")
+    root = args[1]? ? Path[args[1]].expand : abort(USAGE)
     case args.first?
     when "make" then make(root)
-    when "pin"  then pin(root)
-    else             abort("usage: wasm_root make ROOT | pin ROOT")
+    when "pin"  then pin(root, args[2]? || HOST)
+    else             abort(USAGE)
     end
     0
   end
