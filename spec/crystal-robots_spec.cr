@@ -304,14 +304,14 @@ describe CrystalRobots do
         f[8, 4].should eq Bytes[1, 26, 5, 0x60] # type section with a fifth entry
       end
 
-      wasmer_it "test function should load the emitted WASM" do
+      it "test function should load the emitted WASM" do
         file = C.compile_to_wasm(" puts 42")
         w = WASMSpec.new("")
         i = w.load_wasm(file)
         i.should_not be_nil
       end
 
-      wasmer_it "test function should find exported function" do
+      it "test function should find exported function" do
         file = C.compile_to_wasm(" puts 128 ")
         w = WASMSpec.new("")
         i = w.load_wasm(file)
@@ -319,7 +319,7 @@ describe CrystalRobots do
         run.should_not be_nil
       end
 
-      wasmer_it "emitted function should run" do
+      it "emitted function should run" do
         file = C.compile_to_wasm("puts 42")
         w = WASMSpec.new("")
         i = w.load_wasm(file)
@@ -328,7 +328,7 @@ describe CrystalRobots do
         w.last_puts.should eq "42"
       end
 
-      wasmer_it "evaluates expressions like the interpreter" do
+      it "evaluates expressions like the interpreter" do
         file = C.compile_to_wasm("puts 2+(1+2)//2*4")
         w = WASMSpec.new("")
         i = w.load_wasm(file)

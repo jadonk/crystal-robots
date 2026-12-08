@@ -1,53 +1,51 @@
 require "./spec_helper"
 require "../src/battle/step_robot"
 
-{% if flag?(:wasmer) %}
-  private def install_compiled(field : CrystalRobots::Battle::Field) : Nil
-    field.robots.each do |robot|
-      program = C::Parser.new(robot.source).program
-      emitter = C::WASM_Emitter.new(program, C::Interpreter::Costs.crobots, resumable: true)
-      runner = WASMSpec.new(host: CrystalRobots::Battle::RobotHost.new(robot, field))
-      instance = runner.load_wasm(emitter.to_wasm)
-      step = instance.function("step").not_nil!
-      names = program.children(program.root).select { |s| program[s].rule == :def }.map do |s|
-        program.lexeme(program.children(program.arg(s, 0))[1])
-      end
-      robot.external_step = -> : Tuple(Symbol, String?) do
-        # Keep the runner (and its wasmer store/imports) alive for the match.
-        runner.host
-        case step.call.as(Int32)
-        when 0 then {:paused, nil}
-        when 1 then {:completed, nil}
-        else
-          code = instance.global("error_code").not_nil!.value.as(Int32)
-          name = names[code - 1]? || "unknown"
-          {:error, "call depth exceeded #{C::Interpreter::MAX_CALL_DEPTH} in #{name}"}
-        end
+private def install_compiled(field : CrystalRobots::Battle::Field) : Nil
+  field.robots.each do |robot|
+    program = C::Parser.new(robot.source).program
+    emitter = C::WASM_Emitter.new(program, C::Interpreter::Costs.crobots, resumable: true)
+    runner = WASMSpec.new(host: CrystalRobots::Battle::RobotHost.new(robot, field))
+    instance = runner.load_wasm(emitter.to_wasm)
+    step = instance.function("step").not_nil!
+    names = program.children(program.root).select { |s| program[s].rule == :def }.map do |s|
+      program.lexeme(program.children(program.arg(s, 0))[1])
+    end
+    robot.external_step = -> : Tuple(Symbol, String?) do
+      # Keep the runner (and its node process) alive for the match.
+      runner.host
+      case step.call.as(Int32)
+      when 0 then {:paused, nil}
+      when 1 then {:completed, nil}
+      else
+        code = instance.global("error_code").not_nil!.value.as(Int32)
+        name = names[code - 1]? || "unknown"
+        {:error, "call depth exceeded #{C::Interpreter::MAX_CALL_DEPTH} in #{name}"}
       end
     end
   end
+end
 
-  private def compiled_battle(entries : Array({String, String}), seed : UInt64, limit : Int64) : CrystalRobots::Battle::Field
-    field = CrystalRobots::Battle::Field.new(entries, seed: seed, limit: limit, max_frames: 80)
-    install_compiled(field)
-    field.run_stepwise
-  end
+private def compiled_battle(entries : Array({String, String}), seed : UInt64, limit : Int64) : CrystalRobots::Battle::Field
+  field = CrystalRobots::Battle::Field.new(entries, seed: seed, limit: limit, max_frames: 80)
+  install_compiled(field)
+  field.run_stepwise
+end
 
-  private def compare_battles(entries : Array({String, String}), seed : UInt64, limit : Int64 = 3000_i64) : Nil
-    expected = CrystalRobots::Battle::Field.new(entries, seed: seed, limit: limit, max_frames: 80).run_stepwise
-    actual = compiled_battle(entries, seed, limit)
-    actual.frames.should eq expected.frames
-    actual.cycles.should eq expected.cycles
-    actual.robots.map(&.cycles).should eq expected.robots.map(&.cycles)
-    actual.robots.map(&.restarts).should eq expected.robots.map(&.restarts)
-    actual.robots.map(&.output).should eq expected.robots.map(&.output)
-    actual.robots.map(&.error).should eq expected.robots.map(&.error)
-    actual.winner.try(&.name).should eq expected.winner.try(&.name)
-  end
-{% end %}
+private def compare_battles(entries : Array({String, String}), seed : UInt64, limit : Int64 = 3000_i64) : Nil
+  expected = CrystalRobots::Battle::Field.new(entries, seed: seed, limit: limit, max_frames: 80).run_stepwise
+  actual = compiled_battle(entries, seed, limit)
+  actual.frames.should eq expected.frames
+  actual.cycles.should eq expected.cycles
+  actual.robots.map(&.cycles).should eq expected.robots.map(&.cycles)
+  actual.robots.map(&.restarts).should eq expected.robots.map(&.restarts)
+  actual.robots.map(&.output).should eq expected.robots.map(&.output)
+  actual.robots.map(&.error).should eq expected.robots.map(&.error)
+  actual.winner.try(&.name).should eq expected.winner.try(&.name)
+end
 
 describe "resumable WASM" do
-  wasmer_it "pauses before a builtin and resumes a nested call" do
+  it "pauses before a builtin and resumes a nested call" do
     source = <<-ROBOT
       def twice(x)
         puts x
@@ -75,7 +73,7 @@ describe "resumable WASM" do
     runner.puts_out.should eq ["7", "14"]
   end
 
-  wasmer_it "matches the interpreter after every charged unit" do
+  it "matches the interpreter after every charged unit" do
     source = "def inner(x)\n puts x\n x + 1\nend\nmain(\"step\") do\n puts inner(5)\nend\n"
     entries = [{"step", source}]
     native = CrystalRobots::Battle::Field.new(entries, seed: 2_u64)
@@ -95,32 +93,32 @@ describe "resumable WASM" do
     end
   end
 
-  wasmer_it "keeps globals across main restarts" do
+  it "keeps globals across main restarts" do
     source = "global(n, 0)\nmain(\"counter\") do\n n += 1\n puts n\nend\n"
     compare_battles([{"counter", source}, {"idle", "main(\"idle\") do\n while true\n  sleep\n end\nend\n"}], 1_u64, 90_i64)
   end
 
-  wasmer_it "keeps top level constants while main restarts" do
+  it "keeps top level constants while main restarts" do
     source = "BASE = 7\nmain(\"constant\") do\n puts BASE\n BASE += 1\n puts BASE\nend\n"
     compare_battles([{"constant", source}, {"idle", "main(\"idle\") do\n while true\n  sleep\n end\nend\n"}], 1_u64, 180_i64)
   end
 
-  wasmer_it "turns deep recursion into a robot runtime error" do
+  it "turns deep recursion into a robot runtime error" do
     source = "def dive\n dive\nend\nmain(\"deep\") do\n dive\nend\n"
     compare_battles([{"deep", source}, {"idle", "main(\"idle\") do\n while true\n  sleep\n end\nend\n"}], 1_u64, 6000_i64)
   end
 
-  wasmer_it "pauses a loop that calls no builtins" do
+  it "pauses a loop that calls no builtins" do
     source = "main(\"loop\") do\n while true\n  1 + 2\n end\nend\n"
     compare_battles([{"loop", source}, {"idle", "main(\"idle\") do\n while true\n  sleep\n end\nend\n"}], 1_u64, 90_i64)
   end
 
-  wasmer_it "returns zero for division and modulo by zero" do
+  it "returns zero for division and modulo by zero" do
     source = "main(\"zero\") do\n puts 4 // 0\n puts 4 % 0\n puts (-2147483647 - 1) // -1\n puts (-2147483647 - 1) % -1\nend\n"
     compare_battles([{"zero", source}, {"idle", "main(\"idle\") do\n while true\n  sleep\n end\nend\n"}], 1_u64, 90_i64)
   end
 
-  wasmer_it "matches stepwise battles for every compilable bundled robot" do
+  it "matches stepwise battles for every compilable bundled robot" do
     files = Dir.glob("examples/*.cr").sort + Dir.glob("robots/*.md").sort
     sources = files.compact_map do |file|
       text = File.read(file)

@@ -124,9 +124,9 @@ each of them, it follows OCX's four virtues:
   same compiler.
 - **Demonstrably verified:** every claim is shown working, not just stated.
   `crystal run ci.cr` runs the whole test suite and builds every example
-  robot natively. Run with `--with-wasmer` (wasmer is a program that runs
-  WebAssembly outside a browser), it also checks that each compiled robot
-  matches the interpreter, cycle for cycle.
+  robot natively. It also runs each compiled robot under node (which runs
+  JavaScript and WebAssembly outside a browser) and checks that it matches
+  the interpreter, cycle for cycle.
 - **Parsimoniously bounded:** it does no more than it needs to. The robot
   language has only what a robot needs, and the game keeps CROBOTS's rules
   rather than inventing new ones.
@@ -138,8 +138,8 @@ shards build            # produces bin/crystal-robots
 bin/crystal-robots -h
 ```
 
-Crystal 1.14 or newer. Running the emitted WebAssembly (the specs and,
-later, battles) needs the wasmer runtime; see Development below.
+Crystal 1.18.2 (see "One Crystal" under Development). The specs need node,
+which runs the compiled robots they check.
 
 ## Usage
 
@@ -252,23 +252,22 @@ baseline, and the open parser-architecture decision.
 One command runs everything the review pipeline runs:
 
 ```
-crystal run ci.cr --                 # shards, build-docs, build, spec, format check, example builds, CLI smoke
-crystal run ci.cr -- --with-wasmer   # also runs the WebAssembly specs under wasmer 4.4.0 (installed under ./.wasmer if absent)
+crystal run ci.cr --                 # shards, build-docs, build, spec, format check, example builds, CLI smoke (needs node)
 crystal run ci.cr -- --with-wasm32   # also builds site/crystal-robots.wasm, the browser compiler (installed libs under ./.wasm32-wasi-libs if absent)
 ```
 
 The pieces, if you want them separately:
 
 ```
-crystal spec                       # everything except running WebAssembly (those specs are pending)
-crystal spec -Dwasmer              # also runs the emitted modules with wasmer
+crystal spec                       # everything but the browser build's specs (pending without -Dcrd_wasm32); needs node
 crystal tool format --check src spec scripts
 bin/crystal-robots build-docs      # crystal docs into docs-api/; the next shards build embeds them at /ext/crystal-robots/docs (shown inside the Fossil skin)
 bin/crystal-robots --version       # "crystal-robots 0.0.1 (check-in <hash>)", the hash from manifest.uuid at build time
 ```
 
-The wasmer runtime is optional. Wasmer 4.4.0 is the last release with a
-`linux-musl` build, so pin it:
+To run a compiled robot from the command line (below, "Compiled to WASM by
+`crystal-robots` and executed with `wasmer`"), install wasmer. Wasmer 4.4.0
+is the last release with a `linux-musl` build, so pin it:
 
 ```
 scripts/install_wasmer.sh v4.4.0

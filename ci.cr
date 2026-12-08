@@ -1,9 +1,10 @@
 # ci.cr — the one CI command: everything the task pipeline, trunk-ops and a
 # developer run before trusting a revision. Exits non-zero on any failure.
 #
-#   crystal run ci.cr --                 # build docs, build, spec, format, examples
-#   crystal run ci.cr -- --with-wasmer   # also run the WebAssembly specs under wasmer 4.4.0,
-#                                         # installing it under ./.wasmer when absent
+#   crystal run ci.cr --                 # build docs, build, spec, format, examples; needs
+#                                         # `node` on PATH, which runs the specs that check
+#                                         # compiled robots against the interpreter
+#                                         # (spec/support/wasm_bridge.mjs)
 #   crystal run ci.cr -- --with-wasm32   # also build site/crystal-robots.wasm (Phase 5b-1,
 #                                         # the browser compiler), site/robots.json (the
 #                                         # battle page's example-robot picker, Phase 5b-2)
@@ -26,19 +27,13 @@
 #                                         # four-file import (patterns/stage-wasm.md); OUT
 #                                         # must end holding exactly those four files
 #
-# Without --with-wasmer the wasmer specs are reported as pending with their
-# reason, and without --with-wasm32 the wasm32 specs are too; neither is
-# ever a tolerated failure.
-#
-# Porting decision on wasmer: scripts/install_wasmer.sh is a 13 KB upstream
-# installer doing platform/arch detection, checksum verification and
-# several download fallbacks, for a dependency only pulled in by the opt-in
-# --with-wasmer flag. Reimplementing all of that in Crystal is out of
-# proportion to what it buys, so ci.cr keeps calling that pinned installer
-# script directly (still the one non-Crystal step left) rather than porting
-# it. wasm32-wasi-libs, by contrast, is a plain tarball fetch with no
-# platform logic, so it is ported below as ordinary Crystal using
-# HTTP::Client.
+# Without --with-wasm32 the wasm32 specs are reported as pending with their
+# reason, never as a tolerated failure. The specs that run compiled robots
+# (they check them against the interpreter) always run, under node; a host
+# without node fails here rather than skipping them. They used wasmer until
+# Dec 2026, behind a --with-wasmer flag no gate passed, so nothing ran them.
+# wasm32-wasi-libs is a plain tarball fetch, ported below as ordinary
+# Crystal using HTTP::Client.
 require "http/client"
 require "file_utils"
 require "digest/sha256"
@@ -154,7 +149,7 @@ end
 
 # Everything src/cgi_wasm.cr reads at compile time: the source, the example
 # robots and API docs its macros embed, and manifest.uuid. It requires no
-# shard, so lib/ (whose wasmer shard links back to itself) stays out. A file
+# shard, so lib/ stays out. A file
 # missing here that the build does read fails the copy's build or gives a
 # different module, so the comparison below fails rather than passing on a
 # partial copy.
@@ -258,13 +253,11 @@ if ARGV.first? == "build" || release_wasm
   abort "no static libraries at #{STATIC_LIBS}: make them with tools/browser-rootfs (browser_rootfs make-static)" unless Dir.exists?(STATIC_LIBS)
 end
 
-with_wasmer = false
 # A WebAssembly release runs the wasm32 specs too, the route spec among them:
 # every route answered by app.wasm as by the native CGI, byte for byte.
 with_wasm32 = release_wasm
 (release_dir ? [] of String : ARGV).each do |arg|
   case arg
-  when "--with-wasmer" then with_wasmer = true
   when "--with-wasm32" then with_wasm32 = true
   else
     STDERR.puts "unknown option: #{arg}"
@@ -322,51 +315,17 @@ if threads = ENV["CI_THREADS"]?.presence
   spec_flags.concat(["--threads", threads])
 end
 
-if with_wasmer
-  announce("wasmer 4.4.0")
-  wasmer_dir = File.join(CHECKOUT, ".wasmer")
-  wasmer_bin = File.join(wasmer_dir, "bin", "wasmer")
-  wasmer_lib = File.join(wasmer_dir, "lib", "libwasmer.a")
-  unless File::Info.executable?(wasmer_bin) && File.exists?(wasmer_lib)
-    # Every write stays inside the checkout: the installer appends its
-    # shell snippet to $PROFILE (when that file exists), downloads through
-    # mktemp -t (honours $TMPDIR), and prompts if a stale bin/wasmer is
-    # found, so a partial install is cleared first.
-    FileUtils.rm_rf(wasmer_dir)
-    tmp_dir = File.join(wasmer_dir, "tmp")
-    FileUtils.mkdir_p(tmp_dir)
-    File.write(File.join(wasmer_dir, "profile.sh"), "")
-    install_env = {
-      "PROFILE"            => File.join(wasmer_dir, "profile.sh"),
-      "TMPDIR"             => tmp_dir,
-      "WASMER_INSTALL_LOG" => "quiet",
-      "WASMER_DIR"         => wasmer_dir,
-    }
-    exec!("wasmer 4.4.0", "sh", ["scripts/install_wasmer.sh", "v4.4.0"], env: install_env)
-    FileUtils.rm_rf(tmp_dir)
-  end
-  ENV["PATH"] = "#{File.join(wasmer_dir, "bin")}:#{ENV["PATH"]}"
-  # crystal spec -Dwasmer needs WASMER_DIR in its own process's
-  # environment (the wasmer-crystal shard reads it to find libwasmer.a
-  # at link time), not just the installer subprocess's env above -- a
-  # clean environment with no ~/.wasmer otherwise fails at link time
-  # with undefined wasm_* references.
-  ENV["WASMER_DIR"] = wasmer_dir
-  exec!("wasmer --version", wasmer_bin, ["--version"])
-  spec_flags << "-Dwasmer"
+announce("check for node (runs the specs that check compiled robots against the interpreter)")
+unless Process.find_executable("node")
+  STDERR.puts "node is required on PATH: the specs that check compiled robots against the interpreter run under it (spec/support/wasm_bridge.mjs)"
+  exit 1
 end
 
 if with_wasm32
   announce("check the WASM compiler is Crystal #{CRYSTAL_VERSION}")
   check_crystal_version!(wasm32_compiler)
 
-  announce("check for node (drives the wasm32 specs through site/wasi-shim.js)")
-  node = Process.find_executable("node")
-  if node.nil?
-    STDERR.puts "node is required on PATH for --with-wasm32"
-    exit 1
-  end
-  exec!("node --version", node, ["--version"])
+  exec!("node --version", "node", ["--version"])
 
   announce("check for wasm-ld (the lld package; Crystal needs it to link the wasm32 target)")
   if Process.find_executable("wasm-ld").nil?
@@ -465,7 +424,6 @@ smoke!(cli, ["-c", "examples/test.cr", "-o", "bin/test.wasm"], false)
 smoke!(cli, ["-m", "1", "-l", "3000", "examples/counter.cr", "examples/target.cr"], true)
 
 suffix = String.build do |s|
-  s << " (with wasmer)" if with_wasmer
   s << " (with wasm32)" if with_wasm32
 end
 puts

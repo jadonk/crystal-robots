@@ -2,100 +2,151 @@ require "spec"
 require "../src/crystal-robots"
 require "semantic_version"
 require "json"
+require "base64"
 
 alias C = CrystalRobots::Compiler
 
-# The wasmer runtime is optional. Specs that execute emitted WebAssembly
-# compile only when the `wasmer` flag is set (`crystal spec -Dwasmer`) and
-# are reported as pending otherwise, so `crystal spec` gives a signal on a
-# machine without libwasmer. Wasmer 4.4.0 is the last release with a
-# linux-musl build; install it with `scripts/install_wasmer.sh v4.4.0` and
-# export WASMER_DIR=$HOME/.wasmer before running the specs.
-{% if flag?(:wasmer) %}
-  require "wasmer"
+# Specs that execute emitted WebAssembly run it under node
+# (spec/support/wasm_bridge.mjs), with every import answered here, by the
+# same `Compiler::Host` the interpreter uses. They are the evidence that a
+# compiled robot fights as an interpreted one does, so they always run:
+# without node they fail rather than go pending. (They used wasmer through
+# the wasmer shard until Dec 2026; no gate passed -Dwasmer, so for a while
+# nothing ran them. node is already in every gate for the wasm32 specs.)
+class WASMSpec
+  BRIDGE = "spec/support/wasm_bridge.mjs"
 
-  # Runs an emitted module under wasmer with every builtin bound to a
-  # `Compiler::Host`, the same interface the interpreter uses.
-  class WASMSpec
-    getter last_puts : String
-    getter puts_out = [] of String
-    getter host : CrystalRobots::Compiler::Host
-    getter ticks = 0_i64
-    # A stepwise instance outlives load_wasm; keep its store and imports alive.
-    @wasmer_keepalive = [] of Tuple(Wasmer::Engine, Wasmer::Store, Wasmer::Module, Wasmer::ImportObject, Wasmer::Instance)
+  getter last_puts : String
+  getter puts_out = [] of String
+  getter host : CrystalRobots::Compiler::Host
+  getter ticks = 0_i64
 
-    def initialize(@last_puts = "", @host = CrystalRobots::Compiler::NullHost.new)
+  def initialize(@last_puts = "", @host = CrystalRobots::Compiler::NullHost.new)
+  end
+
+  # One module running in its own node process, driven over its pipes.
+  class Instance
+    record Function, instance : Instance, name : String do
+      def call(*args) : Int32?
+        instance.call(name, args.to_a)
+      end
     end
 
-    # https://github.com/naqvis/wasmer-crystal
-    def load_wasm(file)
-      engine = Wasmer::Engine.new
-      store = Wasmer::Store.new(engine)
-      module_ = Wasmer::Module.new(store, file)
-      imports = Wasmer::ImportObject.new
-      i32 = Wasmer.value_types(Wasmer::I32)
-      none = Wasmer.value_types
-      two = Wasmer.value_types(Wasmer::I32, Wasmer::I32)
-      t0 = Wasmer::FunctionType.new(none, i32)
-      t1 = Wasmer::FunctionType.new(i32, i32)
-      t2 = Wasmer::FunctionType.new(two, i32)
-      h = @host
-      env = {} of String => Wasmer::WithExtern
-      env["puts"] = Wasmer::Function.new(store, type: t1, &->wasm_puts(Array(Wasmer::Value)))
-      env["tick"] = fn(store, t1) { |a| @ticks += a[0].as_i; 0 }
-      env["scan"] = fn(store, t2) { |a| h.scan(a[0].as_i, a[1].as_i) }
-      env["cannon"] = fn(store, t2) { |a| h.cannon(a[0].as_i, a[1].as_i) }
-      env["drive"] = fn(store, t2) { |a| h.drive(a[0].as_i, a[1].as_i) }
-      env["damage"] = fn(store, t0) { |_| h.damage }
-      env["speed"] = fn(store, t0) { |_| h.speed }
-      env["loc_x"] = fn(store, t0) { |_| h.loc_x }
-      env["loc_y"] = fn(store, t0) { |_| h.loc_y }
-      env["sleep"] = fn(store, t0) { |_| h.sleep }
-      env["rand"] = fn(store, t1) { |a| h.rand(a[0].as_i) }
-      env["sqrt"] = fn(store, t1) { |a| h.sqrt(a[0].as_i) }
-      env["sin"] = fn(store, t1) { |a| h.sin(a[0].as_i) }
-      env["cos"] = fn(store, t1) { |a| h.cos(a[0].as_i) }
-      env["tan"] = fn(store, t1) { |a| h.tan(a[0].as_i) }
-      env["atan"] = fn(store, t1) { |a| h.atan(a[0].as_i) }
-      imports.register("env", env)
-      instance = Wasmer::Instance.new(module_, imports)
-      @wasmer_keepalive << {engine, store, module_, imports, instance}
-      instance
+    record Global, instance : Instance, name : String do
+      def value : Int32
+        instance.global_value(name)
+      end
     end
 
-    private def fn(store, type, &block : Array(Wasmer::Value) -> Int32) : Wasmer::WithExtern
-      Wasmer::Function.new(store, type: type) { |args| [Wasmer::Value.new(block.call(args))] }.as(Wasmer::WithExtern)
+    @functions : Array(String)
+    @globals : Array(String)
+    @memories : Array(String)
+    @process : Process
+
+    def initialize(@spec : WASMSpec, wasm : Bytes)
+      node = Process.find_executable("node") || raise "WASMSpec needs node on PATH (it runs #{BRIDGE})"
+      @process = Process.new(node, [BRIDGE], input: :pipe, output: :pipe, error: :inherit)
+      send({op: "load", wasm: Base64.strict_encode(wasm)})
+      loaded = receive
+      @functions = loaded["functions"].as_a.map(&.as_s)
+      @globals = loaded["globals"].as_a.map(&.as_s)
+      @memories = loaded["memories"].as_a.map(&.as_s)
     end
 
-    def wasm_puts(args : Array(Wasmer::Value)) : Array(Wasmer::Value)
-      @last_puts = "#{args[0].as_i}"
-      @puts_out << @last_puts
-      @host.puts(args[0].as_i)
-      [Wasmer::Value.new(0)]
+    def function(name : String) : Function?
+      Function.new(self, name) if @functions.includes?(name)
     end
 
-    # Compile and run `source`; returns everything it printed. With `costs`
-    # the module carries cycle accounting and `ticks` totals it.
-    def run(source : String, costs : CrystalRobots::Compiler::Interpreter::Costs? = nil) : Array(String)
-      program = CrystalRobots::Compiler::Parser.new(source).program
-      i = load_wasm(CrystalRobots::Compiler::WASM_Emitter.new(program, costs).to_wasm)
-      i.function("run").not_nil!.call
-      @puts_out
+    def global(name : String) : Global?
+      Global.new(self, name) if @globals.includes?(name)
+    end
+
+    # The name of an exported memory, if the module exports one by that name.
+    def memory(name : String) : String?
+      name if @memories.includes?(name)
+    end
+
+    # Calls an export, answering each import it makes, in order, until it
+    # returns. A trap raises, as an in-process runtime's would.
+    def call(name : String, args : Array) : Int32?
+      send({op: "call", fn: name, args: args})
+      loop do
+        message = receive
+        case message["op"].as_s
+        when "import" then send({op: "reply", value: @spec.import(message["name"].as_s, message["args"].as_a.map(&.as_i))})
+        when "result" then return message["value"].as_i?
+        when "trap"   then raise "WebAssembly trap in #{name}: #{message["message"].as_s}"
+        else               raise "wasm_bridge: unexpected #{message}"
+        end
+      end
+    end
+
+    def global_value(name : String) : Int32
+      send({op: "global", name: name})
+      receive["value"].as_i
+    end
+
+    # No finalizer: closing the pipe and waiting for node from inside the
+    # garbage collector deadlocked the spec run. Node exits on its own when
+    # its stdin closes, which Crystal does when the pipe's IO is collected,
+    # and the spec process's exit reaps it.
+
+    private def send(message) : Nil
+      @process.input.puts(message.to_json)
+      @process.input.flush
+    end
+
+    private def receive : JSON::Any
+      line = @process.output.gets || raise "wasm_bridge ended early"
+      JSON.parse(line)
     end
   end
-{% end %}
 
-# Wraps a spec that needs the wasmer runtime.
-macro wasmer_it(description, &block)
-  {% if flag?(:wasmer) %}
-    it({{description}}) {{block}}
-  {% else %}
-    pending({{description}} + " (run with -Dwasmer)")
-  {% end %}
+  def load_wasm(file : Bytes) : Instance
+    Instance.new(self, file)
+  end
+
+  # An import from the module, answered by the host, as the interpreter's
+  # builtins are.
+  def import(name : String, a : Array(Int32)) : Int32
+    h = @host
+    case name
+    when "puts"
+      @last_puts = "#{a[0]}"
+      @puts_out << @last_puts
+      h.puts(a[0])
+      0
+    when "tick"   then @ticks += a[0]; 0
+    when "scan"   then h.scan(a[0], a[1])
+    when "cannon" then h.cannon(a[0], a[1])
+    when "drive"  then h.drive(a[0], a[1])
+    when "damage" then h.damage
+    when "speed"  then h.speed
+    when "loc_x"  then h.loc_x
+    when "loc_y"  then h.loc_y
+    when "sleep"  then h.sleep
+    when "rand"   then h.rand(a[0])
+    when "sqrt"   then h.sqrt(a[0])
+    when "sin"    then h.sin(a[0])
+    when "cos"    then h.cos(a[0])
+    when "tan"    then h.tan(a[0])
+    when "atan"   then h.atan(a[0])
+    else               raise "WASMSpec: no import #{name}"
+    end
+  end
+
+  # Compile and run `source`; returns everything it printed. With `costs`
+  # the module carries cycle accounting and `ticks` totals it.
+  def run(source : String, costs : CrystalRobots::Compiler::Interpreter::Costs? = nil) : Array(String)
+    program = CrystalRobots::Compiler::Parser.new(source).program
+    i = load_wasm(CrystalRobots::Compiler::WASM_Emitter.new(program, costs).to_wasm)
+    i.function("run").not_nil!.call
+    @puts_out
+  end
 end
 
 # The browser build (`crystal build --target wasm32-unknown-wasi
-# src/browser.cr`, Phase 5b-1) is optional the same way wasmer is: specs
+# src/browser.cr`, Phase 5b-1) is optional: specs
 # that load it compile only under `-Dcrd_wasm32` (`crystal spec
 # -Dcrd_wasm32`) and need `crystal run ci.cr -- --with-wasm32` to have
 # built `site/crystal-robots.wasm` first; otherwise they are pending, not a

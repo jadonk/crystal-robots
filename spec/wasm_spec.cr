@@ -109,7 +109,7 @@ describe "WASM back end" do
   end
 
   DIFFERENTIAL.each do |name, source|
-    wasmer_it "matches the interpreter on #{name}" do
+    it "matches the interpreter on #{name}" do
       program = CrystalRobots::Compiler::Parser.new(source).program
       CrystalRobots::Compiler::Checker.check(program).should be_empty
       expected_host = TraceHost.new
@@ -123,7 +123,7 @@ describe "WASM back end" do
       expected.should_not be_empty
     end
 
-    wasmer_it "charges the same cycles as the interpreter on #{name}" do
+    it "charges the same cycles as the interpreter on #{name}" do
       program = CrystalRobots::Compiler::Parser.new(source).program
       interpreter = CrystalRobots::Compiler::Interpreter.new(program, TraceHost.new, 1_000_000)
       interpreter.capture = false
