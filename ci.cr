@@ -19,6 +19,12 @@
 #                                         # for OCX's page deploy (patterns/stage.md); links
 #                                         # Alpine's static libraries from $HOME/browser-rootfs
 #                                         # (tools/browser-rootfs: browser_rootfs make-static)
+#   crystal run ci.cr -- build-wasm OUT ARCH  # the same with --with-wasm32's gate, plus
+#                                         # app.wasm (bin/crystal-robots-cgi.wasm, built a
+#                                         # second time from a separate directory and compiler
+#                                         # cache and refused unless both match), for OCX's
+#                                         # four-file import (patterns/stage-wasm.md); OUT
+#                                         # must end holding exactly those four files
 #
 # Without --with-wasmer the wasmer specs are reported as pending with their
 # reason, and without --with-wasm32 the wasm32 specs are too; neither is
@@ -98,6 +104,57 @@ end
 # the extraction produced the expected layout, and installs lib/ and
 # include/ under `dest`. Pinned so a new upstream release cannot change
 # what CI links against silently.
+# CRYSTAL_WASM32 names a compiler whose LLVM has the WebAssembly target, for
+# hosts whose crystal lacks it (tools/browser-rootfs/ci_shims.cr links one).
+def wasm32_compiler : String
+  ENV["CRYSTAL_WASM32"]?.presence || "crystal"
+end
+
+# The CGI as a WASI command. The output's file name is part of the module (the
+# linker's name section), so every build of it, the reproduction too, writes
+# bin/crystal-robots-cgi.wasm under its own directory.
+CGI_WASM = "bin/crystal-robots-cgi.wasm"
+
+def cgi_wasm_args(wasm32_libs : String) : Array(String)
+  ["build", "--target", "wasm32-unknown-wasi", "src/cgi_wasm.cr", "-o", CGI_WASM,
+   "--link-flags=-L#{File.join(wasm32_libs, "lib", "wasm32-wasi")}", "--release", "--no-debug"]
+end
+
+# Everything src/cgi_wasm.cr reads at compile time: the source, the example
+# robots and API docs its macros embed, and manifest.uuid. It requires no
+# shard, so lib/ (whose wasmer shard links back to itself) stays out. A file
+# missing here that the build does read fails the copy's build or gives a
+# different module, so the comparison below fails rather than passing on a
+# partial copy.
+CGI_WASM_INPUTS = %w[src examples docs-api manifest.uuid]
+
+# Builds the CGI module a second time, from a copy of its inputs in another
+# directory with its own compiler cache, and refuses unless it matches the
+# gate's build byte for byte. Answers the path of the gate's build.
+def reproduced_cgi_wasm(wasm32_libs : String) : String
+  announce("reproduce #{CGI_WASM} from a separate directory and compiler cache")
+  first = File.join(CHECKOUT, CGI_WASM)
+  abort "#{first} is missing: the wasm32 gate should have built it" unless File.exists?(first)
+  scratch = File.tempname("crystal-robots-reproduce")
+  begin
+    copy = File.join(scratch, "tree")
+    FileUtils.mkdir_p(File.join(copy, "bin"))
+    CGI_WASM_INPUTS.each do |name|
+      source = File.join(CHECKOUT, name)
+      abort "#{source} is missing: the reproduction needs it" unless File.exists?(source)
+      FileUtils.cp_r(source, File.join(copy, name))
+    end
+    exec!("reproduce #{CGI_WASM}", wasm32_compiler, cgi_wasm_args(wasm32_libs), chdir: copy,
+      env: {"CRYSTAL_CACHE_DIR" => File.join(scratch, "cache")})
+    sums = [first, File.join(copy, CGI_WASM)].map { |path| Digest::SHA256.hexdigest(File.read(path).to_slice) }
+    abort "#{CGI_WASM} did not reproduce: #{sums[0]} in the gate, #{sums[1]} from the copy" unless sums[0] == sums[1]
+    puts "#{CGI_WASM} reproduced: sha256 #{sums[0]}"
+  ensure
+    FileUtils.rm_rf(scratch)
+  end
+  first
+end
+
 def install_wasm32_wasi_libs(version : String, sha256 : String, dest : String) : Nil
   asset = "wasm32-wasi-sysroot.tar.gz"
   url = "https://github.com/lbguilherme/wasm-libs/releases/download/#{version}/#{asset}"
@@ -137,9 +194,12 @@ end
 
 # `build OUT ARCH`: checked before the long gate, so a wrong call fails at once.
 release_dir = nil.as(String?)
-if ARGV.first? == "build"
+# build-wasm: the same release plus app.wasm, the CGI as a WASI module, for
+# OCX's four-file import (patterns/stage-wasm.md).
+release_wasm = ARGV.first? == "build-wasm"
+if ARGV.first? == "build" || release_wasm
   unless ARGV.size == 3
-    STDERR.puts "usage: crystal run ci.cr -- build OUT ARCH"
+    STDERR.puts "usage: crystal run ci.cr -- #{ARGV.first} OUT ARCH"
     exit 2
   end
   arch = ARGV[2]
@@ -154,7 +214,9 @@ if ARGV.first? == "build"
 end
 
 with_wasmer = false
-with_wasm32 = false
+# A WebAssembly release runs the wasm32 specs too, the route spec among them:
+# every route answered by app.wasm as by the native CGI, byte for byte.
+with_wasm32 = release_wasm
 (release_dir ? [] of String : ARGV).each do |arg|
   case arg
   when "--with-wasmer" then with_wasmer = true
@@ -267,9 +329,7 @@ if with_wasm32
 
   announce("build site/crystal-robots.wasm (the browser compiler, Phase 5b-1)")
   FileUtils.mkdir_p(File.join(CHECKOUT, "site"))
-  # CRYSTAL_WASM32 names a compiler whose LLVM has the WebAssembly target, for
-  # hosts whose crystal lacks it (tools/browser-rootfs/ci_shims.cr links one).
-  exec!("build site/crystal-robots.wasm", ENV["CRYSTAL_WASM32"]?.presence || "crystal", [
+  exec!("build site/crystal-robots.wasm", wasm32_compiler, [
     "build", "--target", "wasm32-unknown-wasi", "src/browser.cr",
     "-o", "site/crystal-robots.wasm",
     "--link-flags=-L#{File.join(wasm32_libs, "lib", "wasm32-wasi")}",
@@ -280,12 +340,7 @@ if with_wasm32
 
   announce("build bin/crystal-robots-cgi.wasm (the Fossil CGI as a WASI command)")
   FileUtils.mkdir_p(File.join(CHECKOUT, "bin"))
-  exec!("build bin/crystal-robots-cgi.wasm", ENV["CRYSTAL_WASM32"]?.presence || "crystal", [
-    "build", "--target", "wasm32-unknown-wasi", "src/cgi_wasm.cr",
-    "-o", "bin/crystal-robots-cgi.wasm",
-    "--link-flags=-L#{File.join(wasm32_libs, "lib", "wasm32-wasi")}",
-    "--release", "--no-debug",
-  ])
+  exec!("build bin/crystal-robots-cgi.wasm", wasm32_compiler, cgi_wasm_args(wasm32_libs))
 
   step!("build site/robots.json (the battle page's example-robot picker, Phase 5b-2)",
     "crystal", ["run", "scripts/build_robots_json.cr"])
@@ -369,9 +424,21 @@ if release_dir
     # As import smokes it: its output must hold the usage; with no robot
     # files the command line exits 1, which import does not look at.
     abort "#{RELEASED} didn't answer as it should: #{answer}" unless answer.includes?("usage: #{RELEASED}")
+    released = [RELEASED, "gate.txt"]
+    if release_wasm
+      app = reproduced_cgi_wasm(wasm32_libs.not_nil!)
+      FileUtils.cp(app, File.join(temporary, "app.wasm"))
+      gate += "; app.wasm reproduced byte for byte from a separate directory and compiler cache"
+      released << "app.wasm"
+    end
     File.write(File.join(temporary, "gate.txt"), gate + "\n")
-    inventory = [RELEASED, "gate.txt"].map { |name| "#{Digest::SHA256.hexdigest(File.read(File.join(temporary, name)).to_slice)}  #{name}" }
+    inventory = released.map { |name| "#{Digest::SHA256.hexdigest(File.read(File.join(temporary, name)).to_slice)}  #{name}" }
     File.write(File.join(temporary, "release.txt"), inventory.join("\n") + "\n")
+    # OCX's importer takes exactly these files; anything more makes the stage
+    # unimportable, so refuse here rather than there.
+    expected = (released + ["release.txt"]).sort
+    actual = Dir.children(temporary).sort
+    abort "release folder holds #{actual.join(", ")}, not exactly #{expected.join(", ")}" unless actual == expected
     Dir.delete(release_dir) if Dir.exists?(release_dir)
     File.rename(temporary, release_dir)
   ensure
