@@ -1351,11 +1351,15 @@ F
 <p class="code-label">Try it</p>
 <pre><code>git checkout 16883da
 CHROMIUM_BIN=/nonexistent crystal spec spec/editor_gutter_spec.cr
-CHROMIUM_BIN=/tmp/stall-browser crystal spec spec/editor_gutter_spec.cr 2&gt;&amp;1 | grep -E 'Error: |examples,'</code></pre>
-<p class="cmd-note">The first command shows a missing browser becomes pending; the second uses a deliberately stalled one. Look for a timeout message that names the browser.</p>
+printf '#!/bin/sh\necho "this browser never opens a port" &gt;&amp;2\nsleep 60\n' &gt; /tmp/stall-browser
+chmod +x /tmp/stall-browser
+CHROMIUM_BIN=/tmp/stall-browser crystal spec spec/editor_gutter_spec.cr 2&gt;&amp;1 | grep -E 'Error: |never opens|examples,'</code></pre>
+<p class="cmd-note">The first command names a browser that doesn't exist, and the spec becomes pending. The next two lines make a fake browser, <code>/tmp/stall-browser</code>: a tiny shell script that prints one line of error output and then waits a minute without ever opening the port the test waits for. <code>chmod +x</code> lets it run as a program. The last command points the spec at it; it fails after the 30-second wait. Look for a timeout message that names the browser and quotes what it printed.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>1 examples, 0 failures, 0 errors, 1 pending
+<pre class="output"><code>...
+1 examples, 0 failures, 0 errors, 1 pending
        Error: timed out waiting for chromium devtools port (binary: /tmp/stall-browser; stderr, last 2000 characters:
+       this browser never opens a port
 1 examples, 1 failures, 0 errors, 0 pending</code></pre>
 </div>
 
@@ -1394,17 +1398,35 @@ crystal run ci.cr -- --with-wasmer</code></pre>
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 673ccad
+crystal run ci.cr -- --with-wasm32
 crystal spec spec/browser_tournament_spec.cr -v
 crystal spec -Dcrd_wasm32 spec/wasm32_spec.cr -e tournament -v
-crystal run ci.cr -- --with-wasm32
 crystal run ci.cr -- --with-wasmer</code></pre>
-<p class="cmd-note"><code>-e tournament</code> selects the browser tournament spec by name. Look for its result to match the native tournament.</p>
+<p class="cmd-note">Run the CI command first. Besides testing everything, <code>--with-wasm32</code> builds <code>site/crystal-robots.wasm</code> and the other generated files in <code>site/</code> that the browser specs load. <code>-e tournament</code> then selects the browser tournament spec by name. Look for the native tournament spec's five cases, then the browser module's tournament matching it.</p>
+<p class="cmd-note">The pending counts include the headless editor check, which waits for a Chrome or Chromium browser; this machine had none. The rest are the specs that need the other flag.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>5 examples, 0 failures, 0 errors, 0 pending
-1 examples, 0 failures, 0 errors, 0 pending
-127 examples, 0 failures, 0 errors, 10 pending
+<pre class="output"><code>...
+== crystal spec -Dcrd_wasm32
+127 examples, 0 failures, 0 errors, 11 pending
+...
 == ci.cr: all green (with wasm32)
-127 examples, 0 failures, 0 errors, 8 pending
+CrystalRobots::Browser.tournament_run
+  runs pools and a bracket, and records replayable fight seeds
+  rejects fewer than three robots
+  rejects duplicate names
+  reports a parse error and stops when only two valid entrants remain
+  keeps a rejected robot out of a valid tournament
+
+Finished in 17.84 seconds
+5 examples, 0 failures, 0 errors, 0 pending
+Browser build (wasm32-unknown-wasi)
+  runs the same complete tournament report as native Browser.tournament_run
+
+Finished in 13.44 seconds
+1 examples, 0 failures, 0 errors, 0 pending
+...
+127 examples, 0 failures, 0 errors, 9 pending
+...
 == ci.cr: all green (with wasmer)</code></pre>
 </div>
 
