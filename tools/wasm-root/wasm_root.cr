@@ -9,9 +9,12 @@
 #   ./wasm_root pin ROOT    # ROOT absent: rewrites toolchain-x86_64.txt for
 #                           # PACKAGES, from what Alpine serves today
 #
-# make installs nothing by name. It downloads each pinned file, refuses any
-# whose SHA-256 differs, and hands apk exactly those files with no
-# repositories, so apk can't fetch anything else. Alpine keeps only the newest
+# The minirootfs is checked as a whole against MINIROOTFS_SHA256 before it
+# is extracted; its own packages are covered by that digest, not pinned one
+# by one. Beyond it, make installs nothing by name. It downloads each pinned
+# file, refuses any whose SHA-256 differs, and hands apk exactly those files
+# with no repositories, so apk can't fetch anything else, then checks that
+# every one of PACKAGES is installed. Alpine keeps only the newest
 # build of each package in a branch, so a pinned file can disappear; make
 # then fails naming it, and `pin` writes the new list for review.
 #
@@ -49,15 +52,22 @@ module WasmRoot
     end
   end
 
-  # A fresh root: the minirootfs, checked against Alpine's .sha256 by
-  # BrowserRootfs.seed and against MINIROOTFS_SHA256 here.
+  # A fresh root: the minirootfs, checked against MINIROOTFS_SHA256 before
+  # anything is extracted. Its own packages (musl, busybox, apk-tools, the
+  # SSL libraries and a few more) are covered by that digest as a whole, not
+  # one by one.
   def self.seed(root : Path) : Nil
     abort "#{root} exists: make and pin start from an absent root" if File.exists?(root)
-    BrowserRootfs.seed(root)
-    tarball = root.parent / File.basename(BrowserRootfs.minirootfs_url)
-    actual = Digest::SHA256.hexdigest(File.read(tarball).to_slice)
-    abort "#{tarball}: sha256 #{actual}, not the pinned #{MINIROOTFS_SHA256}" unless actual == MINIROOTFS_SHA256
+    url = BrowserRootfs.minirootfs_url
+    bytes = BrowserRootfs.fetch(url)
+    actual = Digest::SHA256.hexdigest(bytes)
+    abort "#{url}: sha256 #{actual}, not the pinned #{MINIROOTFS_SHA256}" unless actual == MINIROOTFS_SHA256
+    tarball = root.parent / File.basename(url)
+    File.write(tarball, bytes)
+    FileUtils.mkdir_p(root)
+    BrowserRootfs.run!(["tar", "-xzf", tarball.to_s, "-C", root.to_s])
     BrowserRootfs.write_resolv_conf(root)
+    puts "seed: #{File.basename(url)} sha256 #{actual}, as pinned"
   end
 
   def self.make(root : Path) : Nil
@@ -82,6 +92,9 @@ module WasmRoot
                                                   "--repositories-file", "/dev/null",
                                                   "--force-non-repository"] + files))
     FileUtils.rm_rf(inbox)
+    # Every package the root promises, so a row dropped from PINS fails here
+    # rather than as a missing library at link time.
+    BrowserRootfs.run!(BrowserRootfs.enter(root, ["apk", "info", "-e"] + PACKAGES))
     BrowserRootfs.run!(BrowserRootfs.enter(root, ["crystal", "--version"]))
     BrowserRootfs.run!(BrowserRootfs.enter(root, ["wasm-ld", "--version"]))
     BrowserRootfs.run!(BrowserRootfs.enter(root, ["node", "--version"]))
