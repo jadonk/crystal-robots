@@ -137,15 +137,28 @@ module WasmRoot
     argv = BrowserRootfs.enter(root, apk + PACKAGES)
     status = Process.run(argv[0], argv[1..], output: simulated, error: STDERR)
     abort "apk add --simulate exited #{status.exit_code}" unless status.success?
-    # Both what apk installs and what it upgrades in the minirootfs (musl and
-    # zlib, older there than the toolchain needs).
-    lines = simulated.to_s.scan(/(?:Installing (\S+) \((\S+)\)|Upgrading (\S+) \(\S+ -> (\S+)\))/).map do |match|
-      file = "#{match[1]? || match[3]}-#{match[2]? || match[4]}.apk"
+    # Every step of apk's plan becomes a pin: what it installs, and what it
+    # upgrades, downgrades or replaces in the minirootfs (musl and zlib are
+    # older there than the toolchain needs). Any other kind of step stops
+    # here, named, rather than being left out of the list.
+    steps = simulated.to_s.lines.select(&.matches?(/^\(\s*\d+\/\d+\) /))
+    lines = steps.map do |step|
+      file = if match = step.match(/\) Installing (\S+) \((\S+)\)/)
+               "#{match[1]}-#{match[2]}.apk"
+             elsif match = step.match(/\) (?:Upgrading|Downgrading|Replacing) (\S+) \(\S+ -> (\S+)\)/)
+               "#{match[1]}-#{match[2]}.apk"
+             else
+               abort "apk plans a step wasm_root can't pin: #{step.strip}"
+             end
+      # The file must come from exactly one repository; the same name with
+      # different bytes in two would leave the pin ambiguous.
       found = REPOSITORIES.compact_map do |repository|
         bytes = BrowserRootfs.fetch("#{MIRROR}/#{repository}/#{arch}/#{file}") rescue nil
         "#{Digest::SHA256.hexdigest(bytes)}  #{repository}/#{file}" if bytes
       end
-      found.first? || abort "#{file} is in neither #{REPOSITORIES.join(" nor ")} for #{arch}"
+      abort "#{file} is in neither #{REPOSITORIES.join(" nor ")} for #{arch}" if found.empty?
+      abort "#{file} is in more than one repository: #{found.join(", ")}" if found.size > 1
+      found.first
     end
     header = "# wasm_root pin, Alpine #{BrowserRootfs::ALPINE_BRANCH} #{arch}: #{PACKAGES.join(" ")}"
     path = pins_path(arch)
