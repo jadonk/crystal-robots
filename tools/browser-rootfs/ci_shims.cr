@@ -1,14 +1,18 @@
 # ci_shims: the commands `crystal run ci.cr -- --with-wasm32` and the blog's
 # headless check need and this host lacks (node, wasm-ld, chromium-browser,
-# and a crystal whose LLVM has the WebAssembly target), run from the Alpine
-# root file system that rootfs.cr makes. rootfs.cr stays as copied from
+# and Crystal 1.18.2, whose LLVM has the WebAssembly target), run from an
+# Alpine root file system: rootfs.cr's (make, below) or tools/wasm-root's. rootfs.cr stays as copied from
 # ocx-console; this file is crystal-robots' own.
 #
 #   crystal build tools/browser-rootfs/ci_shims.cr -o ci_shims
-#   ./ci_shims make [ROOTFS]   # rootfs.cr's make, then apk add nodejs lld crystal
+#   ./ci_shims make [ROOTFS]   # rootfs.cr's make, then apk add PACKAGES by name
 #   ./ci_shims link DIR        # copies itself to DIR/node, DIR/wasm-ld,
-#                              # DIR/chromium-browser and DIR/crystal-wasm32
-#   PATH=DIR:$PATH CRYSTAL_WASM32=crystal-wasm32 crystal run ci.cr -- --with-wasm32
+#                              # DIR/chromium-browser, DIR/crystal-wasm32 and
+#                              # DIR/crystal, for each program ROOTFS holds
+#   PATH=DIR:$PATH crystal run ci.cr -- --with-wasm32
+#
+# With DIR/crystal first on PATH, ci.cr itself runs inside the root, and so
+# does everything it starts, so the root needs all of it (PACKAGES).
 #
 # Called by one of those names, it runs the matching program inside ROOTFS
 # ($CI_SHIMS_ROOTFS, else $HOME/browser-rootfs) with bwrap. The host's /tmp,
@@ -17,8 +21,10 @@
 # stands for, so a shim path handed from one tool to another (the blog spec
 # hands chromium-browser's path to node) names the real program there.
 #
-# crystal-wasm32 is Alpine's Crystal (1.18.2 on Alpine 3.23), not the host's;
-# ci.cr uses it only to build site/crystal-robots.wasm.
+# crystal-wasm32 and crystal are both Alpine's Crystal (1.18.2 on Alpine
+# 3.23), not the host's. With the crystal shim first on PATH, every Crystal
+# step of ci.cr (specs, native and WASM builds) runs that one version, which
+# ci.cr checks (CRYSTAL_VERSION).
 
 require "./rootfs"
 
@@ -33,9 +39,10 @@ module CiShims
     "wasm-ld"          => "/usr/bin/wasm-ld",
     "chromium-browser" => CHROMIUM,
     "crystal-wasm32"   => "/usr/bin/crystal",
+    "crystal"          => "/usr/bin/crystal",
   }
   NAMES    = TARGETS.keys
-  PACKAGES = %w[nodejs lld crystal]
+  PACKAGES = %w[nodejs lld crystal shards git yaml-dev openssl-dev]
 
   def self.rootfs : Path
     if (given = ENV["CI_SHIMS_ROOTFS"]?) && !given.empty?

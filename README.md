@@ -284,6 +284,25 @@ link, pinned to release 0.0.3 the same way; `crystal run ci.cr --
 function is the only installer, downloaded and extracted directly, no
 shell script involved).
 
+### One Crystal: 1.18.2
+
+Every Crystal step of `ci.cr` (the specs, the native build and both
+WebAssembly modules) runs Crystal 1.18.2, and `ci.cr` stops at once if the
+Crystal it runs, or its WebAssembly compiler, is any other version. The
+version is set by the WebAssembly side: the only Crystal we can pin by
+SHA-256 whose LLVM has the WebAssembly target is Alpine's, and no Alpine
+branch has 1.19 (3.23 has 1.18.2, edge 1.22.3). The wasm32 code is also
+written for 1.18.2's behavior there, where `raise` traps. So please don't
+move one host to a newer Crystal on its own. A host whose own Crystal is
+newer runs Alpine's through
+[tools/browser-rootfs/ci_shims.cr](tools/browser-rootfs/ci_shims.cr)
+(`ci_shims link DIR`, then `DIR` first on `PATH`). The stage's pinned root
+is [tools/wasm-root](tools/wasm-root/wasm_root.cr), and the Pages workflow
+pins 1.18.2. Moving to a newer Crystal means changing `CRYSTAL_VERSION` in
+`ci.cr`, the pinned root and the workflow together. A split once kept the
+public site from deploying for three days: a spec used `Time.instant`,
+which 1.18.2 lacks, and only the runner on 1.18.2 failed.
+
 The parser design is described in [docs/PARSER.md](docs/PARSER.md); the
 phased plan and current status in [docs/PLAN.md](docs/PLAN.md).
 

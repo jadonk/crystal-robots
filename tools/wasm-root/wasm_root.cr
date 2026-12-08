@@ -18,16 +18,19 @@
 # build of each package in a branch, so a pinned file can disappear; make
 # then fails naming it, and `pin` writes the new list for review.
 #
-# The root holds Alpine's Crystal (whose LLVM has the WebAssembly target),
-# lld (wasm-ld), node (the wasm32 specs drive the CGI module through it), and
+# The root holds Alpine's Crystal (whose LLVM has the WebAssembly target;
+# ci.cr's CRYSTAL_VERSION says why it is the one Crystal every step runs),
+# shards, lld (wasm-ld), node (the wasm32 specs drive the CGI module through
+# it), git (the blog spec), the headers of libyaml (the specs require "yaml")
+# and OpenSSL (ci.cr requires "http/client"), and
 # the static libraries the native release links. tools/browser-rootfs/
-# ci_shims.cr runs node, wasm-ld and crystal-wasm32 from it, with
-# CI_SHIMS_ROOTFS=ROOT.
+# ci_shims.cr runs crystal, node, wasm-ld and crystal-wasm32 from it, with
+# CI_SHIMS_ROOTFS=ROOT, so ci.cr and everything it starts run inside it.
 
 require "../browser-rootfs/rootfs"
 
 module WasmRoot
-  PACKAGES = %w[crystal lld nodejs] + BrowserRootfs::STATIC
+  PACKAGES = %w[crystal shards lld nodejs git yaml-dev openssl-dev] + BrowserRootfs::STATIC
   PINS     = Path[__DIR__] / "toolchain-#{BrowserRootfs::ARCH}.txt"
   # The minirootfs BrowserRootfs.seed fetches, as Alpine published it.
   MINIROOTFS_SHA256 = "b50bf42e519420ca2be48dd0efa22aa087c708d0602b67d413406533bef9dab5"

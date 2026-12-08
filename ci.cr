@@ -99,6 +99,40 @@ def download(url : String, dest : String) : Nil
   raise "too many redirects fetching #{url}"
 end
 
+# On GitHub Actions, a failed `crystal spec` as workflow annotations, which
+# GitHub's API shows without a sign-in (the Pages workflow's log needs one):
+# one per failing example at its file and line, and the output's last lines,
+# where a compile error or the failures' details are.
+def github_annotations(output : String, errors : String) : Nil
+  escape = ->(text : String) { text.gsub('%', "%25").gsub('\r', "%0D").gsub('\n', "%0A") }
+  output.scan(/(?m)^crystal spec (\S+?):(\d+) # (.*)$/) do |match|
+    puts "::error file=#{match[1]},line=#{match[2]}::#{escape.call(match[3])}"
+  end
+  tail = (output + errors).lines.reject(&.blank?).last(40).join("\n")
+  puts "::error title=crystal spec failed::#{escape.call(tail)}"
+end
+
+# The one Crystal every step runs: the specs, the native build and both WASM
+# modules. It is set by the WASM side. The only Crystal we can pin by SHA-256
+# whose LLVM has the WebAssembly target is Alpine's, and no Alpine branch has
+# 1.19.x (3.23 has 1.18.2, edge 1.22.3). The wasm32 code is also verified
+# against 1.18.2's behavior there (raise traps). So x86-1 and the stage run
+# Alpine's 1.18.2 through tools/browser-rootfs/ci_shims.cr's crystal shim
+# rather than the host's own Crystal, and the Pages workflow pins 1.18.2. A
+# split (a spec using a newer API, as Time.instant did) fails here at once
+# rather than on one host only. Moving on means changing this, the pinned
+# root and the workflow together.
+CRYSTAL_VERSION = "1.18.2"
+
+def check_crystal_version!(command : String) : Nil
+  output = IO::Memory.new
+  status = Process.run(command, ["--version"], output: output, error: Process::Redirect::Close) rescue nil
+  found = output.to_s[/Crystal (\S+)/, 1]?
+  return if status.try(&.success?) && found == CRYSTAL_VERSION
+  STDERR.puts "#{command} is Crystal #{found || "(not found)"}, not #{CRYSTAL_VERSION}: every step runs one Crystal (see CRYSTAL_VERSION in ci.cr); put tools/browser-rootfs/ci_shims.cr's crystal shim first on PATH"
+  exit 1
+end
+
 # CRYSTAL_WASM32 names a compiler whose LLVM has the WebAssembly target, for
 # hosts whose crystal lacks it (tools/browser-rootfs/ci_shims.cr links one).
 # Resolved to a full path once, so a relative name means the same program
@@ -238,6 +272,9 @@ with_wasm32 = release_wasm
   end
 end
 
+announce("check Crystal #{CRYSTAL_VERSION}")
+check_crystal_version!("crystal")
+
 announce("shards install")
 quiet = Process.run("shards", ["install", "--without-development"], chdir: CHECKOUT,
   output: Process::Redirect::Close, error: Process::Redirect::Close)
@@ -279,6 +316,11 @@ end
 step!("shards build", "shards", ["build"])
 
 spec_flags = [] of String
+# CI_THREADS=N limits the spec build's codegen threads, its largest memory
+# peak, on a host short of memory.
+if threads = ENV["CI_THREADS"]?.presence
+  spec_flags.concat(["--threads", threads])
+end
 
 if with_wasmer
   announce("wasmer 4.4.0")
@@ -315,6 +357,9 @@ if with_wasmer
 end
 
 if with_wasm32
+  announce("check the WASM compiler is Crystal #{CRYSTAL_VERSION}")
+  check_crystal_version!(wasm32_compiler)
+
   announce("check for node (drives the wasm32 specs through site/wasi-shim.js)")
   node = Process.find_executable("node")
   if node.nil?
@@ -384,9 +429,13 @@ end
 
 announce("crystal spec #{spec_flags.join(" ")}")
 spec_output = IO::Memory.new
+spec_errors = IO::Memory.new
 spec_status = Process.run("crystal", ["spec"] + spec_flags, chdir: CHECKOUT,
-  output: IO::MultiWriter.new(STDOUT, spec_output), error: Process::Redirect::Inherit)
-fail!("crystal spec", spec_status) unless spec_status.success?
+  output: IO::MultiWriter.new(STDOUT, spec_output), error: IO::MultiWriter.new(STDERR, spec_errors))
+unless spec_status.success?
+  github_annotations(spec_output.to_s, spec_errors.to_s) if ENV["GITHUB_ACTIONS"]? == "true"
+  fail!("crystal spec", spec_status)
+end
 spec_counts = spec_output.to_s.lines.reverse.find(&.includes?("examples,")).to_s.strip
 
 step!("crystal tool format --check", "crystal", ["tool", "format", "--check", "src", "spec", "scripts", "ci.cr"])

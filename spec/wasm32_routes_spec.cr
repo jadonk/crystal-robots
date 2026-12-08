@@ -138,9 +138,11 @@ describe "Fossil CGI routes (wasm32-unknown-wasi, saved robots off)" do
         # a guest that hangs is cut off past the limit instead of stalling the run
         args = ["70", "node", "spec/support/wasm32_cgi_check.mjs", "bin/crystal-robots-cgi.wasm", body_file.path] + env.map { |k, v| "#{k}=#{v}" }
         output = IO::Memory.new
-        started = Time.instant
+        # Time.monotonic, not Time.instant: the Pages workflow runs Crystal 1.18.2,
+        # which has no Time.instant (it came in 1.19, as x86-1's host runs)
+        started = Time.monotonic
         status = Process.run("timeout", args, output: output, error: Process::Redirect::Close)
-        seconds = (Time.instant - started).total_seconds
+        seconds = (Time.monotonic - started).total_seconds
         body_file.delete
         {what, status.success?}.should eq({what, true})
         report = JSON.parse(output.to_s)
