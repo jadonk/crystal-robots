@@ -726,11 +726,17 @@ Finished in 20.24 milliseconds
 <p class="code-label">Try it</p>
 <pre><code>git checkout 171214a
 crystal spec spec/battle/robot_host_spec.cr -v</code></pre>
-<p class="cmd-note">Look for host tests that read a robot’s position and use the field’s scanner.</p>
+<p class="cmd-note">Look for host tests that read a robot’s position, drive and fire through the field, and use the field’s scanner.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>CrystalRobots::Battle::RobotHost
-...
-Finished in 1.85 milliseconds
+  reads position, speed and damage from the field's own robot
+  drive sets the field robot's desired heading and speed
+  cannon fires through the field, honoring the reload gate
+  scan and rand delegate to the field
+  sin/cos/tan are scaled by 100000 and atan takes a scaled ratio, matching real CROBOTS
+  runs a real robot's interpreter against the battlefield
+
+Finished in 3.11 milliseconds
 6 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
@@ -770,11 +776,16 @@ for i in 1 2 3 4 5; do crystal spec spec/battle/match_spec.cr | grep examples; d
 <pre><code>git checkout b979503
 shards build --release
 bin/crystal-robots -m 3 --seed 1 examples/sniper.cr examples/rabbit.cr examples/counter.cr</code></pre>
-<p class="cmd-note"><code>--release</code> builds a faster command, <code>-m 3</code> asks for three matches, and <code>--seed 1</code> repeats the same starting random choices. Look for three match results and a final score.</p>
+<p class="cmd-note"><code>--release</code> builds a faster command, <code>-m 3</code> asks for three matches, and <code>--seed 1</code> repeats the same starting random choices. The three matches took 45 seconds here. Look for three match results, then the score table: with no winner in any match, every robot scores 0.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>match 1: 500000 rounds, sniper 10%, rabbit 0%, counter 100% (dead) -- no winner
 match 2: 500000 rounds, sniper 2%, rabbit 0%, counter 100% (dead) -- no winner
-match 3: 500000 rounds, sniper 9%, rabbit 0%, counter 100% (dead) -- no winner</code></pre>
+match 3: 500000 rounds, sniper 9%, rabbit 0%, counter 100% (dead) -- no winner
+
+score:
+  sniper: 0
+  rabbit: 0
+  counter: 0</code></pre>
 </div>
 
 </section>
@@ -823,17 +834,33 @@ Finished in 818 microseconds
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 5cf1180
-crystal eval '...'   # the full one-liner is in the commit message</code></pre>
-<p class="cmd-note"><code>crystal eval</code> runs the quoted tournament setup directly. Look for pool standings followed by bracket rounds and a champion.</p>
+crystal eval '
+require "./src/compiler/parser"
+require "./src/battle/match"
+require "./src/tournament/tournament"
+include CrystalRobots
+fight = -&gt;(entries : Array(String), seed : Int32, limit : Int32) do
+  programs = entries.map { |n| Compiler::Parser.new(File.read("examples/#{n}.cr")).program }
+  field = Battle::Field.new(entries, seed)
+  Battle::Match.new(field, programs, cycle_limit: limit).run
+  alive = field.robots.select(&amp;.alive?)
+  alive.size == 1 ? alive[0].name : nil
+end
+pools, rounds, champion = Tournament.run(%w(sniper rabbit target rook counter), 1, 20_000, fight)
+pools.each { |p| p.standings.each { |s| puts "pool: #{s.rank}. #{s.name} #{s.points}" } }
+rounds.each { |r| r.matches.each { |m| puts "#{r.label}: #{m.entrants.map { |e| e || "bye" }.join(" vs ")} -&gt; #{m.winner}" } }
+puts "champion: #{champion}"
+'</code></pre>
+<p class="cmd-note"><code>crystal eval</code> runs the Crystal code between the quotes without making a file; type the whole block, quotes included, as one command. <code>fight</code> is a <em>proc</em>, a function kept in a variable: it plays one real match on the C.6 battlefield, capped at 20,000 rounds, and returns the lone survivor's name, or <code>nil</code> (nothing) when no one wins. <code>Tournament.run</code> calls it for every pool fight and bracket game, starting at seed 1. It took four and a half minutes here. Look for the pool standings, then the bracket rounds and a champion.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>pool: 1. sniper 1
-pool: 2. rabbit 1
-pool: 3. target 1
-pool: 4. rook 0
-pool: 5. counter -3
+pool: 2. rook 1
+pool: 3. rabbit 0
+pool: 4. target 0
+pool: 5. counter -2
 Semifinal: sniper vs bye -&gt; sniper
-Semifinal: rabbit vs target -&gt; rabbit
-Final: sniper vs rabbit -&gt; sniper
+Semifinal: rook vs rabbit -&gt; rook
+Final: sniper vs rook -&gt; sniper
 champion: sniper</code></pre>
 </div>
 
@@ -854,8 +881,10 @@ champion: sniper</code></pre>
 shards build
 bin/crystal-robots --version</code></pre>
 <p class="cmd-note"><code>--version</code> now prints a short check-in identifier beside the version number. Look for both on one line.</p>
+<p class="cmd-note">In a git checkout, <code>manifest.uuid</code> is an ordinary saved file that was last updated at B.8, so the line names that step's Fossil check-in, <code>aca2453f53</code>. Opening this step from the Fossil repository instead writes this step's own check-in into the file, and the line reads <code>check-in 492fcf474b</code>.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>crystal-robots 0.0.1 (check-in 492fcf474b)</code></pre>
+<pre class="output"><code>...
+crystal-robots 0.0.1 (check-in aca2453f53)</code></pre>
 </div>
 
 </section>
@@ -898,13 +927,16 @@ Finished in 28.55 milliseconds
 <p class="code-label">Try it</p>
 <pre><code>git checkout c08bf52
 crystal spec spec/web/robot_api_spec.cr -v</code></pre>
-<p class="cmd-note">The path runs the reference tests; <code>-v</code> names each one. Look for the check that its builtin names match the interpreter.</p>
+<p class="cmd-note">The path runs the reference tests; <code>-v</code> names each one. Look for the first two checks: the reference lists exactly the builtins the interpreter runs, and every listed name can really be called.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>CrystalRobots::Web::RobotAPI
-...
+  documents exactly the builtins the interpreter actually dispatches, no more and no less
+  every name in BUILTIN_NAMES is a real, callable builtin, not just a documentation entry
+  .panel
     renders every group heading and one entry per builtin, with a cost and an example
-    ...
-Finished in 3.49 milliseconds
+    links back to the docs page and has no script element, for Fossil's content security policy
+
+Finished in 4.88 milliseconds
 4 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
