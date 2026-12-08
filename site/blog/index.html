@@ -998,15 +998,31 @@ cycles: 46</code></pre>
 <p class="code-label">Try it</p>
 <pre><code>git checkout eb9c3e0
 WASM32_WASI_LIBS=$PWD/.wasm32-wasi-libs sh scripts/install_wasm32_wasi_libs.sh
+mkdir -p bin
 crystal build --target wasm32-unknown-wasi src/browser.cr -o bin/crystal-robots.wasm \
   --link-flags="-L$PWD/.wasm32-wasi-libs/lib/wasm32-wasi" --release --no-debug
-ls -l bin/crystal-robots.wasm</code></pre>
-<p class="cmd-note"><code>WASM32_WASI_LIBS</code> chooses where the support libraries are installed; <code>--target</code> builds for WebAssembly. The size printed by <code>ls -l</code> shows that the browser module was made.</p>
+wc -c bin/crystal-robots.wasm
+printf 'begin\n  raise "boom"\nrescue\n  puts "rescued"\nend\nputs "after"\n' &gt; rescue.cr
+crystal run rescue.cr
+crystal build --target wasm32-unknown-wasi rescue.cr -o rescue.wasm \
+  --link-flags="-L$PWD/.wasm32-wasi-libs/lib/wasm32-wasi"
+wasmer run rescue.wasm</code></pre>
+<p class="cmd-note"><code>WASM32_WASI_LIBS</code> chooses where the support libraries are installed; <code>--target</code> builds for WebAssembly, which needs <code>wasm-ld</code> on your PATH. <code>mkdir -p bin</code> makes the output folder if no earlier build has. <code>wc -c</code> counts the module's bytes, which shows the browser module was made.</p>
+<p class="cmd-note">The last four lines are the experiment in miniature. <code>rescue.cr</code> raises an exception right inside a <code>begin</code>/<code>rescue</code>. Run natively, the <code>rescue</code> catches it. Built for wasm32 and run in wasmer (installed in A.3), the same program traps at the <code>raise</code>: neither <code>rescued</code> nor <code>after</code> is printed.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>wasm32-wasi-libs 0.0.3 installed: .../.wasm32-wasi-libs/lib/wasm32-wasi
+...
 Warning: positional parameter 'filename' corresponds to parameter 'path' of the overridden method ...
 A total of 1 warnings were found.
-688705 bin/crystal-robots.wasm</code></pre>
+688705 bin/crystal-robots.wasm
+rescued
+after
+...
+EXITING: Attempting to raise:
+boom (Exception)
+
+error: RuntimeError: unreachable
+╰─▶ 1: RuntimeError: unreachable</code></pre>
 </div>
 
 </section>
@@ -1019,14 +1035,29 @@ A total of 1 warnings were found.
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 0d188c3
-# build site/crystal-robots.wasm as in W.1, then:
-node --input-type=module -e '...'   # full command in the commit message</code></pre>
-<p class="cmd-note"><code>node</code> runs JavaScript outside a browser; <code>--input-type=module</code> allows <code>import</code> in the quoted check. Copy the full check from this commit’s message; look for a trapped result on bad source and a working next call. To open the page itself, run <code>python3 -m http.server 8000 --directory site</code>, then enter <code>http://localhost:8000/</code> in a browser’s address bar.</p>
+crystal build --target wasm32-unknown-wasi src/browser.cr -o site/crystal-robots.wasm \
+  --link-flags="-L$PWD/.wasm32-wasi-libs/lib/wasm32-wasi" --release --no-debug
+node --input-type=module -e '
+import { readFile } from "node:fs/promises";
+import { run } from "./site/wasi-shim.js";
+const mod = await WebAssembly.compile(await readFile("site/crystal-robots.wasm"));
+for (const f of ["examples/hello.cr", "examples/functions.cr", "examples/target.cr"]) {
+  const r = await run(mod, await readFile(f, "utf8"));
+  console.log(f, JSON.stringify({ passes: r.passes, problems: r.problems, wasm_len: r.wasm_len, interpreter: r.interpreter }));
+}
+console.log("bad source:", JSON.stringify(await run(mod, "puts @\n")));
+const next = await run(mod, "puts 7\n");
+console.log("next call:", JSON.stringify({ passes: next.passes, interpreter: next.interpreter }));
+'</code></pre>
+<p class="cmd-note">The build is W.1's, with one change: the module goes to <code>site/</code>, where the page and the shim look for it. (It uses the libraries W.1 installed in <code>.wasm32-wasi-libs</code>.)</p>
+<p class="cmd-note"><code>node</code> runs JavaScript outside a browser; <code>--input-type=module</code> lets the quoted script use <code>import</code>. The script loads the module once, then calls the shim's <code>run</code> for three example robots, for a bad source (<code>@</code> is not part of the language), and for one more good source. Look for <code>interpreter: null</code> on <code>target.cr</code>, a trapped result on the bad source, and a working next call after the trap.</p>
+<p class="cmd-note">To open the page itself, serve <code>site/</code> with Crystal's own web server: <code>crystal eval 'require "http/server"; HTTP::Server.new([HTTP::StaticFileHandler.new("site")]).listen(8000)'</code>. Then enter <code>http://localhost:8000/index.html</code> in a browser's address bar, and press Ctrl-C in the terminal to stop the server.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>examples/hello.cr {"passes":4,"problems":[],"wasm_len":67,"interpreter":{"status":"finished after 4 cycles","puts":[42]}}
 examples/functions.cr {"passes":12,"problems":[],"wasm_len":129,"interpreter":{"status":"finished after 46 cycles","puts":[5,30,35]}}
 examples/target.cr {"passes":9,"problems":[],"wasm_len":79,"interpreter":null}
-bad source: {"trapped":true,"stderr":"EXITING: Attempting to raise:\nUnexpected character '@' (CrystalRobots::Compiler::Parser::Error)"}</code></pre>
+bad source: {"trapped":true,"stderr":"EXITING: Attempting to raise:\nUnexpected character '@' (CrystalRobots::Compiler::Parser::Error)\n\n"}
+next call: {"passes":4,"interpreter":{"status":"finished after 4 cycles","puts":[7]}}</code></pre>
 </div>
 
 </section>
