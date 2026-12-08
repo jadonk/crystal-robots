@@ -1185,11 +1185,21 @@ Cumulative score:
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout ec9d70a
-crystal run ci.cr -- --with-wasm32
-node --input-type=module -e '...'   # full command in the commit message</code></pre>
-<p class="cmd-note">The Node check is in this commit’s message. Look for a winner and the length of the SVG replay after the browser build passes.</p>
+crystal build --target wasm32-unknown-wasi src/browser.cr -o site/crystal-robots.wasm \
+  --link-flags="-L$PWD/.wasm32-wasi-libs/lib/wasm32-wasi" --release --no-debug
+node --input-type=module -e '
+import { readFile } from "node:fs/promises";
+import { battle } from "./site/wasi-shim.js";
+const mod = await WebAssembly.compile(await readFile("site/crystal-robots.wasm"));
+const robots = [];
+for (const name of ["counter", "rabbit", "sniper"]) robots.push({ name, source: await readFile(`examples/${name}.cr`, "utf8") });
+const { svg, ...report } = await battle(mod, robots, 1, 200000, 300);
+console.log(JSON.stringify(report));
+console.log(`svg replay: ${svg.length} chars`);
+'</code></pre>
+<p class="cmd-note">The build is W.2's. The Node script reads three example robots, then runs one whole battle inside the module with the shim's new <code>battle</code> call: seed 1, at most 200,000 cycles, and a replay pace of 300 cycles per second. It prints the report, then the length of the SVG replay instead of the replay itself. Look for the winner, and for each robot's damage and cycles.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>{"seed":1,"limit":200000,"cycles":101085,"winner":"counter","robots":[{"name":"counter","active":true,"damage":50,...},{"name":"rabbit","active":false,"damage":100,...},{"name":"sniper","active":false,"damage":100,...}]}
+<pre class="output"><code>{"seed":1,"limit":200000,"cycles":101085,"winner":"counter","robots":[{"name":"counter","active":true,"damage":50,"error":null,"restarts":0,"cycles":101085},{"name":"rabbit","active":false,"damage":100,"error":null,"restarts":0,"cycles":16965},{"name":"sniper","active":false,"damage":100,"error":null,"restarts":0,"cycles":101085}]}
 svg replay: 48663 chars</code></pre>
 </div>
 
@@ -1202,12 +1212,26 @@ svg replay: 48663 chars</code></pre>
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 45c3650
-node --input-type=module -e '...'   # checks three sources; full command in the commit message</code></pre>
-<p class="cmd-note">Run the Node check from this commit’s message. Its three answers show a syntax mistake, an unknown name and a valid robot.</p>
+crystal build --target wasm32-unknown-wasi src/browser.cr -o site/crystal-robots.wasm \
+  --link-flags="-L$PWD/.wasm32-wasi-libs/lib/wasm32-wasi" --release --no-debug
+node --input-type=module -e '
+import { readFile } from "node:fs/promises";
+import { check } from "./site/wasi-shim.js";
+const mod = await WebAssembly.compile(await readFile("site/crystal-robots.wasm"));
+for (const source of [
+  "main(\"Bad\") do\n  drive(90, 50)\n",
+  "main(\"Typo\") do\n  drive(90, speed_up)\nend\n",
+  "main(\"Good\") do\n  drive(90, 50)\nend\n",
+]) {
+  const { error, problems } = await check(mod, source);
+  console.log(JSON.stringify({ error, problems }));
+}
+'</code></pre>
+<p class="cmd-note">The build is W.2's. The script calls <code>check</code>, the new call the editor makes as you type, on three small robots: one missing its <code>end</code>, one using a name that doesn't exist, and a valid one. Look for a parse error with its line and column, then a checker problem, then nothing wrong.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>{..."error":{"message":"Cannot reduce 🅼 (MainHead) in 🅼∋⟮№，❢🔙⏎ at 1:1","line":1,"col":1},"problems":[]}
-{..."error":null,"problems":[{"message":"undefined variable or function speed_up","line":2,"col":13}]}
-{..."error":null,"problems":[]}</code></pre>
+<pre class="output"><code>{"error":{"message":"Cannot reduce 🅼 (MainHead) in 🅼❢ at 1:1","line":1,"col":1},"problems":[]}
+{"error":null,"problems":[{"message":"undefined variable or function speed_up","line":2,"col":13}]}
+{"error":null,"problems":[]}</code></pre>
 </div>
 
 </section>
@@ -1238,11 +1262,23 @@ Finished in 10.1 seconds
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 13db130
-node --input-type=module -e '...'   # full command in the commit message</code></pre>
-<p class="cmd-note">Use the Node check in this commit’s message. Even with a low frame limit, the result has more frames because shots and hits are kept.</p>
+crystal build --target wasm32-unknown-wasi src/browser.cr -o site/crystal-robots.wasm \
+  --link-flags="-L$PWD/.wasm32-wasi-libs/lib/wasm32-wasi" --release --no-debug
+node --input-type=module -e '
+import { readFile } from "node:fs/promises";
+import { battle } from "./site/wasi-shim.js";
+const mod = await WebAssembly.compile(await readFile("site/crystal-robots.wasm"));
+const robots = [];
+for (const name of ["sniper", "counter"]) robots.push({ name, source: await readFile(`examples/${name}.cr`, "utf8") });
+for (const maxFrames of [400, 20000]) {
+  const r = await battle(mod, robots, 2, 200000, 300, { maxFrames });
+  console.log(`max_frames ${maxFrames}: ${r.frame_count} frames in ${r.frameBuffer.byteLength} bytes, ${r.cycles} cycles, winner ${r.winner}, SVG skeleton ${r.skeleton.length} chars`);
+}
+'</code></pre>
+<p class="cmd-note">The build is W.2's. The script runs the same battle twice with two frame budgets. The budget spaces out the quiet frames across the whole 200,000-cycle allowance, but every motion step with a shot, a hit or a death still gets its own frame. So with a budget of 400 this 80,955-cycle battle keeps 530 frames. Look for the same cycles and winner both times, and for the frame log's size in bytes.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>max_frames 400: 469 frames in 24396 bytes, 82425 cycles, winner sniper, SVG skeleton 2194 chars
-max_frames 20000: 5494 frames in 285696 bytes, 82425 cycles, winner sniper, SVG skeleton 2194 chars</code></pre>
+<pre class="output"><code>max_frames 400: 530 frames in 27568 bytes, 80955 cycles, winner counter, SVG skeleton 2196 chars
+max_frames 20000: 5399 frames in 280756 bytes, 80955 cycles, winner counter, SVG skeleton 2196 chars</code></pre>
 </div>
 
 </section>
@@ -1254,10 +1290,29 @@ max_frames 20000: 5494 frames in 285696 bytes, 82425 cycles, winner sniper, SVG 
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 3222b06
-node --input-type=module -e '...'   # full command in the commit message</code></pre>
-<p class="cmd-note">Use the Node check in this commit’s message. The coordinates should now lie within the thousand-meter field.</p>
+crystal build --target wasm32-unknown-wasi src/browser.cr -o site/crystal-robots.wasm \
+  --link-flags="-L$PWD/.wasm32-wasi-libs/lib/wasm32-wasi" --release --no-debug
+crystal spec spec/battle_playback_spec.cr
+node --input-type=module -e '
+import { readFile } from "node:fs/promises";
+import { battle } from "./site/wasi-shim.js";
+import { decodeFrames } from "./site/battle-playback.js";
+const mod = await WebAssembly.compile(await readFile("site/crystal-robots.wasm"));
+const robots = [];
+for (const name of ["sniper", "counter"]) robots.push({ name, source: await readFile(`examples/${name}.cr`, "utf8") });
+const report = await battle(mod, robots, 1, 200000, 300, { maxFrames: 200 });
+const { frames } = decodeFrames(report.frameBuffer);
+const xy = frames.flatMap((f) =&gt; f.robots.filter((r) =&gt; r.active).flatMap((r) =&gt; [r.x, r.y]));
+console.log(`frames ${frames.length}, robot coordinates from ${Math.min(...xy).toFixed(1)} to ${Math.max(...xy).toFixed(1)} meters`);
+console.log("first frame:", frames[0].robots.map((r) =&gt; [r.x.toFixed(1), r.y.toFixed(1)]));
+'</code></pre>
+<p class="cmd-note">The spec is the new test. The Node script then runs a battle in the module and decodes its frame log with the page's own <code>decodeFrames</code>, the function this commit fixes. It prints the smallest and largest robot coordinate over the whole battle, then where the two robots start. Look for every coordinate inside the 1,000-meter field. Before the fix, the same first robot decoded at x = 8413, ten times too far out; the commit message records that value.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>frames 102 coordinate range 19.8 to 940.6 meters
+<pre class="output"><code>.
+
+Finished in 144.82 milliseconds
+1 examples, 0 failures, 0 errors, 0 pending
+frames 298, robot coordinates from 0.0 to 999.9 meters
 first frame: [ [ '841.3', '570.1' ], [ '19.8', '297.4' ] ]</code></pre>
 </div>
 
@@ -1269,15 +1324,20 @@ first frame: [ [ '841.3', '570.1' ], [ '19.8', '297.4' ] ]</code></pre>
 <div class="diff-view" data-diff="c-pages-deploy-mark-site-js-as-es-modules"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/9a342ee9965a3e4f600ce2618bd6de9a544ad3be">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
-<pre><code># without the fix, under Node 20.18
+<pre><code>git checkout 9a342ee^
+node --version
 crystal spec spec/battle_playback_spec.cr
-# with it
+git checkout 9a342ee
 crystal spec spec/battle_playback_spec.cr</code></pre>
-<p class="cmd-note">These two runs show the same spec before and after the one-line fix. Look for the second run to pass on older Node.</p>
+<p class="cmd-note">These two runs show the same spec before and after the one-line fix. <code>9a342ee^</code> means the commit just before <code>9a342ee</code>. The failure needs Node 20.18 or older first on your PATH; Node 20.19 and later, and 22.7 and later, work out on their own that the file is a module, so with them both runs pass. Look for the first run to fail on the import and the second to pass on the same old Node.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>SyntaxError: Named export 'decodeFrames' not found. The requested module '../../site/battle-playback.js' is a CommonJS module, ...
+<pre class="output"><code>v20.18.1
+F
+...
+       SyntaxError: Named export 'decodeFrames' not found. The requested module '../../site/battle-playback.js' is a CommonJS module, which may not support all module.exports as named exports.
+...
 1 examples, 1 failures, 0 errors, 0 pending
-v20.18.1
+...
 1 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
