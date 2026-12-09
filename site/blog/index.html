@@ -61,7 +61,7 @@
 <section id="follow">
 <h2>Following along</h2>
 <p>A <em>terminal</em> is a window where you type a command and press Enter to run it. The lines below are commands: type one, press Enter, then go to the next.</p>
-<p>Every section below names a commit, one saved step in the project's history. Clone the repository, check out that commit, and run the commands under “Try it”. You'll need Crystal 1.18; some steps also use wasmer (a program that runs WebAssembly outside a browser; from Phase U onward, the CI command, the one command that builds and tests everything, installs it for you), Node (a program that runs JavaScript outside a browser), or <code>wasm-ld</code> (the WebAssembly linker from the LLVM compiler tools, which joins compiled pieces into one module), and each step says which.</p>
+<p>Every section below names a commit, one saved step in the project's history. Clone the repository, check out that commit, and run the commands under “Try it”. You'll need Crystal 1.18; some steps also use wasmer (a program that runs WebAssembly outside a browser; from Phase U onward, the CI command, the one command that builds and tests everything, installs it for you), Node (a program that runs JavaScript outside a browser), or <code>wasm-ld</code> (the WebAssembly linker from the LLVM compiler tools, which joins compiled pieces into one module), and each step says which. The CI command also needs the libyaml development files, which Crystal links for reading YAML (<code>yaml-dev</code> on Alpine, <code>libyaml-dev</code> on Debian and Ubuntu).</p>
 <pre><code>git clone https://github.com/jadonk/crystal-robots.git
 cd crystal-robots
 git checkout &lt;commit&gt;
@@ -71,7 +71,7 @@ crystal spec</code></pre>
 <p class="cmd-note"><code>git checkout</code> opens a saved step of the project; replace <code>&lt;commit&gt;</code> with the short code shown beside a step below.</p>
 <p class="cmd-note"><code>crystal spec</code> runs the tests in <code>spec/</code>. A good run ends with <code>0 failures, 0 errors</code>. <code>pending</code> counts tests skipped on purpose, usually because they need a tool you haven't installed.</p>
 
-<p>Every commit on this line builds and passes its tests; that was the rule for each one, and the output under “What you'll see” is real: copied from the run recorded in that commit's message, or produced by running the commands for this post. Those runs used Alpine Linux's Crystal 1.18.2 and Node 24 with no web browser, so the test counts there include a few headless browser checks as pending; a step says so where that matters. It is lightly trimmed (“...” marks a cut) and never edited. Commit hashes link to GitHub.</p>
+<p>Every commit on this line builds and passes its tests; that was the rule for each one, and the output under “What you'll see” is real: copied from the run recorded in that commit's message, or produced by running the commands for this post. Unless a step says otherwise, those runs used Alpine Linux's Crystal 1.18.2 and Node 24 with no web browser, so their test counts include a few headless browser checks as pending. The steps that needed Node 20.18 or a Chromium browser say so where they use it. It is lightly trimmed (“...” marks a cut) and never edited. Commit hashes link to GitHub.</p>
 <p>New words and new pieces of Crystal are explained where they first appear. If you meet one again and want a reminder, <a href="#reading-crystal">Appendix A</a> lists the Crystal shapes the changes use, and <a href="#words">Appendix B</a> lists the words.</p>
 </section>
 <section class="chapter" id="phase-a">
@@ -880,7 +880,7 @@ champion: sniper</code></pre>
 <section class="commit" id="c-u-1">
 <h3>Phase U.1: version reports the check-in it was built from</h3>
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/aed79db972128b2f23b5f16c33fea8176c2a5d03" data-subject="Phase U.1: version reports the check-in it was built from">aed79db</a></p>
-<p>When a binary or a published page misbehaves, the first question is “built from what?” The version line now includes the check-in it came from (Fossil's word for a commit: the project's history lives in Fossil, a version control system, and GitHub carries a copy), read at compile time from a small file (<code>manifest.uuid</code>) that the project's version control keeps up to date.</p>
+<p>When a binary or a published page misbehaves, the first question is “built from what?” The version line now includes a check-in ID (a check-in is Fossil's word for a commit: the project's history lives in Fossil, a version control system, and GitHub carries a copy). The ID is whatever the small file <code>manifest.uuid</code> holds when the program is compiled. Fossil rewrites that file on every checkout, so a Fossil build names the check-in it came from; in a git checkout the file is an ordinary saved file, as the Try it below shows.</p>
 <div class="diff-view" data-diff="c-u-1"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/aed79db972128b2f23b5f16c33fea8176c2a5d03">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
@@ -1452,12 +1452,13 @@ Finished in 13.44 seconds
 <div class="diff-view" data-diff="c-pages-a-landing-page-that-opens-on-a-liv"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/93bf54230cef940360e0557641e512796956ae9c">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
+<p class="cmd-note">You need Chrome or Chromium for the headless landing check here. The spec uses the program named in <code>CHROMIUM_BIN</code> if you set it, for example <code>export CHROMIUM_BIN=/usr/bin/chromium-browser</code>; otherwise it looks on your PATH for <code>chromium</code>, <code>chromium-browser</code>, <code>google-chrome</code> or <code>google-chrome-stable</code>. Without one, that check is reported as pending instead.</p>
 <pre><code>git checkout 93bf542
 crystal run ci.cr -- --with-wasm32
 crystal spec -Dcrd_wasm32 spec/landing_spec.cr spec/browser_ast_spec.cr spec/wasm_view_spec.cr -v
 crystal run ci.cr -- --with-wasmer</code></pre>
 <p class="cmd-note">The CI command comes first because <code>--with-wasm32</code> builds the files in <code>site/</code> that these specs load. The three specs check the landing page's layers, the syntax tree call and the WebAssembly view. Look for four passing examples, then open the published page in a browser to watch the battle.</p>
-<p class="cmd-note">The landing check drives a headless Chrome or Chromium. For this post the three specs ran in a second Alpine setup with the same Crystal and Node plus Chromium 149; the two CI runs ran where there is no browser, so their pending counts include the landing check and the editor's gutter check.</p>
+<p class="cmd-note">For this post the three specs ran in a second Alpine setup with the same Crystal and Node plus Chromium 149; the two CI runs ran where there is no browser, so their pending counts include the landing check and the editor's gutter check.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>...
 132 examples, 0 failures, 0 errors, 12 pending
@@ -1488,12 +1489,13 @@ Finished in 3.67 seconds
 <div class="diff-view" data-diff="c-pages-a-tournament-page-and-a-seven-leve"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/74c7a631ddc2bc0d348e2cf6273860e690a8d085">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
+<p class="cmd-note">You need Chrome or Chromium for the headless tournament and challenge check here. The spec uses the program named in <code>CHROMIUM_BIN</code> if you set it, for example <code>export CHROMIUM_BIN=/usr/bin/chromium-browser</code>; otherwise it looks on your PATH for <code>chromium</code>, <code>chromium-browser</code>, <code>google-chrome</code> or <code>google-chrome-stable</code>. Without one, that check is reported as pending instead.</p>
 <pre><code>git checkout 74c7a63
 crystal run ci.cr -- --with-wasm32
 crystal spec -Dcrd_wasm32 spec/challenge_checks_spec.cr spec/challenge_tournament_spec.cr spec/site_robots_spec.cr -v
 crystal run ci.cr -- --with-wasmer</code></pre>
 <p class="cmd-note">Again the CI command comes first, to build the files in <code>site/</code>. The selected specs check the challenge's first levels against real battles, drive the tournament and challenge pages in a headless browser, and check the bundled robot list. Look for three passing examples.</p>
-<p class="cmd-note">As in the landing step, the three specs ran with Chromium 149 and the CI runs without a browser, so the CI pending counts include the three headless checks.</p>
+<p class="cmd-note">As in the landing step, the selected specs ran with Chromium 149 and the CI runs without a browser, so the CI pending counts include the three headless checks.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>...
 135 examples, 0 failures, 0 errors, 13 pending
@@ -1631,7 +1633,7 @@ crystal run ci.cr -- --with-wasm32
 crystal spec -Dcrd_wasm32 spec/wasm32_compiled_spec.cr -v
 node -e 'WebAssembly.compile(require("fs").readFileSync("site/crystal-robots.wasm")).then((m) =&gt; console.log(WebAssembly.Module.imports(m).filter((i) =&gt; i.module !== "wasi_snapshot_preview1").map((i) =&gt; `${i.module}.${i.name}`).join(" ")))'
 crystal run ci.cr -- --with-wasmer</code></pre>
-<p class="cmd-note">The CI wasm32 run builds <code>site/crystal-robots.wasm</code>, which the compiled-battle spec and the Node line both read. Look for the compiled battle spec to pass with the compiled timing lower than the interpreter's.</p>
+<p class="cmd-note">The CI wasm32 run builds <code>site/crystal-robots.wasm</code>, which the compiled-battle spec and the Node line both read. Look for the compiled battle spec to pass. In this run the compiled robots took 199 ms against the interpreter's 349 ms; that speedup is this run's result, not what the spec checks. The spec's own timing limit only fails if the compiled battle takes more than twice as long as the interpreted one.</p>
 <p class="cmd-note">The Node line lists what the module imports, leaving out the standard WASI functions (<code>wasi_snapshot_preview1</code>). Look for exactly the three <code>crd_host</code> functions: nothing else was left for the page to supply, so the linker stayed strict.</p>
 <p class="cmd-note">The CI pending counts include the headless browser checks; this machine had no browser.</p>
 <p class="code-label">What you'll see</p>
