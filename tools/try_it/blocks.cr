@@ -24,10 +24,11 @@
 #
 #   <div class="tryit" data-fails>
 #       Some command fails on purpose, and the output shows it (W.1's wasmer
-#       trap, the older-Node parent, f499967^). Other blocks run under set -e
-#       and must exit 0. A data-fails block runs without set -e and its exit
-#       status is not checked: two of them fail in the middle and go on, so
-#       their last command succeeds.
+#       trap, the older-Node parent, f499967^, 16883da's stalled browser).
+#       Other blocks run under set -e and pipefail and must exit 0. A
+#       data-fails block runs without them and its exit status is not
+#       checked: some fail in the middle and go on, so their last command
+#       succeeds.
 #
 #   <span class="vary">1.06 seconds</span>
 #   <span class="vary" data-tol="25%">199</span>
@@ -99,7 +100,8 @@ module TryIt
     end
   end
 
-  NUMBER = %q{-?[0-9][0-9,]*(?:\.[0-9]+)?}
+  # Plain digits, or comma groups of exactly three ("12,345").
+  NUMBER = %q{-?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?}
 
   def self.number?(text : String) : Bool
     text.matches?(/\A#{NUMBER}\z/)
@@ -160,7 +162,8 @@ module TryIt
   def self.parse_output(html : String, problems : Array(String)) : Array(Line)
     lines = html.split('\n').map_with_index do |raw, i|
       pieces = [] of Piece
-      rest = raw
+      # Trailing spaces are dropped here as from the real output.
+      rest = raw.rstrip
       while (match = VARY_TAG.match(rest))
         before = rest[0, match.begin(0)]
         pieces << Literal.new(unescape(before, problems)) unless before.empty?
@@ -267,7 +270,7 @@ module TryIt
         id = tags[section[0]].attribute("id") || id
         problems << "its section has no id" unless tags[section[0]].attribute("id")
         meta = (section[0]...section[1]).find { |i| !tags[i].close && tags[i].name == "p" && tags[i].classes.includes?("commit-meta") && (i < index || i > finish) }
-        link = meta && (meta...section[1]).find { |i| !tags[i].close && tags[i].name == "a" && tags[i].classes.includes?("commit-link") }
+        link = meta && (meta...(closings[meta] || meta)).find { |i| !tags[i].close && tags[i].name == "a" && tags[i].classes.includes?("commit-link") }
         if link && (href = tags[link].attribute("href")) && (m = href.match(/\/commit\/([^\/"]+)\z/))
           sha = m[1]
         else

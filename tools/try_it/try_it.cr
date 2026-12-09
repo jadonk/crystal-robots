@@ -95,8 +95,12 @@ module TryIt
   end
 
   # Runs ARGV with these streams, killing it after LIMIT. The status, or nil
-  # when it was stopped.
-  def self.run_limited(argv : Array(String), limit : Time::Span, output : IO, error : IO) : Process::Status?
+  # when it was stopped. With GROUP, ARGV starts in its own process group
+  # (setsid; the child is no group leader, so setsid execs without forking)
+  # and the whole group is killed, so helpers such as git-remote-https go too.
+  def self.run_limited(argv : Array(String), limit : Time::Span, output : IO, error : IO, group = false) : Process::Status?
+    group &&= !Process.find_executable("setsid").nil?
+    argv = ["setsid"] + argv if group
     process = Process.new(argv[0], argv[1..], input: Process::Redirect::Close, output: output, error: error)
     exited = Channel(Process::Status).new(1)
     spawn { exited.send(process.wait) }
@@ -104,7 +108,11 @@ module TryIt
     when status = exited.receive
       status
     when timeout(limit)
-      process.signal(Signal::KILL) rescue nil
+      if group
+        LibC.kill(-process.pid, Signal::KILL.value)
+      else
+        process.signal(Signal::KILL) rescue nil
+      end
       exited.receive
       nil
     end
@@ -130,12 +138,17 @@ module TryIt
         buffer = Bytes.new(4096)
         failure = nil
         begin
-          while (n = reader.read(buffer)) > 0
+          loop do
+            n = begin
+              reader.read(buffer)
+            rescue ex : IO::Error
+              # EIO is the end: every writer has closed the terminal.
+              raise ex unless ex.os_error == Errno::EIO
+              0
+            end
+            break if n == 0
             log.write(buffer[0, n])
           end
-        rescue ex : IO::Error
-          # EIO is the end: every writer has closed the terminal.
-          failure = ex unless ex.os_error == Errno::EIO
         rescue ex
           failure = ex
         end
@@ -162,9 +175,10 @@ module TryIt
     "===== try_it: #{block.id} starts here ====="
   end
 
-  # STEPS as one script: each step under set -e unless it is data-fails.
+  # STEPS as one script: each step under set -e and pipefail (a failing
+  # command anywhere in a pipeline counts) unless it is data-fails.
   def self.script(steps : Array(Block)) : String
-    steps.join { |step| "#{step.fails? ? "set +e" : "set -e"}\necho '#{marker(step)}'\n#{step.commands}\n" }
+    steps.join { |step| "#{step.fails? ? "set +e +o pipefail" : "set -e -o pipefail"}\necho '#{marker(step)}'\n#{step.commands}\n" }
   end
 
   # Runs STEPS (earlier blocks, then BLOCK) in one shell in a fresh clone;
@@ -180,9 +194,9 @@ module TryIt
     log_path = work / "logs" / "#{block.id}.log"
     begin
       repo = env("TRY_IT_REPO", "https://github.com/jadonk/crystal-robots.git")
-      git = run_limited(["git", "clone", "-q", repo, clone.to_s], 15.minutes, STDOUT, STDERR)
+      git = run_limited(["git", "clone", "-q", repo, clone.to_s], 15.minutes, STDOUT, STDERR, group: true)
       return "git clone #{repo} #{git ? "failed" : "took over 15 minutes"}" unless git.try(&.success?)
-      git = run_limited(["git", "-C", clone.to_s, "checkout", "-q", steps.first.commit], 5.minutes, STDOUT, STDERR)
+      git = run_limited(["git", "-C", clone.to_s, "checkout", "-q", steps.first.commit], 5.minutes, STDOUT, STDERR, group: true)
       return "git checkout #{steps.first.commit} failed (is it in #{repo}?)" unless git.try(&.success?)
       File.write(dir / "commands.sh", script(steps))
       argv = [] of String

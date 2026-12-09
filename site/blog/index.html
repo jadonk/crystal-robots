@@ -1367,7 +1367,7 @@ v24.22.3</code></pre>
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/16883da8b247e82da53956215c7aabfe744fc6c3" data-subject="Pages deploy: run the headless editor gutter spec with the runner&#x27;s Google Chrome">16883da</a></p>
 <p>Then the build failed again, for a different reason. GitHub's build machines had moved to a newer Ubuntu, where <code>chromium</code> is a launcher that doesn't start reliably in that environment. The browser test waited ten seconds for Chromium, gave up, and said nothing about why. The fix points the test at the build machine's own Google Chrome, waits longer, and, most usefully, puts the browser's own error output into the failure message so the next surprise explains itself. The deploy after this went green.</p>
 <div class="diff-view" data-diff="c-pages-deploy-run-the-headless-editor-gut"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/16883da8b247e82da53956215c7aabfe744fc6c3">See the whole change on GitHub</a>.</p></div>
-<div class="tryit">
+<div class="tryit" data-fails>
 <p class="code-label">Try it</p>
 <pre><code>git checkout 16883da
 CHROMIUM_BIN=/nonexistent crystal spec spec/editor_gutter_spec.cr

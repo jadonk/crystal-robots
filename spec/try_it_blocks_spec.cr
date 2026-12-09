@@ -86,6 +86,21 @@ describe "blog Try it blocks" do
     lines[2].matches?("compiled fast ms; <ok>").should be_false
   end
 
+  it "takes numbers as plain digits or comma groups of three, and ignores trailing spaces on both sides" do
+    problems = [] of String
+    line = TryIt.parse_output(%(<span class="vary">12,345</span> bytes  ), problems).first
+    line.matches?("1,234,567 bytes").should be_true
+    line.matches?("1234567 bytes").should be_true
+    line.matches?("1,,2 bytes").should be_false
+    line.matches?("12,34 bytes").should be_false
+    TryIt.number?("1,,2").should be_false
+  end
+
+  it "takes the commit link only from inside its commit-meta paragraph" do
+    page = TRY_IT_FIXTURE.sub(%(<p class="commit-meta">Commit <a class="commit-link" href="https://github.com/x/y/commit/#{TRY_IT_SHA_A}">aaaaaaa</a></p>), %(<p class="commit-meta">Commit</p><a class="commit-link" href="https://github.com/x/y/commit/#{TRY_IT_SHA_A}">aaaaaaa</a>))
+    TryIt.parse(page).first.problems.should contain("its section names no commit")
+  end
+
   it "reports malformed marks" do
     problems = [] of String
     TryIt.parse_output(%(<span class="vary" data-tol="lots">3</span> <span class="vary" data-tol="1">abc</span> <b>x</b>), problems)
