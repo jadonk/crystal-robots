@@ -61,7 +61,7 @@
 <section id="follow">
 <h2>Following along</h2>
 <p>A <em>terminal</em> is a window where you type a command and press Enter to run it. The lines below are commands: type one, press Enter, then go to the next.</p>
-<p>Every section below names a commit, one saved step in the project's history. Clone the repository, check out that commit, and run the commands under “Try it”. You'll need Crystal 1.18; some steps also use wasmer (a program that runs WebAssembly outside a browser; from Phase U onward, the CI command, the one command that builds and tests everything, installs it for you), Node (a program that runs JavaScript outside a browser), or <code>wasm-ld</code> (the WebAssembly linker from the LLVM compiler tools, which joins compiled pieces into one module), and each step says which. The CI command also needs the libyaml development files, which Crystal links for reading YAML (<code>yaml-dev</code> on Alpine, <code>libyaml-dev</code> on Debian and Ubuntu).</p>
+<p>Every section below names a commit, one saved step in the project's history. Clone the repository, check out that commit, and run the commands under “Try it”. You'll need Crystal 1.18, with the C compiler and linker it uses to build every program (Crystal's installation instructions list them with its other packages); some steps also use wasmer (a program that runs WebAssembly outside a browser; from Phase U onward, the CI command, the one command that builds and tests everything, installs it for you), Node (a program that runs JavaScript outside a browser), or <code>wasm-ld</code> (the WebAssembly linker from the LLVM compiler tools, which joins compiled pieces into one module), and each step says which. The CI command also needs the libyaml development files, which Crystal links for reading YAML (<code>yaml-dev</code> on Alpine, <code>libyaml-dev</code> on Debian and Ubuntu).</p>
 <pre><code>git clone https://github.com/jadonk/crystal-robots.git
 cd crystal-robots
 git checkout &lt;commit&gt;
@@ -147,7 +147,7 @@ shards install
 crystal spec -Dwasmer</code></pre>
 
 <p class="cmd-note">The first <code>crystal spec</code> shows the add-function test as pending.</p>
-<p class="cmd-note">The next line installs wasmer 4.4.0 once, into <code>~/.wasmer</code>; setting <code>WASMER_DIR</code> in front of it names that folder even if your shell already had another one set. The installer is the project's own, taken from a later commit (<code>a9d012a</code>) with <code>git show</code>, so you don't have to change commits to get it. It also adds a line to your shell's startup file, so new terminals find wasmer too. <code>export</code> sets <code>WASMER_DIR</code> for this terminal, and <code>.</code> (a dot: run this file in the current shell) loads the installer's settings, which put the <code>wasmer</code> command on your PATH.</p>
+<p class="cmd-note">The next line installs wasmer 4.4.0 once, into <code>~/.wasmer</code>; setting <code>WASMER_DIR</code> in front of it names that folder even if your shell already had another one set. The installer is the project's own, taken from a later commit (<code>a9d012a</code>) with <code>git show</code>, so you don't have to change commits to get it. It also adds a line to your shell's startup file, but that line uses <code>source</code>, which some shells, such as <code>dash</code>, don't have; so in each new terminal, run the <code>export</code> and <code>.</code> lines above again. <code>export</code> sets <code>WASMER_DIR</code> for this terminal, and <code>.</code> (a dot: run this file in the current shell) loads the installer's settings, which put the <code>wasmer</code> command on your PATH.</p>
 <p class="cmd-note"><code>shards install</code> fetches the Crystal binding for wasmer into <code>lib/</code>. <code>-Dwasmer</code> turns on the tests that run the WebAssembly output in wasmer. Look for the pending test to pass, with no failures. Every later <code>-Dwasmer</code> step uses this same setup.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>..*
@@ -1112,7 +1112,7 @@ grep -nE 'branches|crystal:|lld|ci.sh' .github/workflows/pages.yml</code></pre>
 <p class="code-label">Try it</p>
 <pre><code>git checkout 82cc54d
 crystal spec spec/pages_workflow_spec.cr -v</code></pre>
-<p class="cmd-note"><code>-v</code> names each workflow spec as it runs. Look for five examples and no failures.</p>
+<p class="cmd-note"><code>-v</code> names each workflow spec as it runs. This spec reads YAML, so it needs the libyaml development files from Following along. Look for five examples and no failures.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>.github/workflows/pages.yml
 ...
@@ -1251,11 +1251,12 @@ for (const source of [
 <p class="code-label">Try it</p>
 <pre><code>git checkout b56793b
 crystal spec spec/editor_gutter_spec.cr -v</code></pre>
-<p class="cmd-note">This spec drives a browser without opening a visible window. Look for one passing example after it scrolls the editor.</p>
+<p class="cmd-note">This spec drives a browser without opening a visible window, so it needs Chromium: at this commit it looks on your PATH for <code>chromium</code> or <code>chromium-browser</code>, and without either it reports the check as pending. It ran here in a separate Alpine setup with the same Crystal and Node plus Chromium 149. Look for one passing example after it scrolls the editor.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>site/editor gutter (headless)
-...
-Finished in 10.1 seconds
+  never soft-wraps a line and keeps the gutter's scrollTop synced to the textarea's
+
+Finished in 10.28 seconds
 1 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
@@ -1331,6 +1332,7 @@ first frame: [ [ '841.3', '570.1' ], [ '19.8', '297.4' ] ]</code></pre>
 <div class="diff-view" data-diff="c-pages-deploy-mark-site-js-as-es-modules"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/9a342ee9965a3e4f600ce2618bd6de9a544ad3be">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
+<p class="cmd-note">This step downloads Node 20.18.1 built for x86-64 Linux with musl, the C library Alpine Linux uses; these runs were made on Alpine.</p>
 <pre><code>git checkout 9a342ee^
 wget -q https://unofficial-builds.nodejs.org/download/release/v20.18.1/node-v20.18.1-linux-x64-musl.tar.xz
 tar -xJf node-v20.18.1-linux-x64-musl.tar.xz
@@ -1341,7 +1343,7 @@ git checkout 9a342ee
 PATH=$node20:$PATH crystal spec spec/battle_playback_spec.cr
 node --version</code></pre>
 <p class="cmd-note">These two runs show the same spec before and after the one-line fix. <code>9a342ee^</code> means the commit just before <code>9a342ee</code>. The failure needs Node 20.18 or older: Node 20.19 and later, and 22.7 and later, work out on their own that the file is a module, so with this page's usual Node 24 both runs pass.</p>
-<p class="cmd-note">So the next three lines download Node 20.18.1 into the checkout and keep the path of its <code>bin</code> folder in <code>node20</code>. That download is the build for Alpine Linux, where these runs were made; other Linux systems use <code>node-v20.18.1-linux-x64.tar.xz</code> from <code>https://nodejs.org/dist/v20.18.1/</code>. Writing <code>PATH=$node20:$PATH</code> in front of a command puts the old Node first on the PATH for that one command only, so the last line shows your usual Node is back. Look for the first run to fail on the import and the second to pass on the same old Node.</p>
+<p class="cmd-note">So the next three lines download Node 20.18.1 into the checkout and keep the path of its <code>bin</code> folder in <code>node20</code>. Writing <code>PATH=$node20:$PATH</code> in front of a command puts the old Node first on the PATH for that one command only, so the last line shows your usual Node is back. Look for the first run to fail on the import and the second to pass on the same old Node.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>v20.18.1
 F
@@ -1454,11 +1456,11 @@ Finished in 13.44 seconds
 <p class="code-label">Try it</p>
 <p class="cmd-note">You need Chrome or Chromium for the headless landing check here. The spec uses the program named in <code>CHROMIUM_BIN</code> if you set it, for example <code>export CHROMIUM_BIN=/usr/bin/chromium-browser</code>; otherwise it looks on your PATH for <code>chromium</code>, <code>chromium-browser</code>, <code>google-chrome</code> or <code>google-chrome-stable</code>. Without one, that check is reported as pending instead.</p>
 <pre><code>git checkout 93bf542
-crystal run ci.cr -- --with-wasm32
+CHROMIUM_BIN=/nonexistent crystal run ci.cr -- --with-wasm32
 crystal spec -Dcrd_wasm32 spec/landing_spec.cr spec/browser_ast_spec.cr spec/wasm_view_spec.cr -v
-crystal run ci.cr -- --with-wasmer</code></pre>
+CHROMIUM_BIN=/nonexistent crystal run ci.cr -- --with-wasmer</code></pre>
 <p class="cmd-note">The CI command comes first because <code>--with-wasm32</code> builds the files in <code>site/</code> that these specs load. The three specs check the landing page's layers, the syntax tree call and the WebAssembly view. Look for four passing examples, then open the published page in a browser to watch the battle.</p>
-<p class="cmd-note">For this post the three specs ran in a second Alpine setup with the same Crystal and Node plus Chromium 149; the two CI runs ran where there is no browser, so their pending counts include the landing check and the editor's gutter check.</p>
+<p class="cmd-note">For this post the three specs ran in a second Alpine setup with the same Crystal and Node plus Chromium 149; the two CI runs ran where there is no browser. <code>CHROMIUM_BIN=/nonexistent</code> in front of each CI run gives you the same counts even if you have a browser: it names one that doesn't exist, so the landing check and the editor's gutter check are pending in both.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>...
 132 examples, 0 failures, 0 errors, 12 pending
@@ -1491,11 +1493,11 @@ Finished in 3.67 seconds
 <p class="code-label">Try it</p>
 <p class="cmd-note">You need Chrome or Chromium for the headless tournament and challenge check here. The spec uses the program named in <code>CHROMIUM_BIN</code> if you set it, for example <code>export CHROMIUM_BIN=/usr/bin/chromium-browser</code>; otherwise it looks on your PATH for <code>chromium</code>, <code>chromium-browser</code>, <code>google-chrome</code> or <code>google-chrome-stable</code>. Without one, that check is reported as pending instead.</p>
 <pre><code>git checkout 74c7a63
-crystal run ci.cr -- --with-wasm32
+CHROMIUM_BIN=/nonexistent crystal run ci.cr -- --with-wasm32
 crystal spec -Dcrd_wasm32 spec/challenge_checks_spec.cr spec/challenge_tournament_spec.cr spec/site_robots_spec.cr -v
-crystal run ci.cr -- --with-wasmer</code></pre>
+CHROMIUM_BIN=/nonexistent crystal run ci.cr -- --with-wasmer</code></pre>
 <p class="cmd-note">Again the CI command comes first, to build the files in <code>site/</code>. The selected specs check the challenge's first levels against real battles, drive the tournament and challenge pages in a headless browser, and check the bundled robot list. Look for three passing examples.</p>
-<p class="cmd-note">As in the landing step, the selected specs ran with Chromium 149 and the CI runs without a browser, so the CI pending counts include the three headless checks.</p>
+<p class="cmd-note">As in the landing step, the selected specs ran with Chromium 149, and the CI runs ran without a browser and carry <code>CHROMIUM_BIN=/nonexistent</code>, so their pending counts include the three headless checks.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>...
 135 examples, 0 failures, 0 errors, 13 pending
@@ -1624,7 +1626,7 @@ Compiling examples/counter.cr
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/33d67dd0d7b3e127dfa919ab88e10a9bbb08d089" data-subject="Compiled robots fight in the browser">33d67dd</a></p>
 <p>The last step wires it up. <code>crystal-robots.wasm</code> compiles each robot in resumable mode and asks the page for a fresh copy of that robot's module per battle. Each copy's builtins (<code>scan</code>, <code>drive</code>, <code>cannon</code> and the rest) call back into <code>crystal-robots.wasm</code> to act on that robot's own place on the battlefield, and the battlefield steps each robot by calling its <code>step()</code>. Battles run in a Web Worker, where the robot modules are compiled ahead of time. A robot the resumable emitter can't handle falls back to the interpreter on its own, and the legend says which way each robot ran.</p>
 <p>One linking detail is worth a sentence. The quick way to let the Crystal code call functions the page provides is a linker flag that turns every unresolved symbol into an import, which would also quietly turn any real linking mistake into a failure at run time. Declaring just those three functions as coming from a named import module (<code>crd_host</code>) keeps the linker strict.</p>
-<p>Sixty seeded battles and a full eight-robot tournament now come out byte-for-byte identical compiled and interpreted, and the compiled robots are the faster of the two.</p>
+<p>Sixty seeded battles and a full eight-robot tournament now come out byte-for-byte identical compiled and interpreted. The spec also times one four-robot battle of 60,000 cycles both ways; in the run below the compiled robots took 199 ms and the interpreter 349 ms.</p>
 <div class="diff-view" data-diff="c-compiled-robots-fight-in-the-browser"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/33d67dd0d7b3e127dfa919ab88e10a9bbb08d089">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
@@ -1664,20 +1666,24 @@ crd_host.robot_new crd_host.robot_step crd_host.robot_error
 <p class="code-label">Try it</p>
 <pre><code>git checkout f499967^
 nonode=$(mktemp -d)
-for d in $(echo "$PATH" | tr : ' '); do for f in "$d"/*; do [ "${f##*/}" = node ] || [ -e "$nonode/${f##*/}" ] || ln -s "$f" "$nonode/"; done; done
+echo "$PATH" | tr : '\n' | while IFS= read -r d; do for f in "$d"/*; do [ "${f##*/}" = node ] || [ -e "$nonode/${f##*/}" ] || ln -s "$f" "$nonode/"; done; done
+PATH=$nonode command -v crystal
+PATH=$nonode command -v chromium-browser
 PATH=$nonode command -v node || echo "node is hidden"
 PATH=$nonode crystal spec spec/editor_gutter_spec.cr
 git checkout f499967
 PATH=$nonode crystal spec spec/editor_gutter_spec.cr
 crystal spec spec/editor_gutter_spec.cr
 rm -r "$nonode"
-crystal run ci.cr -- --with-wasm32
-crystal run ci.cr -- --with-wasmer</code></pre>
+CHROMIUM_BIN=/nonexistent crystal run ci.cr -- --with-wasm32
+CHROMIUM_BIN=/nonexistent crystal run ci.cr -- --with-wasmer</code></pre>
 <p class="cmd-note">The test that assumed Node is the editor gutter check: before this commit it ran whenever it found a browser, then tried to start <code>node</code>. To see that, you need a browser the spec can find (Chrome or Chromium, as in the landing step) and Node hidden.</p>
-<p class="cmd-note"><code>mktemp -d</code> makes an empty temporary folder. The <code>for</code> line fills it with links to every program on your PATH except <code>node</code> (<code>${f##*/}</code> is a file's name without its folder). Writing <code>PATH=$nonode</code> in front of a command makes that folder its whole PATH, the list of folders the shell searches for programs, so <code>command -v node</code> finds nothing. Look for the gutter check to fail with an error at the commit before (it tries to start <code>node</code>), to be pending after the fix, and to pass once Node is back.</p>
-<p class="cmd-note">The gutter runs were made with Chromium 149, as in the landing step. The CI runs were made without a browser, so their pending counts include the headless browser checks.</p>
+<p class="cmd-note"><code>mktemp -d</code> makes an empty temporary folder. The next line splits your PATH at its colons and fills the folder with links to every program in those folders except <code>node</code> (<code>${f##*/}</code> is a file's name without its folder). Writing <code>PATH=$nonode</code> in front of a command makes that folder its whole PATH, the list of folders the shell searches for programs, and the three <code>command -v</code> lines check it: <code>crystal</code> and the browser are still found, and <code>node</code> is not. (Use the name of your browser, such as <code>chromium</code> or <code>google-chrome</code>, in the second check.) Look for the gutter check to fail with an error at the commit before (it tries to start <code>node</code>), to be pending after the fix, and to pass once Node is back.</p>
+<p class="cmd-note">The gutter runs were made with Chromium 149, as in the landing step. <code>CHROMIUM_BIN=/nonexistent</code> in front of the two CI runs names a browser that doesn't exist, so every headless browser check in them is pending, as it was on this post's machine with no browser. Every browser spec at this commit reads <code>CHROMIUM_BIN</code> first.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>node is hidden
+<pre class="output"><code>/tmp/tmp.NbljMk/crystal
+/tmp/tmp.NbljMk/chromium-browser
+node is hidden
 E
 
 Failures:
@@ -1693,11 +1699,11 @@ Failures:
 Pending:
   site/editor gutter (headless) never soft-wraps a line and keeps the gutter's scrollTop synced to the textarea's (needs node and a browser: CHROMIUM_BIN, chromium, chromium-browser, google-chrome or google-chrome-stable)
 
-Finished in 122 microseconds
+Finished in 142 microseconds
 1 examples, 0 failures, 0 errors, 1 pending
 .
 
-Finished in 2.66 seconds
+Finished in 2.55 seconds
 1 examples, 0 failures, 0 errors, 0 pending
 ...
 146 examples, 0 failures, 0 errors, 21 pending
