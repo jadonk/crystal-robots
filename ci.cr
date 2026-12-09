@@ -397,7 +397,7 @@ unless spec_status.success?
 end
 spec_counts = spec_output.to_s.lines.reverse.find(&.includes?("examples,")).to_s.strip
 
-step!("crystal tool format --check", "crystal", ["tool", "format", "--check", "src", "spec", "scripts", "ci.cr"])
+step!("crystal tool format --check", "crystal", ["tool", "format", "--check", "src", "spec", "scripts", "tools/try_it", "ci.cr"])
 
 announce("example robots build natively with the prelude")
 FileUtils.mkdir_p(File.join(CHECKOUT, "bin"))
