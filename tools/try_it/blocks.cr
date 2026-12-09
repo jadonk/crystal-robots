@@ -185,6 +185,11 @@ module TryIt
       end
       problems << "output line #{i + 1}: markup other than <span class=\"vary\">: #{rest}" if rest.includes?('<')
       pieces << Literal.new(unescape(rest, problems)) unless rest.empty?
+      # And after decoding, so an escaped trailing space (&#32;) goes too.
+      if (last = pieces.last?).is_a?(Literal)
+        pieces[-1] = Literal.new(last.text.rstrip)
+        pieces.pop if pieces.last.as(Literal).text.empty?
+      end
       line = Line.new(pieces)
       line.text.strip == "..." && pieces.all?(Literal) ? Line.new(pieces, cut: true) : line
     end

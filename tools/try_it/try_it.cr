@@ -99,7 +99,8 @@ module TryIt
   # (setsid; the child is no group leader, so setsid execs without forking)
   # and the whole group is killed, so helpers such as git-remote-https go too.
   def self.run_limited(argv : Array(String), limit : Time::Span, output : IO, error : IO, group = false) : Process::Status?
-    group &&= !Process.find_executable("setsid").nil?
+    # Without setsid a timeout would leave the group's helpers running.
+    abort "try_it: setsid is required (util-linux or busybox)" if group && !Process.find_executable("setsid")
     argv = ["setsid"] + argv if group
     process = Process.new(argv[0], argv[1..], input: Process::Redirect::Close, output: output, error: error)
     exited = Channel(Process::Status).new(1)
