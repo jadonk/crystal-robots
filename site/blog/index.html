@@ -1440,15 +1440,29 @@ Finished in 13.44 seconds
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 93bf542
-crystal spec -Dcrd_wasm32 spec/landing_spec.cr spec/browser_ast_spec.cr spec/wasm_view_spec.cr -v
 crystal run ci.cr -- --with-wasm32
+crystal spec -Dcrd_wasm32 spec/landing_spec.cr spec/browser_ast_spec.cr spec/wasm_view_spec.cr -v
 crystal run ci.cr -- --with-wasmer</code></pre>
-<p class="cmd-note">These specs check the landing page’s layers and its WebAssembly view. Look for four passing examples, then open the published page in a browser to watch the battle.</p>
+<p class="cmd-note">The CI command comes first because <code>--with-wasm32</code> builds the files in <code>site/</code> that these specs load. The three specs check the landing page's layers, the syntax tree call and the WebAssembly view. Look for four passing examples, then open the published page in a browser to watch the battle.</p>
+<p class="cmd-note">The landing check drives a headless Chrome or Chromium. For this post the three specs ran in a second Alpine setup with the same Crystal and Node plus Chromium 149; the two CI runs ran where there is no browser, so their pending counts include the landing check and the editor's gutter check.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>4 examples, 0 failures, 0 errors, 0 pending
-132 examples, 0 failures, 0 errors, 10 pending
+<pre class="output"><code>...
+132 examples, 0 failures, 0 errors, 12 pending
+...
 == ci.cr: all green (with wasm32)
-132 examples, 0 failures, 0 errors, 10 pending
+site landing (headless)
+  mounts the battle, opens all five layers, and fits 360px
+CrystalRobots::Browser.ast
+  returns a source-linked tree of typed nodes
+  returns a parse error as data, then still parses the next source
+site/wasm-view.js
+  decodes a native counter module into sections and known instructions
+
+Finished in 3.67 seconds
+4 examples, 0 failures, 0 errors, 0 pending
+...
+132 examples, 0 failures, 0 errors, 11 pending
+...
 == ci.cr: all green (with wasmer)</code></pre>
 </div>
 
@@ -1462,15 +1476,28 @@ crystal run ci.cr -- --with-wasmer</code></pre>
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 74c7a63
-crystal spec -Dcrd_wasm32 spec/challenge_checks_spec.cr spec/challenge_tournament_spec.cr spec/site_robots_spec.cr -v
 crystal run ci.cr -- --with-wasm32
+crystal spec -Dcrd_wasm32 spec/challenge_checks_spec.cr spec/challenge_tournament_spec.cr spec/site_robots_spec.cr -v
 crystal run ci.cr -- --with-wasmer</code></pre>
-<p class="cmd-note">The selected specs check the challenge and its tournament. Look for three passing examples before the full build.</p>
+<p class="cmd-note">Again the CI command comes first, to build the files in <code>site/</code>. The selected specs check the challenge's first levels against real battles, drive the tournament and challenge pages in a headless browser, and check the bundled robot list. Look for three passing examples.</p>
+<p class="cmd-note">As in the landing step, the three specs ran with Chromium 149 and the CI runs without a browser, so the CI pending counts include the three headless checks.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>3 examples, 0 failures, 0 errors, 0 pending
-135 examples, 0 failures, 0 errors, 10 pending
-== ci.cr: all green (with wasm32)
+<pre class="output"><code>...
 135 examples, 0 failures, 0 errors, 13 pending
+...
+== ci.cr: all green (with wasm32)
+challenge checks against real battles
+  has pass and fail cases for levels 1 through 4
+site tournament and challenge (headless)
+  runs a seeded tournament, replays a fight, passes level 1, and fits 360px
+site/robots.json
+  bundles the five documented robots with their code and first-paragraph descriptions
+
+Finished in 7.61 seconds
+3 examples, 0 failures, 0 errors, 0 pending
+...
+135 examples, 0 failures, 0 errors, 14 pending
+...
 == ci.cr: all green (with wasmer)</code></pre>
 </div>
 
