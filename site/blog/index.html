@@ -1563,16 +1563,25 @@ Finished in 22.92 milliseconds
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout b9a3816
+crystal run ci.cr -- --with-wasm32
+crystal run ci.cr -- --with-wasmer
 WASMER_DIR=$PWD/.wasmer crystal spec -Dwasmer spec/wasm_resumable_spec.cr -v
 bin/crystal-robots -c examples/sniper.cr -o /dev/null --resumable
 bin/crystal-robots -c examples/sniper.cr | wc -c
 bin/crystal-robots -c examples/counter.cr -o /dev/null --resumable
-bin/crystal-robots -c examples/counter.cr | wc -c
-crystal run ci.cr -- --with-wasm32
-crystal run ci.cr -- --with-wasmer</code></pre>
-<p class="cmd-note"><code>--resumable</code> builds a robot that exports one-cycle steps; <code>wc -c</code> counts ordinary module bytes for comparison. Look for eight passing resume specs.</p>
+bin/crystal-robots -c examples/counter.cr | wc -c</code></pre>
+<p class="cmd-note">The CI runs come first this time: <code>--with-wasmer</code> installs wasmer into <code>.wasmer</code> inside the checkout and builds <code>bin/crystal-robots</code>, and the next lines use both. <code>WASMER_DIR</code> points the resumable spec at that copy of wasmer. <code>--resumable</code> builds a robot that exports one-cycle steps and prints its size; <code>wc -c</code> counts the bytes of the ordinary module for comparison. Look for eight passing resume specs, and for each resumable module being more than ten times the size of the ordinary one.</p>
+<p class="cmd-note">The CI pending counts include the headless browser checks; this machine had no browser.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>resumable WASM
+<pre class="output"><code>...
+145 examples, 0 failures, 0 errors, 21 pending
+...
+== ci.cr: all green (with wasm32)
+...
+145 examples, 0 failures, 0 errors, 14 pending
+...
+== ci.cr: all green (with wasmer)
+resumable WASM
   pauses before a builtin and resumes a nested call
   matches the interpreter after every charged unit
   keeps globals across main restarts
@@ -1581,18 +1590,17 @@ crystal run ci.cr -- --with-wasmer</code></pre>
   pauses a loop that calls no builtins
   returns zero for division and modulo by zero
   matches stepwise battles for every compilable bundled robot
-Finished in 16.09 seconds
+...
+Finished in 24.33 seconds
 8 examples, 0 failures, 0 errors, 0 pending
+Compiling examples/sniper.cr
 Module size: 16817 bytes
+Compiling examples/sniper.cr
 1174
+Compiling examples/counter.cr
 Module size: 10703 bytes
-790
-...
-145 examples, 0 failures, 0 errors, 18 pending
-== ci.cr: all green (with wasm32)
-...
-145 examples, 0 failures, 0 errors, 13 pending
-== ci.cr: all green (with wasmer)</code></pre>
+Compiling examples/counter.cr
+790</code></pre>
 </div>
 
 </section>
@@ -1606,19 +1614,28 @@ Module size: 10703 bytes
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 33d67dd
-crystal spec -Dcrd_wasm32 spec/wasm32_compiled_spec.cr -v
-node -e '...WebAssembly.Module.imports(site/crystal-robots.wasm), minus wasi...'
 crystal run ci.cr -- --with-wasm32
+crystal spec -Dcrd_wasm32 spec/wasm32_compiled_spec.cr -v
+node -e 'WebAssembly.compile(require("fs").readFileSync("site/crystal-robots.wasm")).then((m) =&gt; console.log(WebAssembly.Module.imports(m).filter((i) =&gt; i.module !== "wasi_snapshot_preview1").map((i) =&gt; `${i.module}.${i.name}`).join(" ")))'
 crystal run ci.cr -- --with-wasmer</code></pre>
-<p class="cmd-note">The Node command in this commit’s message inspects the browser module’s imports. Look for the compiled battle spec to pass and the compiled timing to be lower.</p>
+<p class="cmd-note">The CI wasm32 run builds <code>site/crystal-robots.wasm</code>, which the compiled-battle spec and the Node line both read. Look for the compiled battle spec to pass with the compiled timing lower than the interpreter's.</p>
+<p class="cmd-note">The Node line lists what the module imports, leaving out the standard WASI functions (<code>wasi_snapshot_preview1</code>). Look for exactly the three <code>crd_host</code> functions: nothing else was left for the page to supply, so the linker stayed strict.</p>
+<p class="cmd-note">The CI pending counts include the headless browser checks; this machine had no browser.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>browser compiled robots
-compiled 143 ms; interpreter 201 ms for the 4-robot 60,000-cycle battle
-  matches interpreted battles and a full tournament, falls back per robot, and stays within the timing budget
-1 examples, 0 failures, 0 errors, 0 pending
-146 examples, 0 failures, 0 errors, 18 pending
+<pre class="output"><code>...
+146 examples, 0 failures, 0 errors, 21 pending
+...
 == ci.cr: all green (with wasm32)
-145 examples, 0 failures, 0 errors, 13 pending
+browser compiled robots
+  ...compiled 199 ms; interpreter 349 ms for the 4-robot 60,000-cycle battle
+  matches interpreted battles and a full tournament, falls back per robot, and stays within the timing budget
+
+Finished in 37.95 seconds
+1 examples, 0 failures, 0 errors, 0 pending
+crd_host.robot_new crd_host.robot_step crd_host.robot_error
+...
+145 examples, 0 failures, 0 errors, 14 pending
+...
 == ci.cr: all green (with wasmer)</code></pre>
 </div>
 
