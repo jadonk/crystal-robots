@@ -51,6 +51,7 @@ module TryIt
   def self.missing(root : Path, needs : Array(String)) : Array(String)
     wanted = %w[bin/sh usr/bin/git usr/bin/crystal usr/bin/shards usr/bin/node]
     wanted << "usr/bin/chromium-browser" if needs.includes?("browser")
+    wanted << "usr/bin/curl" if needs.includes?("curl")
     wanted.reject { |path| File.exists?(root / path) }.map { |path| (root / path).to_s }
   end
 
@@ -106,14 +107,16 @@ module TryIt
     "===== try_it: #{block.id} starts here ====="
   end
 
+  # What STEPS need together: a block needs what the blocks it continues
+  # from need.
+  def self.needs(steps : Array(Block)) : Array(String)
+    steps.flat_map(&.needs).uniq
+  end
+
   # Runs STEPS (earlier blocks, then BLOCK) in one shell in a fresh clone;
   # nil when BLOCK's output matches, else why not.
   def self.run(block : Block, steps : Array(Block), work : Path, keep : Bool) : String?
-    needs = steps.flat_map(&.needs).uniq
-    root = root_for(needs)
-    unless (gone = missing(root, needs)).empty?
-      return "can't run here: #{root} lacks #{gone.join(", ")}"
-    end
+    root = root_for(needs(steps))
     dir = work / block.id
     FileUtils.rm_rf(dir)
     clone = dir / "crystal-robots"
@@ -174,7 +177,8 @@ module TryIt
     if list
       selected.each do |b|
         varies = b.output.sum(&.pieces.count(&.is_a?(Vary)))
-        puts "#{b.id.ljust(44)} #{b.short}  needs #{b.needs_label.ljust(12)} #{varies} vary  line #{b.line_number}#{b.after ? "  after #{b.after}" : ""}"
+        label = b.problems.empty? ? needs(chain(b, blocks)).join(" ").presence || "none" : b.needs_label
+        puts "#{b.id.ljust(44)} #{b.short}  needs #{label.ljust(12)} #{varies} vary  line #{b.line_number}#{b.after ? "  after #{b.after}" : ""}"
         b.problems.each { |problem| puts "  problem: #{problem}" }
       end
       return 0
@@ -188,10 +192,18 @@ module TryIt
 
     work = Path[env("TRY_IT_WORK", "#{home}/try-it-work")].expand
     failed = 0
+    unrunnable = 0
     selected.each do |block|
-      puts "#{block.id} (#{block.short}, needs #{block.needs_label}): running"
+      steps = chain(block, blocks)
+      label = needs(steps).join(" ").presence || "none"
+      unless (gone = missing(root_for(needs(steps)), needs(steps))).empty?
+        unrunnable += 1
+        puts "CAN'T RUN #{block.id} (#{block.short}, needs #{label}): missing #{gone.join(", ")}"
+        next
+      end
+      puts "#{block.id} (#{block.short}, needs #{label}): running"
       failure = nil.as(String?)
-      seconds = Time.measure { failure = run(block, chain(block, blocks), work, keep) }.total_seconds.round(1)
+      seconds = Time.measure { failure = run(block, steps, work, keep) }.total_seconds.round(1)
       if failure
         failed += 1
         puts "FAIL #{block.id} (#{block.short}) after #{seconds} s\n  #{failure}"
@@ -199,8 +211,9 @@ module TryIt
         puts "PASS #{block.id} (#{block.short}) in #{seconds} s"
       end
     end
-    puts "#{selected.size - failed} passed, #{failed} failed, of #{selected.size} blocks"
-    failed.zero? ? 0 : 1
+    puts "#{selected.size - failed - unrunnable} passed, #{failed} failed, #{unrunnable} can't run here, of #{selected.size} blocks"
+    # 1: a block's output is wrong; 2: all that ran passed, some couldn't run.
+    failed > 0 ? 1 : (unrunnable > 0 ? 2 : 0)
   end
 end
 

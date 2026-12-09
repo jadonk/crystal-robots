@@ -61,7 +61,7 @@
 <section id="follow">
 <h2>Following along</h2>
 <p>A <em>terminal</em> is a window where you type a command and press Enter to run it. The lines below are commands: type one, press Enter, then go to the next.</p>
-<p>Every section below names a commit, one saved step in the project's history. Clone the repository, check out that commit, and run the commands under “Try it”. You'll need Crystal 1.18, with the C compiler and linker it uses to build every program (Crystal's installation instructions list them with its other packages); some steps also use wasmer (a program that runs WebAssembly outside a browser; from Phase U onward, the CI command, the one command that builds and tests everything, installs it for you), Node (a program that runs JavaScript outside a browser), or <code>wasm-ld</code> (the WebAssembly linker from the LLVM compiler tools, which joins compiled pieces into one module), and each step says which. The CI command also needs the libyaml development files, which Crystal links for reading YAML (<code>yaml-dev</code> on Alpine, <code>libyaml-dev</code> on Debian and Ubuntu).</p>
+<p>Every section below names a commit, one saved step in the project's history. Clone the repository, check out that commit, and run the commands under “Try it”. You'll need Crystal 1.18, with the C compiler and linker it uses to build every program (Crystal's installation instructions list them with its other packages); some steps also use wasmer (a program that runs WebAssembly outside a browser; from Phase U onward, the CI command, the one command that builds and tests everything, installs it for you), Node (a program that runs JavaScript outside a browser), or <code>wasm-ld</code> (the WebAssembly linker from the LLVM compiler tools, which joins compiled pieces into one module), and each step says which. Installing wasmer at Phase A.3 also needs <code>curl</code>, the program its installer downloads with. The CI command also needs the libyaml development files, which Crystal links for reading YAML (<code>yaml-dev</code> on Alpine, <code>libyaml-dev</code> on Debian and Ubuntu).</p>
 <pre><code>git clone https://github.com/jadonk/crystal-robots.git
 cd crystal-robots
 git checkout &lt;commit&gt;
@@ -136,7 +136,7 @@ crystal-robots 0.0.1: nothing to do yet</code></pre>
 <p>That body is four instructions, and it shows the most important idea in WebAssembly: it is a <em>stack machine</em>. <code>local.get 0</code> pushes the first argument onto a stack, <code>local.get 1</code> pushes the second, <code>i32.add</code> pops both and pushes their sum, and whatever is left on the stack at <code>end</code> is the return value. Every program this compiler ever produces will be built from that same push-and-pop pattern.</p>
 <p>To actually run the module, the specs use wasmer, a WebAssembly runtime with a Crystal binding (pinned at 4.4.0). Not every machine has wasmer's library installed, so the wasmer specs are opt-in: <code>crystal spec -Dwasmer</code> runs them, and plain <code>crystal spec</code> reports them as <em>pending</em> rather than silently skipping them. That pattern repeats for every optional tool from here on.</p>
 <div class="diff-view" data-diff="c-a-3"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/27a3ab69a15db8233a457de1fc7278315209a6cd">See the whole change on GitHub</a>.</p></div>
-<div class="tryit">
+<div class="tryit" data-needs="curl">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 27a3ab6
 crystal spec
@@ -474,6 +474,7 @@ bin/crystal-robots -i b1.cr</code></pre>
 <p class="cmd-note"><code>printf</code> writes a tiny robot into <code>b1.cr</code>; <code>&gt;</code> puts that text in the file. Run it with <code>-i</code> and look for 1, then 0.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>69 examples, 0 failures, 0 errors, 29 pending
+...
 1
 0</code></pre>
 </div>
@@ -495,6 +496,7 @@ bin/crystal-robots -i b2.cr</code></pre>
 <p class="cmd-note">The new program calls <code>sqrt(16)</code> with parentheses. Look for 1 from the accepted <code>puts (1) + 2</code> quirk, then 4 from the square root.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>71 examples, 0 failures, 0 errors, 31 pending
+...
 1
 4</code></pre>
 </div>
@@ -549,6 +551,7 @@ bin/crystal-robots -i b4.cr</code></pre>
 <p class="cmd-note"><code>%%</code> makes <code>printf</code> write one percent sign into the robot file. Look for the final value after all four updates.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>80 examples, 0 failures, 0 errors, 34 pending
+...
 6</code></pre>
 </div>
 
@@ -569,6 +572,7 @@ bin/crystal-robots -i b5.cr</code></pre>
 <p class="cmd-note">Look for 0 and 1 from the two logical tests, then 5 from <code>6 ^ 3</code>.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>83 examples, 0 failures, 0 errors, 35 pending
+...
 0
 1
 5</code></pre>
@@ -617,6 +621,7 @@ bin/crystal-robots -i b7.cr</code></pre>
 <p class="cmd-note">The new robot chooses the <code>when 2</code> branch. Look for 20.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>92 examples, 0 failures, 0 errors, 38 pending
+...
 20</code></pre>
 </div>
 

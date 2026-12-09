@@ -10,7 +10,9 @@
 #   <div class="tryit" data-needs="browser long">
 #       What the block needs besides the default root (Alpine's Crystal
 #       1.18.2 and Node 24, no browser): browser (Chromium on PATH), node20
-#       (downloads Node 20.18 for musl x86-64), long (an hour or more).
+#       (downloads Node 20.18 for musl x86-64), curl (A.3's wasmer installer
+#       downloads with it; busybox wget lacks the options it uses), long (an hour
+#       or more). A block continued from (data-after) passes its needs on.
 #       No attribute means none.
 #
 #   <div class="tryit" data-after="c-a-3">
@@ -32,7 +34,7 @@
 # messages are not shown).
 
 module TryIt
-  NEEDS = %w[browser node20 long]
+  NEEDS = %w[browser node20 curl long]
 
   # One piece of a shown output line: literal text, or a varying part.
   record Literal, text : String
