@@ -71,7 +71,7 @@ crystal spec</code></pre>
 <p class="cmd-note"><code>git checkout</code> opens a saved step of the project; replace <code>&lt;commit&gt;</code> with the short code shown beside a step below.</p>
 <p class="cmd-note"><code>crystal spec</code> runs the tests in <code>spec/</code>. A good run ends with <code>0 failures, 0 errors</code>. <code>pending</code> counts tests skipped on purpose, usually because they need a tool you haven't installed.</p>
 
-<p>Every commit on this line builds and passes its tests; that was the rule for each one, and the output under “What you'll see” is real: copied from the run recorded in that commit's message, or, for the few commits that recorded none, produced by running the commands for this post. It is lightly trimmed (“...” marks a cut) and never edited. Commit hashes link to GitHub.</p>
+<p>Every commit on this line builds and passes its tests; that was the rule for each one, and the output under “What you'll see” is real: copied from the run recorded in that commit's message, or produced by running the commands for this post. Those runs used Alpine Linux's Crystal 1.18.2 and Node 24 with no web browser, so the test counts there include a few headless browser checks as pending; a step says so where that matters. It is lightly trimmed (“...” marks a cut) and never edited. Commit hashes link to GitHub.</p>
 <p>New words and new pieces of Crystal are explained where they first appear. If you meet one again and want a reminder, <a href="#reading-crystal">Appendix A</a> lists the Crystal shapes the changes use, and <a href="#words">Appendix B</a> lists the words.</p>
 </section>
 <section class="chapter" id="phase-a">
