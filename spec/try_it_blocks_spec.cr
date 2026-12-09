@@ -3,18 +3,75 @@ require "../tools/try_it/blocks"
 
 # The blog's "Try it" blocks as tools/try_it/try_it.cr reads them. This only
 # parses; running the blocks takes hours and is try_it.cr's job, outside ci.cr.
+
+TRY_IT_SHA_A = "a" * 40
+TRY_IT_SHA_B = "b" * 40
+
+# A small page, independent of the blog: a nested div and an unindented
+# </div> inside a block, a comment and a script holding tag-like text, and a
+# block outside any commit section.
+TRY_IT_FIXTURE = <<-HTML
+  <section class="commit" id="c-one">
+  <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/x/y/commit/#{TRY_IT_SHA_A}">aaaaaaa</a></p>
+    <div class="tryit">
+      <div class="note">
+  </div>
+      <pre><code>echo one &amp;&amp; echo two</code></pre>
+      <!-- <pre class="output"><code>not this</code></pre> -->
+      <pre class="output"><code>one
+    ...
+  took <span class="vary">3</span> ms</code></pre>
+    </div>
+  </section>
+  <script>const s = '<div class="tryit">';</script>
+  <section class="commit" id="c-two">
+  <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/x/y/commit/#{TRY_IT_SHA_B}">bbbbbbb</a></p>
+  <div class="tryit" data-needs="long" data-after="c-one" data-fails>
+  <pre><code>false</code></pre>
+  <pre class="output"><code>no</code></pre>
+  </div>
+  </section>
+  <div class="tryit"><pre><code>x</code></pre><pre class="output"><code>y</code></pre></div>
+  HTML
+
 describe "blog Try it blocks" do
-  blocks = TryIt.parse(File.read(File.expand_path("../site/blog/index.html", __DIR__)))
+  page = File.read(File.expand_path("../site/blog/index.html", __DIR__))
+  blocks = TryIt.parse(page)
 
   it "finds every block on the page" do
-    page = File.read(File.expand_path("../site/blog/index.html", __DIR__))
     blocks.size.should be > 0
-    blocks.size.should eq(page.scan(/<div class="tryit"/).size)
+    blocks.size.should eq(page.scan(/class="tryit"/).size)
   end
 
-  it "gives every block a commit, commands, shown output and well-formed marks" do
+  it "gives every block a commit, commands, shown output and well-formed marks and chains" do
     problems = blocks.flat_map { |b| b.problems.map { |problem| "#{b.id} (line #{b.line_number}): #{problem}" } }
+    problems += blocks.compact_map { |b| (chain = TryIt.chain(b, blocks)).is_a?(String) ? chain : nil }
     problems.should be_empty, problems.join("\n")
+  end
+
+  it "reads blocks by their element boundaries" do
+    one, two, stray = TryIt.parse(TRY_IT_FIXTURE)
+    one.id.should eq("c-one")
+    one.commit.should eq(TRY_IT_SHA_A)
+    one.commands.should eq("echo one && echo two")
+    one.output.map(&.text).should eq(["one", "  ...", "took 3 ms"])
+    one.output[1].cut?.should be_true
+    one.problems.should be_empty
+    two.commit.should eq(TRY_IT_SHA_B)
+    two.needs.should eq(["long"])
+    two.after.should eq("c-one")
+    two.fails?.should be_true
+    two.problems.should be_empty
+    TryIt.chain(two, [one, two]).as(Array).map(&.id).should eq(["c-one", "c-two"])
+    stray.problems.should contain("not inside a commit section")
+  end
+
+  it "rejects bad ids and chains that repeat" do
+    page = TRY_IT_FIXTURE.sub(%(id="c-one"), %(id="C One"))
+    TryIt.parse(page).first.problems.join.should contain("lowercase letters")
+    one, two = TryIt.parse(TRY_IT_FIXTURE)
+    looped = TryIt::Block.new("c-one", one.commit, [] of String, "c-two", false, "x", one.output, 1, [] of String)
+    TryIt.chain(two, [looped, two]).should eq("c-two appears twice in the chain of c-two")
   end
 
   it "reads vary marks, tolerances and cuts" do
@@ -42,5 +99,12 @@ describe "blog Try it blocks" do
     TryIt.compare(shown, real).should be_nil
     real[4] = "2 examples, 1 failures, 0 errors, 0 pending"
     TryIt.compare(shown, real).should eq(%(shown line 4: "2 examples, 0 failures, 0 errors, 0 pending"\n  real line 5: "2 examples, 1 failures, 0 errors, 0 pending"))
+  end
+
+  it "fails output after the last shown line unless the excerpt ends with a cut" do
+    problems = [] of String
+    real = ["checkout chatter", "1", "0", "Unhandled exception"]
+    TryIt.compare(TryIt.parse_output("1\n0", problems), real).should eq(%(the real output goes on after the last shown line (the excerpt doesn't end with ...)\n  real line 4: "Unhandled exception"))
+    TryIt.compare(TryIt.parse_output("1\n0\n...", problems), real).should be_nil
   end
 end
