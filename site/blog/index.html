@@ -1648,15 +1648,27 @@ crd_host.robot_new crd_host.robot_step crd_host.robot_error
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout f499967
-PATH=&lt;everything but node&gt; crystal spec
+nodedir=$(dirname "$(command -v node)")
+mkdir no-node-bin
+for f in "$nodedir"/*; do [ "${f##*/}" = node ] || ln -s "$f" no-node-bin/; done
+PATH=$(echo "$PATH" | sed "s#$nodedir#$PWD/no-node-bin#g") crystal spec
+rm -r no-node-bin
 crystal run ci.cr -- --with-wasm32
 crystal run ci.cr -- --with-wasmer</code></pre>
-<p class="cmd-note">The altered <code>PATH</code> check runs without Node available. Look for the ordinary specs to pass, then the browser build to finish green.</p>
+<p class="cmd-note">The middle lines hide Node from one command, to check the fixed test on a machine without it. They make a folder, <code>no-node-bin</code>, of links to every program in Node's folder except <code>node</code> itself (<code>${f##*/}</code> is a file's name without its folder), then run <code>crystal spec</code> with that folder in place of Node's on the PATH, the list of folders the shell searches for programs. Look for the ordinary specs to pass, with the Node specs pending instead of failing, then for both CI runs to finish green.</p>
+<p class="cmd-note">The CI pending counts include the headless browser checks; this machine had no browser.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>145 examples, 0 failures, 0 errors, 34 pending
-146 examples, 0 failures, 0 errors, 18 pending
+<pre class="output"><code>...
+  site/battle-playback frame coordinates decodes moving robots and missiles into battlefield meters (no node binary on this machine)
+...
+145 examples, 0 failures, 0 errors, 34 pending
+...
+146 examples, 0 failures, 0 errors, 21 pending
+...
 == ci.cr: all green (with wasm32)
-145 examples, 0 failures, 0 errors, 13 pending
+...
+145 examples, 0 failures, 0 errors, 14 pending
+...
 == ci.cr: all green (with wasmer)</code></pre>
 </div>
 
