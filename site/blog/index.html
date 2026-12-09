@@ -1483,16 +1483,40 @@ crystal run ci.cr -- --with-wasmer</code></pre>
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 51e2338
-crystal run printer_demo.cr -- printer.cr
+crystal eval '
+require "./src/battle/field"
+printer = "main(\"Printer\") do\n  while true\n    puts loc_x\n    sleep\n  end\nend\n"
+idle = "main(\"Idle\") do\n  while true\n    sleep\n  end\nend\n"
+field = CrystalRobots::Battle::Field.new([{"printer", printer}, {"idle", idle}], seed: 1_u64, limit: 300_i64).run
+robot = field.robots[0]
+robot.output.zip(robot.output_cycles).first(4).each { |line, cycle| puts "cycle #{cycle}: printer says #{line}" }
+puts "#{robot.output.size} lines in #{field.cycles} cycles"
+'
 crystal spec spec/battle_spec.cr:112 spec/browser_spec.cr:40 -v
 crystal run ci.cr -- --with-wasm32
 crystal run ci.cr -- --with-wasmer</code></pre>
-<p class="cmd-note">The numbered spec locations run the two output checks. Look for both to pass; a replay should show a line only after its battle cycle.</p>
+<p class="cmd-note">The <code>crystal eval</code> runs a 300-cycle battle between a robot that prints its x position on every loop and one that only waits, then lists the first four printed lines with the cycle each was printed on. <code>zip</code> pairs each line with its cycle. Look for cycles that grow, ten apart: each pass through the loop takes ten cycles.</p>
+<p class="cmd-note">The numbered spec locations (file, colon, line) then run just the two new output checks. The pending counts in the CI runs include three headless browser checks, which wait for a Chrome or Chromium browser; this machine had none.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>2 examples, 0 failures, 0 errors, 0 pending
-137 examples, 0 failures, 0 errors, 10 pending
-== ci.cr: all green (with wasm32)
+<pre class="output"><code>cycle 7: printer says 841
+cycle 17: printer says 841
+cycle 27: printer says 841
+cycle 37: printer says 841
+30 lines in 300 cycles
+CrystalRobots::Battle
+  stamps a printing loop the same way in both engines and caps its lines
+CrystalRobots::Browser.battle_run
+  reports each robot's printed lines with cycles and leaves silent robots empty
+
+Finished in 22.92 milliseconds
+2 examples, 0 failures, 0 errors, 0 pending
+...
 137 examples, 0 failures, 0 errors, 13 pending
+...
+== ci.cr: all green (with wasm32)
+...
+137 examples, 0 failures, 0 errors, 14 pending
+...
 == ci.cr: all green (with wasmer)</code></pre>
 </div>
 
