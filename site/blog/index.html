@@ -29,8 +29,6 @@
     <nav aria-label="Post contents"><ol>
 <li><a href="#intro">Introduction</a></li>
 <li><a href="#follow">Following along</a></li>
-<li><a href="#reading-crystal">Reading Crystal</a></li>
-<li><a href="#words">Words you’ll see</a></li>
 <li><a href="#phase-a">1. A compiler to WebAssembly</a></li>
 <li><a href="#phase-b">2. The language real robots use</a></li>
 <li><a href="#phase-c">3. The battlefield</a></li>
@@ -41,17 +39,20 @@
 <li><a href="#catch-up">7. Battles in the browser</a></li>
 <li><a href="#front-door">8. The front door</a></li>
 <li><a href="#compiled">9. Compiled robots fight</a></li>
+<li><a href="#memory">10. Room for bigger tournaments</a></li>
 <li><a href="#next">What's next</a></li>
 <li><a href="#credits">Credits</a></li>
+<li><a href="#reading-crystal">Appendix A: Reading Crystal</a></li>
+<li><a href="#words">Appendix B: Words you’ll see</a></li>
     </ol></nav>
   </details>
   <main class="manual-content blog-content">
     <article>
     <h1>Building crystal-robots</h1>
-    <p class="lede">A robot battle game, a compiler to WebAssembly, and the robots that fight in your browser, built one commit at a time.</p>
+    <p class="lede">A robot battle game, a compiler to WebAssembly (a compact program format every modern browser runs), and the robots that fight in your browser, built one commit at a time.</p>
 <section id="intro">
 <p>Open the <a href="../">play page</a> and a battle is already running: four robots, each a few dozen lines of code, scanning, driving and firing at each other on a thousand-meter square. Click one and you can peel it apart: its source, the steps the compiler took to understand it, and the WebAssembly it became. Or go to the <a href="../challenge/">challenge</a> and write your own, one level at a time, until it is good enough to enter a tournament.</p>
-<p>This post is the story of how that was built, one commit at a time, and how you can rebuild it yourself.</p>
+<p>This post tells how that was built, one commit at a time, and you can use it two ways. Every step works for both. <strong>Read it straight through:</strong> each step shows what its commands printed, so you can see what changed and why without running anything. <strong>Or follow along:</strong> each step names a commit you can check out, and its commands run as written.</p>
 <h3>Where this comes from</h3>
 <p>In 1985 Tom Poindexter released CROBOTS, “a programming game, for programmers (or aspiring programmers.)”. You wrote a robot in a small subset of C; CROBOTS compiled it for its own little virtual machine and set it loose on a battlefield against up to three others. The robots had a scanner, a cannon and a drive, and everything else was up to you. Its rules, its physics and even its arithmetic quirks are the rules here.</p>
 <p>In 2019 Colin Eberhardt wrote a blog post and a small language called chasm: a compiler to WebAssembly built from nothing, one step at a time, each step linked to a commit you could check out. That post is the model for this one. crystal-robots's WebAssembly encoder started as a port of chasm's.</p>
@@ -60,7 +61,7 @@
 <section id="follow">
 <h2>Following along</h2>
 <p>A <em>terminal</em> is a window where you type a command and press Enter to run it. The lines below are commands: type one, press Enter, then go to the next.</p>
-<p>Every section below names a commit. Clone the repository, check out that commit, and run the commands under “Try it”. You'll need Crystal 1.18; some steps also use wasmer (installed for you by the CI command from Phase U onward), Node, or the WebAssembly linker from LLVM, and each step says which.</p>
+<p>Every section below names a commit, one saved step in the project's history. Clone the repository, check out that commit, and run the commands under “Try it”. You'll need Crystal 1.18, with the C compiler and linker it uses to build every program (Crystal's installation instructions list them with its other packages); some steps also use wasmer (a program that runs WebAssembly outside a browser; from Phase U onward, the CI command, the one command that builds and tests everything, installs it for you), Node (a program that runs JavaScript outside a browser), or <code>wasm-ld</code> (the WebAssembly linker from the LLVM compiler tools, which joins compiled pieces into one module), and each step says which. The CI command also needs the libyaml development files, which Crystal links for reading YAML (<code>yaml-dev</code> on Alpine, <code>libyaml-dev</code> on Debian and Ubuntu).</p>
 <pre><code>git clone https://github.com/jadonk/crystal-robots.git
 cd crystal-robots
 git checkout &lt;commit&gt;
@@ -68,72 +69,10 @@ crystal spec</code></pre>
 <p class="cmd-note"><code>git clone</code> copies the project from GitHub into a new folder.</p>
 <p class="cmd-note"><code>cd</code> moves into that folder so the next commands use its files.</p>
 <p class="cmd-note"><code>git checkout</code> opens a saved step of the project; replace <code>&lt;commit&gt;</code> with the short code shown beside a step below.</p>
-<p class="cmd-note"><code>crystal spec</code> runs the tests in <code>spec/</code>. A good run ends with <code>0 failures, 0 errors</code>.</p>
+<p class="cmd-note"><code>crystal spec</code> runs the tests in <code>spec/</code>. A good run ends with <code>0 failures, 0 errors</code>. <code>pending</code> counts tests skipped on purpose, usually because they need a tool you haven't installed.</p>
 
-<p>Every commit on this line builds and passes its tests; that was the rule for each one, and the output under “What you'll see” is real: copied from the run recorded in that commit's message, or, for the few commits that recorded none, produced by running the commands for this post. It is lightly trimmed (“...” marks a cut) and never edited. Commit hashes link to GitHub.</p>
-</section>
-<section id="reading-crystal" class="crystal-primer">
-<h2>Reading Crystal</h2>
-<p>Crystal is the language used to build this project. These small shapes are enough to follow the changes below. A <em>spec</em> is a test: a small program that checks an expected result.</p>
-<div id="crystal-require"><h3>Bring in a file: <code>require</code></h3><pre><code>require "./compiler/parser"</code></pre><p>Use code written in another file.</p></div>
-<div id="crystal-def"><h3>Name an action: <code>def … end</code></h3><pre><code>def double(n)
-  n + n
-end</code></pre><p>Give a group of steps a name so it can be used again.</p></div>
-<div id="crystal-class"><h3>Group code: <code>class</code> and <code>module</code></h3><pre><code>module Compiler
-  class Parser
-  end
-end</code></pre><p>A module groups related names; a class describes an object that can hold data and actions.</p></div>
-<div id="crystal-instance"><h3>Keep a value: <code>@name</code></h3><pre><code>@program = program</code></pre><p>The <code>@</code> keeps a value with one object for later use.</p></div>
-<div id="crystal-type"><h3>Say what kind of value: <code>: Int32</code></h3><pre><code>def add(n : Int32) : Int32</code></pre><p><code>Int32</code> means a whole number stored in 32 bits; the marks say what kind comes in and goes out.</p></div>
-<div id="crystal-block"><h3>Repeat steps for each item: <code>do |x| … end</code></h3><pre><code>numbers.each do |x|
-  puts x
-end</code></pre><p>Run the indented steps once for each item, calling the current item <code>x</code>.</p></div>
-<div id="crystal-interpolation"><h3>Put a value in text: <code>#{x}</code></h3><pre><code>puts "robot #{name}"</code></pre><p>Crystal replaces <code>#{name}</code> with the current value of <code>name</code>.</p></div>
-<div id="crystal-symbol"><h3>Use a label: <code>:name</code></h3><pre><code>mode = :trace</code></pre><p>A symbol is a short, fixed label used to choose a case or name a rule.</p></div>
-<div id="crystal-spec"><h3>Check a result: <code>describe</code>, <code>it</code>, <code>should</code></h3><pre><code>describe "addition" do
-  it "adds" do
-    (2 + 3).should eq(5)
-  end
-end</code></pre><p>These group a test, name what it checks, and say what answer is expected.</p></div>
-<div id="crystal-bytes"><h3>Write bytes: <code>Bytes[…]</code></h3><pre><code>Bytes[0x00, 0x61]</code></pre><p>Bytes are small numbers written directly into a file; <code>0x</code> marks a number written in base 16.</p></div>
-<div id="crystal-channel"><h3>Pass a turn: <code>Channel</code></h3><pre><code>ready.send(nil)
-ready.receive</code></pre><p>One task sends a signal and another waits to receive it before continuing.</p></div>
-<div id="reading-javascript"><h3>Reading JavaScript</h3><p>The browser pages use JavaScript to connect buttons, robot code and WebAssembly. These are the shapes used in the changes below.</p><pre><code>import { run } from "./wasi-shim.js";
-export const ready = async (source) =&gt; {
-  const button = document.querySelector("#run");
-  const result = await run(source);
-  button.textContent = result.status;
-};</code></pre><p><code>import</code> brings in a named action; <code>export</code> lets another file use one. <code>const</code> gives a value a name, and <code>=&gt;</code> names the input to a short function. <code>async</code> allows <code>await</code> to wait for work such as loading a module. <code>document.querySelector</code> finds an element on the page; <code>textContent</code> changes the words it shows.</p></div>
-</section>
-<section id="words" class="words-glossary">
-<h2>Words you’ll see</h2>
-<dl>
-<dt id="word-compiler">Compiler</dt><dd>A program that turns a robot’s code into instructions another machine can run.</dd>
-<dt id="word-parser">Parser</dt><dd>The part of the compiler that groups the robot’s words and symbols into meaningful pieces.</dd>
-<dt id="word-emitter">Emitter</dt><dd>The part of the compiler that writes runnable instructions from those pieces.</dd>
-<dt id="word-webassembly">WebAssembly</dt><dd>A portable format for instructions that a browser or another runner can execute.</dd>
-<dt id="word-instruction">Instruction</dt><dd>One small action, such as adding numbers or calling a function, that a runner understands.</dd>
-<dt id="word-the-stack">The stack</dt><dd>A pile of working values where instructions take numbers from the top and put answers back.</dd>
-<dt id="word-host">Host</dt><dd>The code outside a robot program that provides arena actions such as scanning and driving.</dd>
-<dt id="word-interpreter">Interpreter</dt><dd>A program that follows a robot’s steps directly instead of writing a WebAssembly file first.</dd>
-<dt id="word-test-spec">Test/spec</dt><dd>A small program that checks whether another part of the project gives an expected answer.</dd>
-<dt id="word-commit">Commit</dt><dd>A saved step in the project’s history that you can open and try.</dd>
-<dt id="word-cycle">Cycle</dt><dd>One measured unit of work a robot spends while it takes its turn.</dd>
-<dt id="word-battlefield-physics">Battlefield physics</dt><dd>The rules for how robots speed up, turn, move and collide.</dd>
-<dt id="word-seed">Seed</dt><dd>A starting number for random choices; using it again repeats the same match setup.</dd>
-<dt id="word-channel">Channel</dt><dd>A one-place mailbox that lets one running task wait for another.</dd>
-<dt id="word-tournament-pool">Tournament pool</dt><dd>A small group in which each robot fights every other robot.</dd>
-<dt id="word-bracket">Bracket</dt><dd>Rounds where winners advance and other robots leave the tournament.</dd>
-<dt id="word-ci">CI</dt><dd>Continuous integration: one repeatable command that builds and checks a project.</dd>
-<dt id="word-browser">Browser</dt><dd>The program that opens web pages and runs their JavaScript, such as Chrome or Firefox.</dd>
-<dt id="word-web-page">Web page</dt><dd>A document a browser opens; its buttons and code can let you write and run robots.</dd>
-<dt id="word-wasi">WASI</dt><dd>A small set of operating-system services a WebAssembly program can ask its host to provide.</dd>
-<dt id="word-worker">Worker</dt><dd>JavaScript that runs separately so a long battle does not freeze the page.</dd>
-<dt id="word-github-pages">GitHub Pages</dt><dd>A service that publishes the project’s web pages from files on GitHub.</dd>
-<dt id="word-workflow">Workflow</dt><dd>A list of build and publishing steps GitHub runs after a chosen event.</dd>
-<dt id="word-frame">Frame</dt><dd>One recorded picture of a battle at a particular cycle.</dd>
-<dt id="word-resumable">Resumable</dt><dd>A program that can stop after one turn, remember its place and continue on the next.</dd>
-</dl>
+<p>Every commit on this line builds and passes its tests; that was the rule for each one, and the output under “What you'll see” is real: copied from the run recorded in that commit's message, or produced by running the commands for this post. Unless a step says otherwise, those runs used Alpine Linux's Crystal 1.18.2 and Node 24 with no web browser, so their test counts include a few headless browser checks as pending. The steps that needed Node 20.18 or a Chromium browser say so where they use it. It is lightly trimmed (“...” marks a cut) and never edited. Commit hashes link to GitHub.</p>
+<p>New words and new pieces of Crystal are explained where they first appear. If you meet one again and want a reminder, <a href="#reading-crystal">Appendix A</a> lists the Crystal shapes the changes use, and <a href="#words">Appendix B</a> lists the words.</p>
 </section>
 <section class="chapter" id="phase-a">
 <h2><span class="chapter-number">Chapter 1 · </span>Phase A: a compiler to WebAssembly</h2>
@@ -193,7 +132,7 @@ crystal-robots 0.0.1: nothing to do yet</code></pre>
 <section class="commit" id="c-a-3">
 <h3>Phase A.3: a hand-assembled add function</h3>
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/27a3ab69a15db8233a457de1fc7278315209a6cd" data-subject="Phase A.3: a hand-assembled add function">27a3ab6</a></p>
-<p>Before writing a compiler, it helps to write by hand what the compiler will eventually write for you. This commit assembles a module containing one function, <code>add</code>, which takes two 32-bit integers and returns their sum. A module is a list of <em>sections</em>: a type section describes the function's signature <code>(i32, i32) -&gt; i32</code>, a function section declares that function 0 has that type, an export section gives it the name <code>add</code> so the outside world can call it, and a code section holds its body.</p>
+<p>Before writing a compiler, it helps to write by hand what the compiler will eventually write for you. This commit assembles a module containing one function, <code>add</code>, which takes two 32-bit integers and returns their sum. A module is a list of <em>sections</em>: a type section describes the function's signature <code>(i32, i32) -&gt; i32</code> (<code>i32</code> is WebAssembly's name for a 32-bit whole number), a function section declares that function 0 has that type, an export section gives it the name <code>add</code> so the outside world can call it, and a code section holds its body.</p>
 <p>That body is four instructions, and it shows the most important idea in WebAssembly: it is a <em>stack machine</em>. <code>local.get 0</code> pushes the first argument onto a stack, <code>local.get 1</code> pushes the second, <code>i32.add</code> pops both and pushes their sum, and whatever is left on the stack at <code>end</code> is the return value. Every program this compiler ever produces will be built from that same push-and-pop pattern.</p>
 <p>To actually run the module, the specs use wasmer, a WebAssembly runtime with a Crystal binding (pinned at 4.4.0). Not every machine has wasmer's library installed, so the wasmer specs are opt-in: <code>crystal spec -Dwasmer</code> runs them, and plain <code>crystal spec</code> reports them as <em>pending</em> rather than silently skipping them. That pattern repeats for every optional tool from here on.</p>
 <div class="diff-view" data-diff="c-a-3"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/27a3ab69a15db8233a457de1fc7278315209a6cd">See the whole change on GitHub</a>.</p></div>
@@ -201,20 +140,34 @@ crystal-robots 0.0.1: nothing to do yet</code></pre>
 <p class="code-label">Try it</p>
 <pre><code>git checkout 27a3ab6
 crystal spec
+git show a9d012a:scripts/install_wasmer.sh | WASMER_DIR=$HOME/.wasmer sh -s v4.4.0
+export WASMER_DIR=$HOME/.wasmer
+. "$WASMER_DIR/wasmer.sh"
+shards install
 crystal spec -Dwasmer</code></pre>
 
-<p class="cmd-note"><code>-Dwasmer</code> turns on tests that run the WebAssembly output in Wasmer. Look for the new add-function test to pass; the run should end with no failures.</p>
+<p class="cmd-note">The first <code>crystal spec</code> shows the add-function test as pending.</p>
+<p class="cmd-note">The next line installs wasmer 4.4.0 once, into <code>~/.wasmer</code>; setting <code>WASMER_DIR</code> in front of it names that folder even if your shell already had another one set. The installer is the project's own, taken from a later commit (<code>a9d012a</code>) with <code>git show</code>, so you don't have to change commits to get it. It also adds a line to your shell's startup file, but that line uses <code>source</code>, which some shells, such as <code>dash</code>, don't have; so in each new terminal, run the <code>export</code> and <code>.</code> lines above again. <code>export</code> sets <code>WASMER_DIR</code> for this terminal, and <code>.</code> (a dot: run this file in the current shell) loads the installer's settings, which put the <code>wasmer</code> command on your PATH.</p>
+<p class="cmd-note"><code>shards install</code> fetches the Crystal binding for wasmer into <code>lib/</code>. <code>-Dwasmer</code> turns on the tests that run the WebAssembly output in wasmer. Look for the pending test to pass, with no failures. Every later <code>-Dwasmer</code> step uses this same setup.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>..*
 
 Pending:
   CrystalRobots::Compiler::WASM_Emitter runs a hand-assembled add function (run with -Dwasmer)
 
-Finished in 1.04 seconds
+Finished in 2.51 seconds
 3 examples, 0 failures, 0 errors, 1 pending
 ...
+Downloading archive from https://github.com/wasmerio/wasmer/releases/download/v4.4.0/wasmer-linux-musl-amd64.tar.gz
+...
+check: wasmer 4.4.0 installed successfully ✓
+...
+I: Resolving dependencies
+I: Fetching https://github.com/naqvis/wasmer-crystal.git
+I: Installing wasmer (0.2.3)
+...
 
-Finished in 1.08 seconds
+Finished in 1.88 seconds
 3 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
@@ -258,13 +211,23 @@ Building: crystal-robots
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 613e895
-crystal spec -Dwasmer</code></pre>
+crystal spec -v -Dwasmer</code></pre>
 
-<p class="cmd-note">Look for the arithmetic tests to pass, including a calculation where multiplication happens before addition.</p>
+<p class="cmd-note"><code>-v</code> prints each test's name. Look for the arithmetic tests to pass, including the one where multiplication happens before addition. (Some <code>-Dwasmer</code> runs also print <code>GC Warning</code> lines from the garbage collector, Crystal's automatic memory cleanup. They are not test failures.)</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>...............
+<pre class="output"><code>...
+CrystalRobots::Compiler::WASM_Emitter
+  is the 8-byte magic header and version at the start of every module
+  compiles and runs one puts statement
+  compiles and runs several puts statements in order
+  gives * higher precedence than +
+  is left associative within a precedence level
+...
+  lets parentheses override precedence
+  negates a value
+  computes / // and %
 
-Finished in 2.37 seconds
+Finished in 6.63 seconds
 15 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
@@ -545,10 +508,29 @@ bin/crystal-robots -i b2.cr</code></pre>
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout e52306b
-crystal spec</code></pre>
-<p class="cmd-note">Look for tests that accept a top-level constant and a bare call to a function with no arguments.</p>
+crystal spec -v -Dwasmer</code></pre>
+<p class="cmd-note">Look for tests that accept a top-level constant and a bare call to a function with no arguments, in the checker, the interpreter, the parser and the compiled WebAssembly.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>77 examples, 0 failures, 0 errors, 33 pending</code></pre>
+<pre class="output"><code>CrystalRobots::Compiler::Checker
+...
+  allows a plain top-level assignment as an implicit global constant
+  allows a bare call to a zero-argument function
+...
+CrystalRobots::Compiler::Interpreter
+...
+  treats a plain top-level assignment as an implicit global, and calls a zero-arg function bare
+...
+CrystalRobots::Compiler::Parser
+...
+  parses a plain top-level assignment and a bare zero-argument call
+...
+CrystalRobots::Compiler::WASM_Emitter
+...
+  treats a plain top-level assignment as an implicit global constant
+  calls a zero-argument user function without parens
+...
+Finished in 1:13 minutes
+77 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
 </section>
@@ -575,7 +557,7 @@ bin/crystal-robots -i b4.cr</code></pre>
 <h3>Phase B.5: logical and/or and bitwise xor</h3>
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/610e3b59f03f20c104f5765377e62968d64b04fd" data-subject="Phase B.5: logical and/or and bitwise xor">610e3b5</a></p>
 <p><code>&amp;&amp;</code>, <code>||</code> and <code>^</code>. Following CROBOTS, both sides of <code>&amp;&amp;</code> and <code>||</code> are always evaluated (no short-cut when the left side already decides the answer), and the result is 0 or 1. <code>^</code> is <em>bitwise</em> exclusive-or, applied to the raw numbers: <code>6 ^ 3</code> is 5.</p>
-<p>This commit also records a real problem in the test setup. After roughly a hundred wasmer-backed examples, the test process would occasionally crash in the wasmer binding's interaction with Crystal's garbage collector, regardless of which test was running. The workaround (turning the collector off for the wasmer run) is documented in the spec helper, so nobody mistakes it for a grammar bug later.</p>
+<p>This commit also records a real problem in the test setup. After roughly a hundred wasmer-backed examples, the test process would occasionally crash in the wasmer binding's interaction with Crystal's garbage collector (the part of Crystal that frees memory nothing uses any more), regardless of which test was running. The workaround (turning the collector off for the wasmer run) is documented in the spec helper (<code>spec/spec_helper.cr</code>, the file every test loads first), so nobody mistakes it for a grammar bug later.</p>
 <div class="diff-view" data-diff="c-b-5"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/610e3b59f03f20c104f5765377e62968d64b04fd">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
@@ -602,10 +584,21 @@ bin/crystal-robots -i b5.cr</code></pre>
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 3cd6dd9
-crystal spec</code></pre>
-<p class="cmd-note">Look for tests that assign a scan result inside a condition and pass a bare call as an argument.</p>
+crystal spec -v -Dwasmer</code></pre>
+<p class="cmd-note">Look for tests that assign a value inside a loop's condition, as in <code>while (range = i) &gt; 0</code>, and pass a bare builtin call as an argument, as in <code>sum(sqrt 16, sqrt 9)</code>.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>88 examples, 0 failures, 0 errors, 37 pending</code></pre>
+<pre class="output"><code>...
+  allows an assignment inside a condition, at the top level and inside main
+...
+  allows an assignment inside a condition, and a bare builtin call as a call argument
+...
+  parses an assignment inside a condition, and a bare builtin call as a call argument
+...
+  allows an assignment inside a condition
+  allows a bare builtin call as a call argument, ended by the comma
+...
+Finished in 15.33 seconds
+88 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
 </section>
@@ -740,11 +733,17 @@ Finished in 20.24 milliseconds
 <p class="code-label">Try it</p>
 <pre><code>git checkout 171214a
 crystal spec spec/battle/robot_host_spec.cr -v</code></pre>
-<p class="cmd-note">Look for host tests that read a robot’s position and use the field’s scanner.</p>
+<p class="cmd-note">Look for host tests that read a robot’s position, drive and fire through the field, and use the field’s scanner.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>CrystalRobots::Battle::RobotHost
-...
-Finished in 1.85 milliseconds
+  reads position, speed and damage from the field's own robot
+  drive sets the field robot's desired heading and speed
+  cannon fires through the field, honoring the reload gate
+  scan and rand delegate to the field
+  sin/cos/tan are scaled by 100000 and atan takes a scaled ratio, matching real CROBOTS
+  runs a real robot's interpreter against the battlefield
+
+Finished in 3.11 milliseconds
 6 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
@@ -774,7 +773,7 @@ for i in 1 2 3 4 5; do crystal spec spec/battle/match_spec.cr | grep examples; d
 <section class="commit" id="c-c-6">
 <h3>Phase C.6: CLI wiring for matches, and a real crash-safety fix</h3>
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/b97950343134589c56022da2adaeedf0b321c81c" data-subject="Phase C.6: CLI wiring for matches, and a real crash-safety fix">b979503</a></p>
-<p><code>bin/crystal-robots -m 3 robot1.cr robot2.cr ...</code> now runs matches with a fixed <a href="#word-seed">seed</a>, CROBOTS style, and prints each robot's damage and the winner. The first real match exposed a real bug: a robot that crashed (dividing by zero, which at this point still raised an error) stopped its fiber before it could say “done”, and the match waited forever for an answer that would never come.</p>
+<p><code>bin/crystal-robots -m 3 robot1.cr robot2.cr ...</code> now runs matches with a fixed seed (the starting number for the match's random choices, so the same seed replays the same fight), CROBOTS style, and prints each robot's damage and the winner. The first real match exposed a real bug: a robot that crashed (dividing by zero, which at this point still raised an error) stopped its fiber before it could say “done”, and the match waited forever for an answer that would never come.</p>
 <p>It first looked like a slow debug build. It wasn't: 100,000 rounds take 2.4 seconds in a release build. The fix is in the crashed robot's error handler, which now marks the robot dead <em>and</em> sends the pending “done” itself, so the round in progress finishes and later rounds skip it.</p>
 <p class="code-label">src/battle/match.cr</p>
 <p>Nobody wins the matches below: <code>counter</code> is destroyed every time, and <code>sniper</code> and <code>rabbit</code> are still alive at the cycle limit.</p>
@@ -784,11 +783,16 @@ for i in 1 2 3 4 5; do crystal spec spec/battle/match_spec.cr | grep examples; d
 <pre><code>git checkout b979503
 shards build --release
 bin/crystal-robots -m 3 --seed 1 examples/sniper.cr examples/rabbit.cr examples/counter.cr</code></pre>
-<p class="cmd-note"><code>--release</code> builds a faster command, <code>-m 3</code> asks for three matches, and <code>--seed 1</code> repeats the same starting random choices. Look for three match results and a final score.</p>
+<p class="cmd-note"><code>--release</code> builds a faster command, <code>-m 3</code> asks for three matches, and <code>--seed 1</code> repeats the same starting random choices. The three matches took 45 seconds here. Look for three match results, then the score table: with no winner in any match, every robot scores 0.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>match 1: 500000 rounds, sniper 10%, rabbit 0%, counter 100% (dead) -- no winner
 match 2: 500000 rounds, sniper 2%, rabbit 0%, counter 100% (dead) -- no winner
-match 3: 500000 rounds, sniper 9%, rabbit 0%, counter 100% (dead) -- no winner</code></pre>
+match 3: 500000 rounds, sniper 9%, rabbit 0%, counter 100% (dead) -- no winner
+
+score:
+  sniper: 0
+  rabbit: 0
+  counter: 0</code></pre>
 </div>
 
 </section>
@@ -837,17 +841,33 @@ Finished in 818 microseconds
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 5cf1180
-crystal eval '...'   # the full one-liner is in the commit message</code></pre>
-<p class="cmd-note"><code>crystal eval</code> runs the quoted tournament setup directly. Look for pool standings followed by bracket rounds and a champion.</p>
+crystal eval '
+require "./src/compiler/parser"
+require "./src/battle/match"
+require "./src/tournament/tournament"
+include CrystalRobots
+fight = -&gt;(entries : Array(String), seed : Int32, limit : Int32) do
+  programs = entries.map { |n| Compiler::Parser.new(File.read("examples/#{n}.cr")).program }
+  field = Battle::Field.new(entries, seed)
+  Battle::Match.new(field, programs, cycle_limit: limit).run
+  alive = field.robots.select(&amp;.alive?)
+  alive.size == 1 ? alive[0].name : nil
+end
+pools, rounds, champion = Tournament.run(%w(sniper rabbit target rook counter), 1, 20_000, fight)
+pools.each { |p| p.standings.each { |s| puts "pool: #{s.rank}. #{s.name} #{s.points}" } }
+rounds.each { |r| r.matches.each { |m| puts "#{r.label}: #{m.entrants.map { |e| e || "bye" }.join(" vs ")} -&gt; #{m.winner}" } }
+puts "champion: #{champion}"
+'</code></pre>
+<p class="cmd-note"><code>crystal eval</code> runs the Crystal code between the quotes without making a file; type the whole block, quotes included, as one command. <code>fight</code> is a <em>proc</em>, a function kept in a variable: it plays one real match on the C.6 battlefield, capped at 20,000 rounds, and returns the lone survivor's name, or <code>nil</code> (nothing) when no one wins. <code>Tournament.run</code> calls it for every pool fight and bracket game, starting at seed 1. It took four and a half minutes here. Look for the pool standings, then the bracket rounds and a champion.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>pool: 1. sniper 1
-pool: 2. rabbit 1
-pool: 3. target 1
-pool: 4. rook 0
-pool: 5. counter -3
+pool: 2. rook 1
+pool: 3. rabbit 0
+pool: 4. target 0
+pool: 5. counter -2
 Semifinal: sniper vs bye -&gt; sniper
-Semifinal: rabbit vs target -&gt; rabbit
-Final: sniper vs rabbit -&gt; sniper
+Semifinal: rook vs rabbit -&gt; rook
+Final: sniper vs rook -&gt; sniper
 champion: sniper</code></pre>
 </div>
 
@@ -860,7 +880,7 @@ champion: sniper</code></pre>
 <section class="commit" id="c-u-1">
 <h3>Phase U.1: version reports the check-in it was built from</h3>
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/aed79db972128b2f23b5f16c33fea8176c2a5d03" data-subject="Phase U.1: version reports the check-in it was built from">aed79db</a></p>
-<p>When a binary or a published page misbehaves, the first question is “built from what?” The version line now includes the commit it came from, read at compile time from a small file (<code>manifest.uuid</code>) that the project's version control keeps up to date.</p>
+<p>When a binary or a published page misbehaves, the first question is “built from what?” The version line now includes a check-in ID (a check-in is Fossil's word for a commit: the project's history lives in Fossil, a version control system, and GitHub carries a copy). The ID is whatever the small file <code>manifest.uuid</code> holds when the program is compiled. Fossil rewrites that file on every checkout, so a Fossil build names the check-in it came from; in a git checkout the file is an ordinary saved file, as the Try it below shows.</p>
 <div class="diff-view" data-diff="c-u-1"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/aed79db972128b2f23b5f16c33fea8176c2a5d03">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
@@ -868,15 +888,17 @@ champion: sniper</code></pre>
 shards build
 bin/crystal-robots --version</code></pre>
 <p class="cmd-note"><code>--version</code> now prints a short check-in identifier beside the version number. Look for both on one line.</p>
+<p class="cmd-note">In a git checkout, <code>manifest.uuid</code> is an ordinary saved file that was last updated at B.8, so the line names that step's Fossil check-in, <code>aca2453f53</code>. Opening this step from the Fossil repository instead writes this step's own check-in into the file, and the line reads <code>check-in 492fcf474b</code>.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>crystal-robots 0.0.1 (check-in 492fcf474b)</code></pre>
+<pre class="output"><code>...
+crystal-robots 0.0.1 (check-in aca2453f53)</code></pre>
 </div>
 
 </section>
 <section class="commit commit-small" id="c-u-2">
 <h3>Phase U.2: crystal and riscv emitter placeholders</h3>
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/000319b01ad7867aab89e59046a0cfb78b2a9563" data-subject="Phase U.2: crystal and riscv emitter placeholders">000319b</a></p>
-<p>Two empty files reserve room for ideas the maintainer jotted down early on: a back end that turns robots into Crystal source, and one that targets RISC-V processors. Nothing uses them yet.</p>
+<p>Two empty files reserve room for ideas the maintainer jotted down early on: a back end that turns robots into Crystal source, and one that targets RISC-V processors (RISC-V is an open instruction set, the list of instructions a processor understands, which anyone may build a processor for). Nothing uses them yet.</p>
 
 <div class="diff-view" data-diff="c-u-2"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/000319b01ad7867aab89e59046a0cfb78b2a9563">See the whole change on GitHub</a>.</p></div>
 </section>
@@ -912,13 +934,16 @@ Finished in 28.55 milliseconds
 <p class="code-label">Try it</p>
 <pre><code>git checkout c08bf52
 crystal spec spec/web/robot_api_spec.cr -v</code></pre>
-<p class="cmd-note">The path runs the reference tests; <code>-v</code> names each one. Look for the check that its builtin names match the interpreter.</p>
+<p class="cmd-note">The path runs the reference tests; <code>-v</code> names each one. Look for the first two checks: the reference lists exactly the builtins the interpreter runs, and every listed name can really be called.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>CrystalRobots::Web::RobotAPI
-...
+  documents exactly the builtins the interpreter actually dispatches, no more and no less
+  every name in BUILTIN_NAMES is a real, callable builtin, not just a documentation entry
+  .panel
     renders every group heading and one entry per builtin, with a cost and an example
-    ...
-Finished in 3.49 milliseconds
+    links back to the docs page and has no script element, for Fossil's content security policy
+
+Finished in 4.88 milliseconds
 4 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
@@ -980,15 +1005,31 @@ cycles: 46</code></pre>
 <p class="code-label">Try it</p>
 <pre><code>git checkout eb9c3e0
 WASM32_WASI_LIBS=$PWD/.wasm32-wasi-libs sh scripts/install_wasm32_wasi_libs.sh
+mkdir -p bin
 crystal build --target wasm32-unknown-wasi src/browser.cr -o bin/crystal-robots.wasm \
   --link-flags="-L$PWD/.wasm32-wasi-libs/lib/wasm32-wasi" --release --no-debug
-ls -l bin/crystal-robots.wasm</code></pre>
-<p class="cmd-note"><code>WASM32_WASI_LIBS</code> chooses where the support libraries are installed; <code>--target</code> builds for WebAssembly. The size printed by <code>ls -l</code> shows that the browser module was made.</p>
+wc -c bin/crystal-robots.wasm
+printf 'begin\n  raise "boom"\nrescue\n  puts "rescued"\nend\nputs "after"\n' &gt; rescue.cr
+crystal run rescue.cr
+crystal build --target wasm32-unknown-wasi rescue.cr -o rescue.wasm \
+  --link-flags="-L$PWD/.wasm32-wasi-libs/lib/wasm32-wasi"
+wasmer run rescue.wasm</code></pre>
+<p class="cmd-note"><code>WASM32_WASI_LIBS</code> chooses where the support libraries are installed; <code>--target</code> builds for WebAssembly, which needs <code>wasm-ld</code> on your PATH. <code>mkdir -p bin</code> makes the output folder if no earlier build has. <code>wc -c</code> counts the module's bytes, which shows the browser module was made.</p>
+<p class="cmd-note">The last four lines are the experiment in miniature. <code>rescue.cr</code> raises an exception right inside a <code>begin</code>/<code>rescue</code>. Run natively, the <code>rescue</code> catches it. Built for wasm32 and run in wasmer (installed in A.3), the same program traps at the <code>raise</code>: neither <code>rescued</code> nor <code>after</code> is printed.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>wasm32-wasi-libs 0.0.3 installed: .../.wasm32-wasi-libs/lib/wasm32-wasi
+...
 Warning: positional parameter 'filename' corresponds to parameter 'path' of the overridden method ...
 A total of 1 warnings were found.
-688705 bin/crystal-robots.wasm</code></pre>
+688705 bin/crystal-robots.wasm
+rescued
+after
+...
+EXITING: Attempting to raise:
+boom (Exception)
+
+error: RuntimeError: unreachable
+╰─▶ 1: RuntimeError: unreachable</code></pre>
 </div>
 
 </section>
@@ -1001,14 +1042,29 @@ A total of 1 warnings were found.
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 0d188c3
-# build site/crystal-robots.wasm as in W.1, then:
-node --input-type=module -e '...'   # full command in the commit message</code></pre>
-<p class="cmd-note"><code>node</code> runs JavaScript outside a browser; <code>--input-type=module</code> allows <code>import</code> in the quoted check. Copy the full check from this commit’s message; look for a trapped result on bad source and a working next call. To open the page itself, run <code>python3 -m http.server 8000 --directory site</code>, then enter <code>http://localhost:8000/</code> in a browser’s address bar.</p>
+crystal build --target wasm32-unknown-wasi src/browser.cr -o site/crystal-robots.wasm \
+  --link-flags="-L$PWD/.wasm32-wasi-libs/lib/wasm32-wasi" --release --no-debug
+node --input-type=module -e '
+import { readFile } from "node:fs/promises";
+import { run } from "./site/wasi-shim.js";
+const mod = await WebAssembly.compile(await readFile("site/crystal-robots.wasm"));
+for (const f of ["examples/hello.cr", "examples/functions.cr", "examples/target.cr"]) {
+  const r = await run(mod, await readFile(f, "utf8"));
+  console.log(f, JSON.stringify({ passes: r.passes, problems: r.problems, wasm_len: r.wasm_len, interpreter: r.interpreter }));
+}
+console.log("bad source:", JSON.stringify(await run(mod, "puts @\n")));
+const next = await run(mod, "puts 7\n");
+console.log("next call:", JSON.stringify({ passes: next.passes, interpreter: next.interpreter }));
+'</code></pre>
+<p class="cmd-note">The build is W.1's, with one change: the module goes to <code>site/</code>, where the page and the shim look for it. (It uses the libraries W.1 installed in <code>.wasm32-wasi-libs</code>.)</p>
+<p class="cmd-note"><code>node</code> runs JavaScript outside a browser; <code>--input-type=module</code> lets the quoted script use <code>import</code>. The script loads the module once, then calls the shim's <code>run</code> for three example robots, for a bad source (<code>@</code> is not part of the language), and for one more good source. Look for <code>interpreter: null</code> on <code>target.cr</code>, a trapped result on the bad source, and a working next call after the trap.</p>
+<p class="cmd-note">To open the page itself, serve <code>site/</code> with Crystal's own web server: <code>crystal eval 'require "http/server"; HTTP::Server.new([HTTP::StaticFileHandler.new("site")]).listen(8000)'</code>. Then enter <code>http://localhost:8000/index.html</code> in a browser's address bar, and press Ctrl-C in the terminal to stop the server.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>examples/hello.cr {"passes":4,"problems":[],"wasm_len":67,"interpreter":{"status":"finished after 4 cycles","puts":[42]}}
 examples/functions.cr {"passes":12,"problems":[],"wasm_len":129,"interpreter":{"status":"finished after 46 cycles","puts":[5,30,35]}}
 examples/target.cr {"passes":9,"problems":[],"wasm_len":79,"interpreter":null}
-bad source: {"trapped":true,"stderr":"EXITING: Attempting to raise:\nUnexpected character '@' (CrystalRobots::Compiler::Parser::Error)"}</code></pre>
+bad source: {"trapped":true,"stderr":"EXITING: Attempting to raise:\nUnexpected character '@' (CrystalRobots::Compiler::Parser::Error)\n\n"}
+next call: {"passes":4,"interpreter":{"status":"finished after 4 cycles","puts":[7]}}</code></pre>
 </div>
 
 </section>
@@ -1056,7 +1112,7 @@ grep -nE 'branches|crystal:|lld|ci.sh' .github/workflows/pages.yml</code></pre>
 <p class="code-label">Try it</p>
 <pre><code>git checkout 82cc54d
 crystal spec spec/pages_workflow_spec.cr -v</code></pre>
-<p class="cmd-note"><code>-v</code> names each workflow spec as it runs. Look for five examples and no failures.</p>
+<p class="cmd-note"><code>-v</code> names each workflow spec as it runs. This spec reads YAML, so it needs the libyaml development files from Following along. Look for five examples and no failures.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>.github/workflows/pages.yml
 ...
@@ -1131,16 +1187,26 @@ Cumulative score:
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/ec9d70af35391ffcd0cf19bb2d5d2d68c617449d" data-subject="Phase 5b-2: battle entirely in the browser, no server">ec9d70a</a></p>
 <p>W.1's discovery comes due. If exceptions don't work on wasm32, neither can the battle engine's fibers be trusted once the page is in control. So <code>src/battle/step_robot.cr</code> gives each robot a second way to run with no fibers and no exceptions at all.</p>
 <p>The trick is <em>continuation-passing style</em>. Everywhere the interpreter would say “work out this value, then do something with it”, it instead hands over a small function meaning “and here is what to do next”. Charging a cycle is the one place that does <em>not</em> call that function right away: it stores it and returns. The next turn picks up by calling the stored function. No exception, no fiber, just an ordinary return.</p>
-<p>The parser also gains <code>try_parse</code>, which reports a syntax error as data instead of raising, so one robot's typo can't take down a whole battle. The page sends 2 to 4 robots and a seed into <code>crystal-robots.wasm</code> and gets back the standings and an animated SVG replay.</p>
+<p>The parser also gains <code>try_parse</code>, which reports a syntax error as data instead of raising, so one robot's typo can't take down a whole battle. The page sends 2 to 4 robots and a seed into <code>crystal-robots.wasm</code> and gets back the standings and an animated SVG replay (SVG is a picture format that browsers draw from text).</p>
 <div class="diff-view" data-diff="c-phase-5b-2-battle-entirely-in-the-browse"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/ec9d70af35391ffcd0cf19bb2d5d2d68c617449d">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout ec9d70a
-crystal run ci.cr -- --with-wasm32
-node --input-type=module -e '...'   # full command in the commit message</code></pre>
-<p class="cmd-note">The Node check is in this commit’s message. Look for a winner and the length of the SVG replay after the browser build passes.</p>
+crystal build --target wasm32-unknown-wasi src/browser.cr -o site/crystal-robots.wasm \
+  --link-flags="-L$PWD/.wasm32-wasi-libs/lib/wasm32-wasi" --release --no-debug
+node --input-type=module -e '
+import { readFile } from "node:fs/promises";
+import { battle } from "./site/wasi-shim.js";
+const mod = await WebAssembly.compile(await readFile("site/crystal-robots.wasm"));
+const robots = [];
+for (const name of ["counter", "rabbit", "sniper"]) robots.push({ name, source: await readFile(`examples/${name}.cr`, "utf8") });
+const { svg, ...report } = await battle(mod, robots, 1, 200000, 300);
+console.log(JSON.stringify(report));
+console.log(`svg replay: ${svg.length} chars`);
+'</code></pre>
+<p class="cmd-note">The build is W.2's. The Node script reads three example robots, then runs one whole battle inside the module with the shim's new <code>battle</code> call: seed 1, at most 200,000 cycles, and a replay pace of 300 cycles per second. It prints the report, then the length of the SVG replay instead of the replay itself. Look for the winner, and for each robot's damage and cycles.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>{"seed":1,"limit":200000,"cycles":101085,"winner":"counter","robots":[{"name":"counter","active":true,"damage":50,...},{"name":"rabbit","active":false,"damage":100,...},{"name":"sniper","active":false,"damage":100,...}]}
+<pre class="output"><code>{"seed":1,"limit":200000,"cycles":101085,"winner":"counter","robots":[{"name":"counter","active":true,"damage":50,"error":null,"restarts":0,"cycles":101085},{"name":"rabbit","active":false,"damage":100,"error":null,"restarts":0,"cycles":16965},{"name":"sniper","active":false,"damage":100,"error":null,"restarts":0,"cycles":101085}]}
 svg replay: 48663 chars</code></pre>
 </div>
 
@@ -1153,29 +1219,44 @@ svg replay: 48663 chars</code></pre>
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 45c3650
-node --input-type=module -e '...'   # checks three sources; full command in the commit message</code></pre>
-<p class="cmd-note">Run the Node check from this commit’s message. Its three answers show a syntax mistake, an unknown name and a valid robot.</p>
+crystal build --target wasm32-unknown-wasi src/browser.cr -o site/crystal-robots.wasm \
+  --link-flags="-L$PWD/.wasm32-wasi-libs/lib/wasm32-wasi" --release --no-debug
+node --input-type=module -e '
+import { readFile } from "node:fs/promises";
+import { check } from "./site/wasi-shim.js";
+const mod = await WebAssembly.compile(await readFile("site/crystal-robots.wasm"));
+for (const source of [
+  "main(\"Bad\") do\n  drive(90, 50)\n",
+  "main(\"Typo\") do\n  drive(90, speed_up)\nend\n",
+  "main(\"Good\") do\n  drive(90, 50)\nend\n",
+]) {
+  const { error, problems } = await check(mod, source);
+  console.log(JSON.stringify({ error, problems }));
+}
+'</code></pre>
+<p class="cmd-note">The build is W.2's. The script calls <code>check</code>, the new call the editor makes as you type, on three small robots: one missing its <code>end</code>, one using a name that doesn't exist, and a valid one. Look for a parse error with its line and column, then a checker problem, then nothing wrong.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>{..."error":{"message":"Cannot reduce 🅼 (MainHead) in 🅼∋⟮№，❢🔙⏎ at 1:1","line":1,"col":1},"problems":[]}
-{..."error":null,"problems":[{"message":"undefined variable or function speed_up","line":2,"col":13}]}
-{..."error":null,"problems":[]}</code></pre>
+<pre class="output"><code>{"error":{"message":"Cannot reduce 🅼 (MainHead) in 🅼❢ at 1:1","line":1,"col":1},"problems":[]}
+{"error":null,"problems":[{"message":"undefined variable or function speed_up","line":2,"col":13}]}
+{"error":null,"problems":[]}</code></pre>
 </div>
 
 </section>
 <section class="commit" id="c-fix-the-editor-s-line-number-gutter-drif">
 <h3>Fix the editor's line-number gutter drifting on scroll and wrapped lines</h3>
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/b56793b28f0ac12a7246342ad8c8f21979b5e8fc" data-subject="Fix the editor&#x27;s line-number gutter drifting on scroll and wrapped lines">b56793b</a></p>
-<p>Reported from an iPhone: the line numbers drifted away from the lines they labelled. Two bugs. The number column had no fixed height, so it never scrolled with the text. And long lines wrapped onto two rows while the numbers counted one, so every wrapped line pushed the numbers below it out of step. The fix turns wrapping off and keeps the scroll positions in sync, and a new spec drives a real headless Chromium to prove it, using only Node's built-in networking.</p>
+<p>Reported from an iPhone: the line numbers drifted away from the lines they labelled. Two bugs. The number column had no fixed height, so it never scrolled with the text. And long lines wrapped onto two rows while the numbers counted one, so every wrapped line pushed the numbers below it out of step. The fix turns wrapping off and keeps the scroll positions in sync, and a new spec drives a real headless Chromium (the Chromium browser run without a window, driven by a program) to prove it, using only Node's built-in networking.</p>
 <div class="diff-view" data-diff="c-fix-the-editor-s-line-number-gutter-drif"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/b56793b28f0ac12a7246342ad8c8f21979b5e8fc">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout b56793b
 crystal spec spec/editor_gutter_spec.cr -v</code></pre>
-<p class="cmd-note">This spec drives a browser without opening a visible window. Look for one passing example after it scrolls the editor.</p>
+<p class="cmd-note">This spec drives a browser without opening a visible window, so it needs Chromium: at this commit it looks on your PATH for <code>chromium</code> or <code>chromium-browser</code>, and without either it reports the check as pending. It ran here in a separate Alpine setup with the same Crystal and Node plus Chromium 149. Look for one passing example after it scrolls the editor.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>site/editor gutter (headless)
-...
-Finished in 10.1 seconds
+  never soft-wraps a line and keeps the gutter's scrollTop synced to the textarea's
+
+Finished in 10.28 seconds
 1 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
@@ -1189,11 +1270,23 @@ Finished in 10.1 seconds
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 13db130
-node --input-type=module -e '...'   # full command in the commit message</code></pre>
-<p class="cmd-note">Use the Node check in this commit’s message. Even with a low frame limit, the result has more frames because shots and hits are kept.</p>
+crystal build --target wasm32-unknown-wasi src/browser.cr -o site/crystal-robots.wasm \
+  --link-flags="-L$PWD/.wasm32-wasi-libs/lib/wasm32-wasi" --release --no-debug
+node --input-type=module -e '
+import { readFile } from "node:fs/promises";
+import { battle } from "./site/wasi-shim.js";
+const mod = await WebAssembly.compile(await readFile("site/crystal-robots.wasm"));
+const robots = [];
+for (const name of ["sniper", "counter"]) robots.push({ name, source: await readFile(`examples/${name}.cr`, "utf8") });
+for (const maxFrames of [400, 20000]) {
+  const r = await battle(mod, robots, 2, 200000, 300, { maxFrames });
+  console.log(`max_frames ${maxFrames}: ${r.frame_count} frames in ${r.frameBuffer.byteLength} bytes, ${r.cycles} cycles, winner ${r.winner}, SVG skeleton ${r.skeleton.length} chars`);
+}
+'</code></pre>
+<p class="cmd-note">The build is W.2's. The script runs the same battle twice with two frame budgets. The budget spaces out the quiet frames across the whole 200,000-cycle allowance, but every motion step with a shot, a hit or a death still gets its own frame. So with a budget of 400 this 80,955-cycle battle keeps 530 frames. Look for the same cycles and winner both times, and for the frame log's size in bytes.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>max_frames 400: 469 frames in 24396 bytes, 82425 cycles, winner sniper, SVG skeleton 2194 chars
-max_frames 20000: 5494 frames in 285696 bytes, 82425 cycles, winner sniper, SVG skeleton 2194 chars</code></pre>
+<pre class="output"><code>max_frames 400: 530 frames in 27568 bytes, 80955 cycles, winner counter, SVG skeleton 2196 chars
+max_frames 20000: 5399 frames in 280756 bytes, 80955 cycles, winner counter, SVG skeleton 2196 chars</code></pre>
 </div>
 
 </section>
@@ -1205,10 +1298,29 @@ max_frames 20000: 5494 frames in 285696 bytes, 82425 cycles, winner sniper, SVG 
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 3222b06
-node --input-type=module -e '...'   # full command in the commit message</code></pre>
-<p class="cmd-note">Use the Node check in this commit’s message. The coordinates should now lie within the thousand-meter field.</p>
+crystal build --target wasm32-unknown-wasi src/browser.cr -o site/crystal-robots.wasm \
+  --link-flags="-L$PWD/.wasm32-wasi-libs/lib/wasm32-wasi" --release --no-debug
+crystal spec spec/battle_playback_spec.cr
+node --input-type=module -e '
+import { readFile } from "node:fs/promises";
+import { battle } from "./site/wasi-shim.js";
+import { decodeFrames } from "./site/battle-playback.js";
+const mod = await WebAssembly.compile(await readFile("site/crystal-robots.wasm"));
+const robots = [];
+for (const name of ["sniper", "counter"]) robots.push({ name, source: await readFile(`examples/${name}.cr`, "utf8") });
+const report = await battle(mod, robots, 1, 200000, 300, { maxFrames: 200 });
+const { frames } = decodeFrames(report.frameBuffer);
+const xy = frames.flatMap((f) =&gt; f.robots.filter((r) =&gt; r.active).flatMap((r) =&gt; [r.x, r.y]));
+console.log(`frames ${frames.length}, robot coordinates from ${Math.min(...xy).toFixed(1)} to ${Math.max(...xy).toFixed(1)} meters`);
+console.log("first frame:", frames[0].robots.map((r) =&gt; [r.x.toFixed(1), r.y.toFixed(1)]));
+'</code></pre>
+<p class="cmd-note">The spec is the new test. The Node script then runs a battle in the module and decodes its frame log with the page's own <code>decodeFrames</code>, the function this commit fixes. It prints the smallest and largest robot coordinate over the whole battle, then where the two robots start. Look for every coordinate inside the 1,000-meter field. Before the fix, the same first robot decoded at x = 8413, ten times too far out; the commit message records that value.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>frames 102 coordinate range 19.8 to 940.6 meters
+<pre class="output"><code>.
+
+Finished in 144.82 milliseconds
+1 examples, 0 failures, 0 errors, 0 pending
+frames 298, robot coordinates from 0.0 to 999.9 meters
 first frame: [ [ '841.3', '570.1' ], [ '19.8', '297.4' ] ]</code></pre>
 </div>
 
@@ -1220,16 +1332,28 @@ first frame: [ [ '841.3', '570.1' ], [ '19.8', '297.4' ] ]</code></pre>
 <div class="diff-view" data-diff="c-pages-deploy-mark-site-js-as-es-modules"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/9a342ee9965a3e4f600ce2618bd6de9a544ad3be">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
-<pre><code># without the fix, under Node 20.18
-crystal spec spec/battle_playback_spec.cr
-# with it
-crystal spec spec/battle_playback_spec.cr</code></pre>
-<p class="cmd-note">These two runs show the same spec before and after the one-line fix. Look for the second run to pass on older Node.</p>
+<p class="cmd-note">This step downloads Node 20.18.1 built for x86-64 Linux with musl, the C library Alpine Linux uses; these runs were made on Alpine.</p>
+<pre><code>git checkout 9a342ee^
+wget -q https://unofficial-builds.nodejs.org/download/release/v20.18.1/node-v20.18.1-linux-x64-musl.tar.xz
+tar -xJf node-v20.18.1-linux-x64-musl.tar.xz
+node20=$PWD/node-v20.18.1-linux-x64-musl/bin
+PATH=$node20:$PATH node --version
+PATH=$node20:$PATH crystal spec spec/battle_playback_spec.cr
+git checkout 9a342ee
+PATH=$node20:$PATH crystal spec spec/battle_playback_spec.cr
+node --version</code></pre>
+<p class="cmd-note">These two runs show the same spec before and after the one-line fix. <code>9a342ee^</code> means the commit just before <code>9a342ee</code>. The failure needs Node 20.18 or older: Node 20.19 and later, and 22.7 and later, work out on their own that the file is a module, so with this page's usual Node 24 both runs pass.</p>
+<p class="cmd-note">So the next three lines download Node 20.18.1 into the checkout and keep the path of its <code>bin</code> folder in <code>node20</code>. Writing <code>PATH=$node20:$PATH</code> in front of a command puts the old Node first on the PATH for that one command only, so the last line shows your usual Node is back. Look for the first run to fail on the import and the second to pass on the same old Node.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>SyntaxError: Named export 'decodeFrames' not found. The requested module '../../site/battle-playback.js' is a CommonJS module, ...
+<pre class="output"><code>v20.18.1
+F
+...
+       SyntaxError: Named export 'decodeFrames' not found. The requested module '../../site/battle-playback.js' is a CommonJS module, which may not support all module.exports as named exports.
+...
 1 examples, 1 failures, 0 errors, 0 pending
-v20.18.1
-1 examples, 0 failures, 0 errors, 0 pending</code></pre>
+...
+1 examples, 0 failures, 0 errors, 0 pending
+v24.22.3</code></pre>
 </div>
 
 </section>
@@ -1242,11 +1366,15 @@ v20.18.1
 <p class="code-label">Try it</p>
 <pre><code>git checkout 16883da
 CHROMIUM_BIN=/nonexistent crystal spec spec/editor_gutter_spec.cr
-CHROMIUM_BIN=/tmp/stall-browser crystal spec spec/editor_gutter_spec.cr 2&gt;&amp;1 | grep -E 'Error: |examples,'</code></pre>
-<p class="cmd-note">The first command shows a missing browser becomes pending; the second uses a deliberately stalled one. Look for a timeout message that names the browser.</p>
+printf '#!/bin/sh\necho "this browser never opens a port" &gt;&amp;2\nsleep 60\n' &gt; /tmp/stall-browser
+chmod +x /tmp/stall-browser
+CHROMIUM_BIN=/tmp/stall-browser crystal spec spec/editor_gutter_spec.cr 2&gt;&amp;1 | grep -E 'Error: |never opens|examples,'</code></pre>
+<p class="cmd-note">The first command names a browser that doesn't exist, and the spec becomes pending. The next two lines make a fake browser, <code>/tmp/stall-browser</code>: a tiny shell script that prints one line of error output and then waits a minute without ever opening the port the test waits for. <code>chmod +x</code> lets it run as a program. The last command points the spec at it; it fails after the 30-second wait. Look for a timeout message that names the browser and quotes what it printed.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>1 examples, 0 failures, 0 errors, 1 pending
+<pre class="output"><code>...
+1 examples, 0 failures, 0 errors, 1 pending
        Error: timed out waiting for chromium devtools port (binary: /tmp/stall-browser; stderr, last 2000 characters:
+       this browser never opens a port
 1 examples, 1 failures, 0 errors, 0 pending</code></pre>
 </div>
 
@@ -1279,23 +1407,41 @@ crystal run ci.cr -- --with-wasmer</code></pre>
 <section class="commit" id="c-browser-a-whole-tournament-inside-crysta">
 <h3>Browser: a whole tournament inside crystal-robots.wasm</h3>
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/673ccad369f77790e49bd4cb02e3e2f0e89f9e78" data-subject="Browser: a whole tournament inside crystal-robots.wasm">673ccad</a></p>
-<p>Chapter 4's tournament engine never needed a server; it just needed someone to call it. Here <code>crystal-robots.wasm</code> gets a <code>crd_tournament_run</code> export that runs pool play and the bracket in one call. Two details matter. First, every fight records its entrants and its seed, so the page can later replay any single fight through the ordinary battle call and get the same winner; a spec replays a pool fight and a bracket game to prove it. Second, everything a robot author can get wrong (too few robots, a duplicate name, a robot that doesn't parse) comes back as data. W.1 established why that matters: on this target any <code>raise</code> stops the whole module, so the tournament refuses to start rather than letting the engine throw.</p>
+<p>Chapter 4's tournament engine never needed a server; it just needed someone to call it. Here <code>crystal-robots.wasm</code> gets a <code>crd_tournament_run</code> export (the functions <code>src/browser.cr</code> exports for the page all start with <code>crd_</code>) that runs pool play and the bracket in one call. Two details matter. First, every fight records its entrants and its seed, so the page can later replay any single fight through the ordinary battle call and get the same winner; a spec replays a pool fight and a bracket game to prove it. Second, everything a robot author can get wrong (too few robots, a duplicate name, a robot that doesn't parse) comes back as data. W.1 established why that matters: on this target any <code>raise</code> stops the whole module, so the tournament refuses to start rather than letting the engine throw.</p>
 <p>An early version also hand-validated the request's JSON syntax, about 120 lines of it. It came out again: the page builds every request with <code>JSON.stringify</code>, so malformed JSON could only be the page's own bug, and the battle call had already set the rule of trapping only on that.</p>
 <div class="diff-view" data-diff="c-browser-a-whole-tournament-inside-crysta"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/673ccad369f77790e49bd4cb02e3e2f0e89f9e78">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 673ccad
+crystal run ci.cr -- --with-wasm32
 crystal spec spec/browser_tournament_spec.cr -v
 crystal spec -Dcrd_wasm32 spec/wasm32_spec.cr -e tournament -v
-crystal run ci.cr -- --with-wasm32
 crystal run ci.cr -- --with-wasmer</code></pre>
-<p class="cmd-note"><code>-e tournament</code> selects the browser tournament spec by name. Look for its result to match the native tournament.</p>
+<p class="cmd-note">Run the CI command first. Besides testing everything, <code>--with-wasm32</code> builds <code>site/crystal-robots.wasm</code> and the other generated files in <code>site/</code> that the browser specs load. <code>-e tournament</code> then selects the browser tournament spec by name. Look for the native tournament spec's five cases, then the browser module's tournament matching it.</p>
+<p class="cmd-note">The pending counts include the headless editor check, which waits for a Chrome or Chromium browser; this machine had none. The rest are the specs that need the other flag.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>5 examples, 0 failures, 0 errors, 0 pending
-1 examples, 0 failures, 0 errors, 0 pending
-127 examples, 0 failures, 0 errors, 10 pending
+<pre class="output"><code>...
+== crystal spec -Dcrd_wasm32
+127 examples, 0 failures, 0 errors, 11 pending
+...
 == ci.cr: all green (with wasm32)
-127 examples, 0 failures, 0 errors, 8 pending
+CrystalRobots::Browser.tournament_run
+  runs pools and a bracket, and records replayable fight seeds
+  rejects fewer than three robots
+  rejects duplicate names
+  reports a parse error and stops when only two valid entrants remain
+  keeps a rejected robot out of a valid tournament
+
+Finished in 17.84 seconds
+5 examples, 0 failures, 0 errors, 0 pending
+Browser build (wasm32-unknown-wasi)
+  runs the same complete tournament report as native Browser.tournament_run
+
+Finished in 13.44 seconds
+1 examples, 0 failures, 0 errors, 0 pending
+...
+127 examples, 0 failures, 0 errors, 9 pending
+...
 == ci.cr: all green (with wasmer)</code></pre>
 </div>
 
@@ -1308,16 +1454,31 @@ crystal run ci.cr -- --with-wasmer</code></pre>
 <div class="diff-view" data-diff="c-pages-a-landing-page-that-opens-on-a-liv"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/93bf54230cef940360e0557641e512796956ae9c">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
+<p class="cmd-note">You need Chrome or Chromium for the headless landing check here. The spec uses the program named in <code>CHROMIUM_BIN</code> if you set it, for example <code>export CHROMIUM_BIN=/usr/bin/chromium-browser</code>; otherwise it looks on your PATH for <code>chromium</code>, <code>chromium-browser</code>, <code>google-chrome</code> or <code>google-chrome-stable</code>. Without one, that check is reported as pending instead.</p>
 <pre><code>git checkout 93bf542
+CHROMIUM_BIN=/nonexistent crystal run ci.cr -- --with-wasm32
 crystal spec -Dcrd_wasm32 spec/landing_spec.cr spec/browser_ast_spec.cr spec/wasm_view_spec.cr -v
-crystal run ci.cr -- --with-wasm32
-crystal run ci.cr -- --with-wasmer</code></pre>
-<p class="cmd-note">These specs check the landing page’s layers and its WebAssembly view. Look for four passing examples, then open the published page in a browser to watch the battle.</p>
+CHROMIUM_BIN=/nonexistent crystal run ci.cr -- --with-wasmer</code></pre>
+<p class="cmd-note">The CI command comes first because <code>--with-wasm32</code> builds the files in <code>site/</code> that these specs load. The three specs check the landing page's layers, the syntax tree call and the WebAssembly view. Look for four passing examples, then open the published page in a browser to watch the battle.</p>
+<p class="cmd-note">For this post the three specs ran in a second Alpine setup with the same Crystal and Node plus Chromium 149; the two CI runs ran where there is no browser. <code>CHROMIUM_BIN=/nonexistent</code> in front of each CI run gives you the same counts even if you have a browser: it names one that doesn't exist, so the landing check and the editor's gutter check are pending in both.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>4 examples, 0 failures, 0 errors, 0 pending
-132 examples, 0 failures, 0 errors, 10 pending
+<pre class="output"><code>...
+132 examples, 0 failures, 0 errors, 12 pending
+...
 == ci.cr: all green (with wasm32)
-132 examples, 0 failures, 0 errors, 10 pending
+site landing (headless)
+  mounts the battle, opens all five layers, and fits 360px
+CrystalRobots::Browser.ast
+  returns a source-linked tree of typed nodes
+  returns a parse error as data, then still parses the next source
+site/wasm-view.js
+  decodes a native counter module into sections and known instructions
+
+Finished in 3.67 seconds
+4 examples, 0 failures, 0 errors, 0 pending
+...
+132 examples, 0 failures, 0 errors, 11 pending
+...
 == ci.cr: all green (with wasmer)</code></pre>
 </div>
 
@@ -1330,16 +1491,30 @@ crystal run ci.cr -- --with-wasmer</code></pre>
 <div class="diff-view" data-diff="c-pages-a-tournament-page-and-a-seven-leve"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/74c7a631ddc2bc0d348e2cf6273860e690a8d085">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
+<p class="cmd-note">You need Chrome or Chromium for the headless tournament and challenge check here. The spec uses the program named in <code>CHROMIUM_BIN</code> if you set it, for example <code>export CHROMIUM_BIN=/usr/bin/chromium-browser</code>; otherwise it looks on your PATH for <code>chromium</code>, <code>chromium-browser</code>, <code>google-chrome</code> or <code>google-chrome-stable</code>. Without one, that check is reported as pending instead.</p>
 <pre><code>git checkout 74c7a63
+CHROMIUM_BIN=/nonexistent crystal run ci.cr -- --with-wasm32
 crystal spec -Dcrd_wasm32 spec/challenge_checks_spec.cr spec/challenge_tournament_spec.cr spec/site_robots_spec.cr -v
-crystal run ci.cr -- --with-wasm32
-crystal run ci.cr -- --with-wasmer</code></pre>
-<p class="cmd-note">The selected specs check the challenge and its tournament. Look for three passing examples before the full build.</p>
+CHROMIUM_BIN=/nonexistent crystal run ci.cr -- --with-wasmer</code></pre>
+<p class="cmd-note">Again the CI command comes first, to build the files in <code>site/</code>. The selected specs check the challenge's first levels against real battles, drive the tournament and challenge pages in a headless browser, and check the bundled robot list. Look for three passing examples.</p>
+<p class="cmd-note">As in the landing step, the selected specs ran with Chromium 149, and the CI runs ran without a browser and carry <code>CHROMIUM_BIN=/nonexistent</code>, so their pending counts include the three headless checks.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>3 examples, 0 failures, 0 errors, 0 pending
-135 examples, 0 failures, 0 errors, 10 pending
-== ci.cr: all green (with wasm32)
+<pre class="output"><code>...
 135 examples, 0 failures, 0 errors, 13 pending
+...
+== ci.cr: all green (with wasm32)
+challenge checks against real battles
+  has pass and fail cases for levels 1 through 4
+site tournament and challenge (headless)
+  runs a seeded tournament, replays a fight, passes level 1, and fits 360px
+site/robots.json
+  bundles the five documented robots with their code and first-paragraph descriptions
+
+Finished in 7.61 seconds
+3 examples, 0 failures, 0 errors, 0 pending
+...
+135 examples, 0 failures, 0 errors, 14 pending
+...
 == ci.cr: all green (with wasmer)</code></pre>
 </div>
 
@@ -1352,16 +1527,40 @@ crystal run ci.cr -- --with-wasmer</code></pre>
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 51e2338
-crystal run printer_demo.cr -- printer.cr
+crystal eval '
+require "./src/battle/field"
+printer = "main(\"Printer\") do\n  while true\n    puts loc_x\n    sleep\n  end\nend\n"
+idle = "main(\"Idle\") do\n  while true\n    sleep\n  end\nend\n"
+field = CrystalRobots::Battle::Field.new([{"printer", printer}, {"idle", idle}], seed: 1_u64, limit: 300_i64).run
+robot = field.robots[0]
+robot.output.zip(robot.output_cycles).first(4).each { |line, cycle| puts "cycle #{cycle}: printer says #{line}" }
+puts "#{robot.output.size} lines in #{field.cycles} cycles"
+'
 crystal spec spec/battle_spec.cr:112 spec/browser_spec.cr:40 -v
 crystal run ci.cr -- --with-wasm32
 crystal run ci.cr -- --with-wasmer</code></pre>
-<p class="cmd-note">The numbered spec locations run the two output checks. Look for both to pass; a replay should show a line only after its battle cycle.</p>
+<p class="cmd-note">The <code>crystal eval</code> runs a 300-cycle battle between a robot that prints its x position on every loop and one that only waits, then lists the first four printed lines with the cycle each was printed on. <code>zip</code> pairs each line with its cycle. Look for cycles that grow, ten apart: each pass through the loop takes ten cycles.</p>
+<p class="cmd-note">The numbered spec locations (file, colon, line) then run just the two new output checks. The pending counts in the CI runs include three headless browser checks, which wait for a Chrome or Chromium browser; this machine had none.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>2 examples, 0 failures, 0 errors, 0 pending
-137 examples, 0 failures, 0 errors, 10 pending
-== ci.cr: all green (with wasm32)
+<pre class="output"><code>cycle 7: printer says 841
+cycle 17: printer says 841
+cycle 27: printer says 841
+cycle 37: printer says 841
+30 lines in 300 cycles
+CrystalRobots::Battle
+  stamps a printing loop the same way in both engines and caps its lines
+CrystalRobots::Browser.battle_run
+  reports each robot's printed lines with cycles and leaves silent robots empty
+
+Finished in 22.92 milliseconds
+2 examples, 0 failures, 0 errors, 0 pending
+...
 137 examples, 0 failures, 0 errors, 13 pending
+...
+== ci.cr: all green (with wasm32)
+...
+137 examples, 0 failures, 0 errors, 14 pending
+...
 == ci.cr: all green (with wasmer)</code></pre>
 </div>
 
@@ -1381,16 +1580,25 @@ crystal run ci.cr -- --with-wasmer</code></pre>
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout b9a3816
+crystal run ci.cr -- --with-wasm32
+crystal run ci.cr -- --with-wasmer
 WASMER_DIR=$PWD/.wasmer crystal spec -Dwasmer spec/wasm_resumable_spec.cr -v
 bin/crystal-robots -c examples/sniper.cr -o /dev/null --resumable
 bin/crystal-robots -c examples/sniper.cr | wc -c
 bin/crystal-robots -c examples/counter.cr -o /dev/null --resumable
-bin/crystal-robots -c examples/counter.cr | wc -c
-crystal run ci.cr -- --with-wasm32
-crystal run ci.cr -- --with-wasmer</code></pre>
-<p class="cmd-note"><code>--resumable</code> builds a robot that exports one-cycle steps; <code>wc -c</code> counts ordinary module bytes for comparison. Look for eight passing resume specs.</p>
+bin/crystal-robots -c examples/counter.cr | wc -c</code></pre>
+<p class="cmd-note">The CI runs come first this time: <code>--with-wasmer</code> installs wasmer into <code>.wasmer</code> inside the checkout and builds <code>bin/crystal-robots</code>, and the next lines use both. <code>WASMER_DIR</code> points the resumable spec at that copy of wasmer. <code>--resumable</code> builds a robot that exports one-cycle steps and prints its size; <code>wc -c</code> counts the bytes of the ordinary module for comparison. Look for eight passing resume specs, and for each resumable module being more than ten times the size of the ordinary one.</p>
+<p class="cmd-note">The CI pending counts include the headless browser checks; this machine had no browser.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>resumable WASM
+<pre class="output"><code>...
+145 examples, 0 failures, 0 errors, 21 pending
+...
+== ci.cr: all green (with wasm32)
+...
+145 examples, 0 failures, 0 errors, 14 pending
+...
+== ci.cr: all green (with wasmer)
+resumable WASM
   pauses before a builtin and resumes a nested call
   matches the interpreter after every charged unit
   keeps globals across main restarts
@@ -1399,18 +1607,17 @@ crystal run ci.cr -- --with-wasmer</code></pre>
   pauses a loop that calls no builtins
   returns zero for division and modulo by zero
   matches stepwise battles for every compilable bundled robot
-Finished in 16.09 seconds
+...
+Finished in 24.33 seconds
 8 examples, 0 failures, 0 errors, 0 pending
+Compiling examples/sniper.cr
 Module size: 16817 bytes
+Compiling examples/sniper.cr
 1174
+Compiling examples/counter.cr
 Module size: 10703 bytes
-790
-...
-145 examples, 0 failures, 0 errors, 18 pending
-== ci.cr: all green (with wasm32)
-...
-145 examples, 0 failures, 0 errors, 13 pending
-== ci.cr: all green (with wasmer)</code></pre>
+Compiling examples/counter.cr
+790</code></pre>
 </div>
 
 </section>
@@ -1419,24 +1626,33 @@ Module size: 10703 bytes
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/33d67dd0d7b3e127dfa919ab88e10a9bbb08d089" data-subject="Compiled robots fight in the browser">33d67dd</a></p>
 <p>The last step wires it up. <code>crystal-robots.wasm</code> compiles each robot in resumable mode and asks the page for a fresh copy of that robot's module per battle. Each copy's builtins (<code>scan</code>, <code>drive</code>, <code>cannon</code> and the rest) call back into <code>crystal-robots.wasm</code> to act on that robot's own place on the battlefield, and the battlefield steps each robot by calling its <code>step()</code>. Battles run in a Web Worker, where the robot modules are compiled ahead of time. A robot the resumable emitter can't handle falls back to the interpreter on its own, and the legend says which way each robot ran.</p>
 <p>One linking detail is worth a sentence. The quick way to let the Crystal code call functions the page provides is a linker flag that turns every unresolved symbol into an import, which would also quietly turn any real linking mistake into a failure at run time. Declaring just those three functions as coming from a named import module (<code>crd_host</code>) keeps the linker strict.</p>
-<p>Sixty seeded battles and a full eight-robot tournament now come out byte-for-byte identical compiled and interpreted, and the compiled robots are the faster of the two.</p>
+<p>Sixty seeded battles and a full eight-robot tournament now come out byte-for-byte identical compiled and interpreted. The spec also times one four-robot battle of 60,000 cycles both ways; in the run below the compiled robots took 199 ms and the interpreter 349 ms.</p>
 <div class="diff-view" data-diff="c-compiled-robots-fight-in-the-browser"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/33d67dd0d7b3e127dfa919ab88e10a9bbb08d089">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 33d67dd
-crystal spec -Dcrd_wasm32 spec/wasm32_compiled_spec.cr -v
-node -e '...WebAssembly.Module.imports(site/crystal-robots.wasm), minus wasi...'
 crystal run ci.cr -- --with-wasm32
+crystal spec -Dcrd_wasm32 spec/wasm32_compiled_spec.cr -v
+node -e 'WebAssembly.compile(require("fs").readFileSync("site/crystal-robots.wasm")).then((m) =&gt; console.log(WebAssembly.Module.imports(m).filter((i) =&gt; i.module !== "wasi_snapshot_preview1").map((i) =&gt; `${i.module}.${i.name}`).join(" ")))'
 crystal run ci.cr -- --with-wasmer</code></pre>
-<p class="cmd-note">The Node command in this commit’s message inspects the browser module’s imports. Look for the compiled battle spec to pass and the compiled timing to be lower.</p>
+<p class="cmd-note">The CI wasm32 run builds <code>site/crystal-robots.wasm</code>, which the compiled-battle spec and the Node line both read. Look for the compiled battle spec to pass. In this run the compiled robots took 199 ms against the interpreter's 349 ms; that speedup is this run's result, not what the spec checks. The spec's own timing limit only fails if the compiled battle takes more than twice as long as the interpreted one.</p>
+<p class="cmd-note">The Node line lists what the module imports, leaving out the standard WASI functions (<code>wasi_snapshot_preview1</code>). Look for exactly the three <code>crd_host</code> functions: nothing else was left for the page to supply, so the linker stayed strict.</p>
+<p class="cmd-note">The CI pending counts include the headless browser checks; this machine had no browser.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>browser compiled robots
-compiled 143 ms; interpreter 201 ms for the 4-robot 60,000-cycle battle
-  matches interpreted battles and a full tournament, falls back per robot, and stays within the timing budget
-1 examples, 0 failures, 0 errors, 0 pending
-146 examples, 0 failures, 0 errors, 18 pending
+<pre class="output"><code>...
+146 examples, 0 failures, 0 errors, 21 pending
+...
 == ci.cr: all green (with wasm32)
-145 examples, 0 failures, 0 errors, 13 pending
+browser compiled robots
+  ...compiled 199 ms; interpreter 349 ms for the 4-robot 60,000-cycle battle
+  matches interpreted battles and a full tournament, falls back per robot, and stays within the timing budget
+
+Finished in 37.95 seconds
+1 examples, 0 failures, 0 errors, 0 pending
+crd_host.robot_new crd_host.robot_step crd_host.robot_error
+...
+145 examples, 0 failures, 0 errors, 14 pending
+...
 == ci.cr: all green (with wasmer)</code></pre>
 </div>
 
@@ -1448,16 +1664,54 @@ compiled 143 ms; interpreter 201 ms for the 4-robot 60,000-cycle battle
 <div class="diff-view" data-diff="c-plain-language-for-first-time-programmer"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/f499967faed630aea133a633eef86d2a41c3c6c8">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
-<pre><code>git checkout f499967
-PATH=&lt;everything but node&gt; crystal spec
-crystal run ci.cr -- --with-wasm32
-crystal run ci.cr -- --with-wasmer</code></pre>
-<p class="cmd-note">The altered <code>PATH</code> check runs without Node available. Look for the ordinary specs to pass, then the browser build to finish green.</p>
+<pre><code>git checkout f499967^
+nonode=$(mktemp -d)
+echo "$PATH" | tr : '\n' | while IFS= read -r d; do for f in "$d"/*; do [ "${f##*/}" = node ] || [ -e "$nonode/${f##*/}" ] || ln -s "$f" "$nonode/"; done; done
+PATH=$nonode command -v crystal
+PATH=$nonode command -v chromium-browser
+PATH=$nonode command -v node || echo "node is hidden"
+PATH=$nonode crystal spec spec/editor_gutter_spec.cr
+git checkout f499967
+PATH=$nonode crystal spec spec/editor_gutter_spec.cr
+crystal spec spec/editor_gutter_spec.cr
+rm -r "$nonode"
+CHROMIUM_BIN=/nonexistent crystal run ci.cr -- --with-wasm32
+CHROMIUM_BIN=/nonexistent crystal run ci.cr -- --with-wasmer</code></pre>
+<p class="cmd-note">The test that assumed Node is the editor gutter check: before this commit it ran whenever it found a browser, then tried to start <code>node</code>. To see that, you need a browser the spec can find (Chrome or Chromium, as in the landing step) and Node hidden.</p>
+<p class="cmd-note"><code>mktemp -d</code> makes an empty temporary folder. The next line splits your PATH at its colons and fills the folder with links to every program in those folders except <code>node</code> (<code>${f##*/}</code> is a file's name without its folder). Writing <code>PATH=$nonode</code> in front of a command makes that folder its whole PATH, the list of folders the shell searches for programs, and the three <code>command -v</code> lines check it: <code>crystal</code> and the browser are still found, and <code>node</code> is not. (Use the name of your browser, such as <code>chromium</code> or <code>google-chrome</code>, in the second check.) Look for the gutter check to fail with an error at the commit before (it tries to start <code>node</code>), to be pending after the fix, and to pass once Node is back.</p>
+<p class="cmd-note">The gutter runs were made with Chromium 149, as in the landing step. <code>CHROMIUM_BIN=/nonexistent</code> in front of the two CI runs names a browser that doesn't exist, so every headless browser check in them is pending, as it was on this post's machine with no browser. Every browser spec at this commit reads <code>CHROMIUM_BIN</code> first.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>145 examples, 0 failures, 0 errors, 34 pending
-146 examples, 0 failures, 0 errors, 18 pending
+<pre class="output"><code>/tmp/tmp.NbljMk/crystal
+/tmp/tmp.NbljMk/chromium-browser
+node is hidden
+E
+
+Failures:
+
+  1) site/editor gutter (headless) never soft-wraps a line and keeps the gutter's scrollTop synced to the textarea's
+
+       Error executing process: 'node': No such file or directory (File::NotFoundError)
+...
+1 examples, 0 failures, 1 errors, 0 pending
+...
+*
+
+Pending:
+  site/editor gutter (headless) never soft-wraps a line and keeps the gutter's scrollTop synced to the textarea's (needs node and a browser: CHROMIUM_BIN, chromium, chromium-browser, google-chrome or google-chrome-stable)
+
+Finished in 142 microseconds
+1 examples, 0 failures, 0 errors, 1 pending
+.
+
+Finished in 2.55 seconds
+1 examples, 0 failures, 0 errors, 0 pending
+...
+146 examples, 0 failures, 0 errors, 21 pending
+...
 == ci.cr: all green (with wasm32)
-145 examples, 0 failures, 0 errors, 13 pending
+...
+145 examples, 0 failures, 0 errors, 14 pending
+...
 == ci.cr: all green (with wasmer)</code></pre>
 </div>
 
@@ -1474,11 +1728,11 @@ crystal run ci.cr -- --with-wasmer</code></pre>
 <h2><span class="chapter-number">Chapter 10 · </span>Room for bigger tournaments</h2>
 <p>Chapter 9 ended with robots fighting as WebAssembly in the browser. This chapter is about what happened when they were asked to fight a lot: whole tournaments, long battles, robots close to the size limit. Crystal's WebAssembly build has three limits that the ordinary program never meets. <code>raise</code>, the usual way to report an error, stops the whole module, so nothing can catch it. Fibers, which the ordinary battlefield uses to take turns, can't be trusted. And memory is never given back: everything a battle allocates stays allocated until the page or request is done. The host that will run crystal-robots as an app on the server allows 128 MiB per request. A six-robot tournament round was using 450 MiB.</p>
 <p>The fixes all share one rule, the one that has run through this story since A.13: when there are two ways to run a robot, they must agree. Every change below was checked by running the same battles both ways and comparing every frame.</p>
-<p>The same work also made the self-hosted web app (see the appendix) run as WebAssembly, every page compared with the native one. That part of the code stays out of this story.</p>
+<p>The same work also made the self-hosted web app, the version of crystal-robots a Fossil server runs, work as WebAssembly, with every page compared against the native one. That part of the code stays out of this story.</p>
 <section class="commit" id="c-step-path-matches-the-fiber-path-top-l">
 <h3>Two ways of running a battle, held to the same result</h3>
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/d6816aa034243c0670a66b429eff82af24c40bcc" data-subject="Step path matches the fiber path: top-level code reruns on restart, no raise on a literal or tan">d6816aa</a></p>
-<p>The battlefield has two ways to run a match. The original, <code>Field#run</code>, gives each robot a fiber and lets the robots take turns one cycle at a time. The browser build can't use fibers, so it has a second, <code>Field#run_stepwise</code>, which calls each robot's <code>step</code> once per cycle. A review of the first server-side use of the step path found two places where they gave different matches. A robot's top-level code (lines outside <code>main</code>) ran only once on the step path, but on every restart on the fiber path. And two robot mistakes, a number too big for a 32-bit integer and <code>tan</code> of 90 degrees, raised an error, which on WebAssembly stops everything.</p>
+<p>The battlefield has two ways to run a match. The original, <code>Field#run</code> (Crystal's way to write the <code>run</code> method of the <code>Field</code> class), gives each robot a fiber and lets the robots take turns one cycle at a time. The browser build can't use fibers, so it has a second, <code>Field#run_stepwise</code>, which calls each robot's <code>step</code> once per cycle. A review of the first server-side use of the step path found two places where they gave different matches. A robot's top-level code (lines outside <code>main</code>) ran only once on the step path, but on every restart on the fiber path. And two robot mistakes, a number too big for a 32-bit integer and <code>tan</code> of 90 degrees, raised an error, which on WebAssembly stops everything.</p>
 <p>The fix is less interesting than the test that came with it. <code>spec/step_parity_spec.cr</code> runs every 2-, 3- and 4-robot group of the example robots both ways, at two seeds, and requires the winner, the cycle count, every recorded frame, and each robot's position, damage, error, restarts and printed output to be identical. One side effect is visible to players: browser battles now rerun top-level code on restart, the same as the command line.</p>
 <div class="diff-view" data-diff="c-step-path-matches-the-fiber-path-top-l"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/d6816aa034243c0670a66b429eff82af24c40bcc">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
@@ -1537,10 +1791,10 @@ crystal run ci.cr -- --with-wasm32</code></pre>
 
 </section>
 <section class="commit" id="c-lexer-matches-in-place-parsing-no-long">
-<h3>The lexer stops copying the program</h3>
+<h3>The tokenizer stops copying the program</h3>
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/20a104c8b0f4b1effe199c3203d10dbe7f29fb97" data-subject="Lexer matches in place: parsing no longer copies the rest of the source per token">20a104c</a></p>
 <p>With battles fixed, one more case was still too big: a browser tournament of eight different robots, each close to the 20,000-character limit, used 676 MiB. Battles were no longer the problem; reading the robots was.</p>
-<p>The lexer finds each token by matching its patterns against “the rest of the program”, and it made that rest by copying it: <code>text[pos..]</code>, once per token. A robot with a thousand tokens copied itself a thousand times, each copy a little shorter. That is quadratic: parsing one robot of 10,330 characters allocated 26.5 MiB. The fix is a small change to the patterns. They start with <code>\G</code> (“match exactly here”) instead of <code>\A</code> (“match at the start of the string”), and are matched at an offset in the original text, so nothing is copied. Parsing that robot now takes 1.5 MiB, and the eight-robot tournament ends at 15.8 MiB.</p>
+<p>The tokenizer, chapter 1's first pass, finds each token by matching its patterns against “the rest of the program”, and it made that rest by copying it: <code>text[pos..]</code>, once per token. A robot with a thousand tokens copied itself a thousand times, each copy a little shorter. That is quadratic: parsing one robot of 10,330 characters allocated 26.5 MiB. The fix is a small change to the patterns. They start with <code>\G</code> (“match exactly here”) instead of <code>\A</code> (“match at the start of the string”), and are matched at an offset in the original text, so nothing is copied. Parsing that robot now takes 1.5 MiB, and the eight-robot tournament ends at 15.8 MiB.</p>
 <p>A bug like this hides well in a program that frees memory, because the copies are thrown away right after use. It took a platform that never frees to make it visible.</p>
 <div class="diff-view" data-diff="c-lexer-matches-in-place-parsing-no-long"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/20a104c8b0f4b1effe199c3203d10dbe7f29fb97">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
@@ -1558,7 +1812,7 @@ crystal run ci.cr -- --with-wasm32</code></pre>
 <section class="chapter" id="next">
 <h2>What’s next</h2>
 <p>The language is still a careful subset: whole numbers only, no lists, one robot per file. CROBOTS robots fought on a text screen; these fight in an SVG arena, but the arena could do much more with sound, trails and slow motion. The two placeholder back ends from U.2, Crystal source and RISC-V, are still waiting. And the multipass parser could teach more than it does: the plan has long included drawing the interpreter's walk through a program as a diagram.</p>
-<p>The repository also carries a self-hosted web version and a hardware badge interface, outside this story.</p>
+<p>The repository also carries a self-hosted web version and <code>src/badge</code>, which runs a battle for a handheld hardware badge, publishing the robots' status and taking commands such as stop and resume, outside this story.</p>
 </section>
 <section class="chapter" id="credits">
 <h2>Credits</h2>
@@ -1569,6 +1823,69 @@ crystal run ci.cr -- --with-wasm32</code></pre>
 <li>Jason Kridner, who started crystal-robots, designed the parser, and steered every phase.</li>
 </ul>
 <p>Keep going: the <a href="../manual/">manual</a> has the full rules and every robot command, and the <a href="https://github.com/jadonk/crystal-robots">repository</a> has everything else.</p>
+</section>
+<section id="reading-crystal" class="crystal-primer">
+<h2>Appendix A: Reading Crystal</h2>
+<p>Crystal is the language used to build this project. These small shapes are enough to follow the changes above. A <em>spec</em> is a test: a small program that checks an expected result.</p>
+<div id="crystal-require"><h3>Bring in a file: <code>require</code></h3><pre><code>require "./compiler/parser"</code></pre><p>Use code written in another file.</p></div>
+<div id="crystal-def"><h3>Name an action: <code>def … end</code></h3><pre><code>def double(n)
+  n + n
+end</code></pre><p>Give a group of steps a name so it can be used again.</p></div>
+<div id="crystal-class"><h3>Group code: <code>class</code> and <code>module</code></h3><pre><code>module Compiler
+  class Parser
+  end
+end</code></pre><p>A module groups related names; a class describes an object that can hold data and actions.</p></div>
+<div id="crystal-instance"><h3>Keep a value: <code>@name</code></h3><pre><code>@program = program</code></pre><p>The <code>@</code> keeps a value with one object for later use.</p></div>
+<div id="crystal-type"><h3>Say what kind of value: <code>: Int32</code></h3><pre><code>def add(n : Int32) : Int32</code></pre><p><code>Int32</code> means a whole number stored in 32 bits; the marks say what kind comes in and goes out.</p></div>
+<div id="crystal-block"><h3>Repeat steps for each item: <code>do |x| … end</code></h3><pre><code>numbers.each do |x|
+  puts x
+end</code></pre><p>Run the indented steps once for each item, calling the current item <code>x</code>.</p></div>
+<div id="crystal-interpolation"><h3>Put a value in text: <code>#{x}</code></h3><pre><code>puts "robot #{name}"</code></pre><p>Crystal replaces <code>#{name}</code> with the current value of <code>name</code>.</p></div>
+<div id="crystal-symbol"><h3>Use a label: <code>:name</code></h3><pre><code>mode = :trace</code></pre><p>A symbol is a short, fixed label used to choose a case or name a rule.</p></div>
+<div id="crystal-spec"><h3>Check a result: <code>describe</code>, <code>it</code>, <code>should</code></h3><pre><code>describe "addition" do
+  it "adds" do
+    (2 + 3).should eq(5)
+  end
+end</code></pre><p>These group a test, name what it checks, and say what answer is expected.</p></div>
+<div id="crystal-bytes"><h3>Write bytes: <code>Bytes[…]</code></h3><pre><code>Bytes[0x00, 0x61]</code></pre><p>Bytes are small numbers written directly into a file; <code>0x</code> marks a number written in base 16.</p></div>
+<div id="crystal-channel"><h3>Pass a turn: <code>Channel</code></h3><pre><code>ready.send(nil)
+ready.receive</code></pre><p>One task sends a signal and another waits to receive it before continuing.</p></div>
+<div id="reading-javascript"><h3>Reading JavaScript</h3><p>The browser pages use JavaScript to connect buttons, robot code and WebAssembly. These are the shapes used in the changes above.</p><pre><code>import { run } from "./wasi-shim.js";
+export const ready = async (source) =&gt; {
+  const button = document.querySelector("#run");
+  const result = await run(source);
+  button.textContent = result.status;
+};</code></pre><p><code>import</code> brings in a named action; <code>export</code> lets another file use one. <code>const</code> gives a value a name, and <code>=&gt;</code> names the input to a short function. <code>async</code> allows <code>await</code> to wait for work such as loading a module. <code>document.querySelector</code> finds an element on the page; <code>textContent</code> changes the words it shows.</p></div>
+</section>
+<section id="words" class="words-glossary">
+<h2>Appendix B: Words you’ll see</h2>
+<dl>
+<dt id="word-compiler">Compiler</dt><dd>A program that turns a robot’s code into instructions another machine can run.</dd>
+<dt id="word-parser">Parser</dt><dd>The part of the compiler that groups the robot’s words and symbols into meaningful pieces.</dd>
+<dt id="word-emitter">Emitter</dt><dd>The part of the compiler that writes runnable instructions from those pieces.</dd>
+<dt id="word-webassembly">WebAssembly</dt><dd>A portable format for instructions that a browser or another runner can execute.</dd>
+<dt id="word-instruction">Instruction</dt><dd>One small action, such as adding numbers or calling a function, that a runner understands.</dd>
+<dt id="word-the-stack">The stack</dt><dd>A pile of working values where instructions take numbers from the top and put answers back.</dd>
+<dt id="word-host">Host</dt><dd>The code outside a robot program that provides arena actions such as scanning and driving.</dd>
+<dt id="word-interpreter">Interpreter</dt><dd>A program that follows a robot’s steps directly instead of writing a WebAssembly file first.</dd>
+<dt id="word-test-spec">Test/spec</dt><dd>A small program that checks whether another part of the project gives an expected answer.</dd>
+<dt id="word-commit">Commit</dt><dd>A saved step in the project’s history that you can open and try.</dd>
+<dt id="word-cycle">Cycle</dt><dd>One measured unit of work a robot spends while it takes its turn.</dd>
+<dt id="word-battlefield-physics">Battlefield physics</dt><dd>The rules for how robots speed up, turn, move and collide.</dd>
+<dt id="word-seed">Seed</dt><dd>A starting number for random choices; using it again repeats the same match setup.</dd>
+<dt id="word-channel">Channel</dt><dd>A one-place mailbox that lets one running task wait for another.</dd>
+<dt id="word-tournament-pool">Tournament pool</dt><dd>A small group in which each robot fights every other robot.</dd>
+<dt id="word-bracket">Bracket</dt><dd>Rounds where winners advance and other robots leave the tournament.</dd>
+<dt id="word-ci">CI</dt><dd>Continuous integration: one repeatable command that builds and checks a project.</dd>
+<dt id="word-browser">Browser</dt><dd>The program that opens web pages and runs their JavaScript, such as Chrome or Firefox.</dd>
+<dt id="word-web-page">Web page</dt><dd>A document a browser opens; its buttons and code can let you write and run robots.</dd>
+<dt id="word-wasi">WASI</dt><dd>A small set of operating-system services a WebAssembly program can ask its host to provide.</dd>
+<dt id="word-worker">Worker</dt><dd>JavaScript that runs separately so a long battle does not freeze the page.</dd>
+<dt id="word-github-pages">GitHub Pages</dt><dd>A service that publishes the project’s web pages from files on GitHub.</dd>
+<dt id="word-workflow">Workflow</dt><dd>A list of build and publishing steps GitHub runs after a chosen event.</dd>
+<dt id="word-frame">Frame</dt><dd>One recorded picture of a battle at a particular cycle.</dd>
+<dt id="word-resumable">Resumable</dt><dd>A program that can stop after one turn, remember its place and continue on the next.</dd>
+</dl>
 </section>
     </article>
   </main>

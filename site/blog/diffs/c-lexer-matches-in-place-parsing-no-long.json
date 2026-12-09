@@ -416,7 +416,7 @@
         }
       ],
       "line_notes": {
-        "m = regex.match(text, pos)": "pos is how far the lexer has read; the pattern looks only there."
+        "m = regex.match(text, pos)": "pos is how far the tokenizer has read; the pattern looks only there."
       }
     },
     {

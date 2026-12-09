@@ -1272,7 +1272,7 @@
           "after": 3,
           "note": "The match is made in the original text at the current position, so no copy is made.",
           "line_notes": {
-            "m = regex.match(text, pos)": "pos is how far the lexer has read; the pattern looks only there."
+            "m = regex.match(text, pos)": "pos is how far the tokenizer has read; the pattern looks only there."
           }
         },
         {
