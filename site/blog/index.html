@@ -162,9 +162,9 @@ Downloading archive from https://github.com/wasmerio/wasmer/releases/download/v4
 ...
 check: wasmer 4.4.0 installed successfully ✓
 ...
-I: Resolving dependencies
-I: Fetching https://github.com/naqvis/wasmer-crystal.git
-I: Installing wasmer (0.2.3)
+Resolving dependencies
+Fetching https://github.com/naqvis/wasmer-crystal.git
+Installing wasmer (0.2.3)
 ...
 
 Finished in <span class="vary">1.88 seconds</span>
@@ -965,15 +965,25 @@ scripts/ci.sh --with-wasmer</code></pre>
 <p class="cmd-note"><code>--with-wasmer</code> includes the compiled-robot specs in this one check command. Look for no failures or pending specs and the final green line.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>== shards install
+
 == bootstrap build
+...
 == check manifest.uuid
+
 == shards build
+...
 == wasmer 4.4.0
+...
 wasmer 4.4.0
+
 == crystal spec -Dwasmer
+...
 159 examples, 0 failures, 0 errors, 0 pending
+
 == crystal tool format --check
+
 == CLI smoke
+
 == ci.sh: all green (with wasmer)</code></pre>
 </div>
 
@@ -1086,6 +1096,7 @@ scripts/ci.sh --with-wasmer --with-wasm32</code></pre>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>...
 167 examples, 0 failures, 0 errors, 0 pending
+...
 == ci.sh: all green (with wasmer) (with wasm32)</code></pre>
 </div>
 
@@ -1140,9 +1151,13 @@ crystal run ci.cr -- --bogus-flag; echo "exit=$?"</code></pre>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>...
 == crystal spec -Dwasmer -Dcrd_wasm32
+...
 172 examples, 0 failures, 0 errors, 0 pending
+
 == crystal tool format --check
+
 == CLI smoke
+
 == ci.cr: all green (with wasmer) (with wasm32)
 unknown option: --bogus-flag
 exit=2</code></pre>
@@ -1402,9 +1417,13 @@ crystal run ci.cr -- --with-wasmer</code></pre>
 <p class="cmd-note">The manual spec checks its examples with the real parser. Look for four passing examples.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>4 examples, 0 failures, 0 errors, 0 pending
+...
 121 examples, 0 failures, 0 errors, 10 pending
+...
 == ci.cr: all green (with wasm32)
+...
 121 examples, 0 failures, 0 errors, 7 pending
+...
 == ci.cr: all green (with wasmer)</code></pre>
 </div>
 
@@ -1753,6 +1772,7 @@ crystal run ci.cr -- --with-wasm32</code></pre>
   fails a robot the same way for a literal outside Int32 and an overflowing tan
 ...
 228 examples, 0 failures, 0 errors, 18 pending
+...
 == ci.cr: all green (with wasm32)</code></pre>
 </div>
 
@@ -1774,6 +1794,7 @@ crystal run ci.cr -- --with-wasm32</code></pre>
 <pre class="output"><code>4 examples, 0 failures, 0 errors, 0 pending
 ...
 236 examples, 0 failures, 0 errors, 18 pending
+...
 == ci.cr: all green (with wasm32)</code></pre>
 </div>
 
@@ -1791,6 +1812,7 @@ crystal run ci.cr -- --with-wasm32</code></pre>
 <p class="cmd-note">The compiled-against-interpreted check runs in Node as part of the WebAssembly build.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>245 examples, 0 failures, 0 errors, 18 pending
+...
 == ci.cr: all green (with wasm32)</code></pre>
 </div>
 
@@ -1809,6 +1831,7 @@ crystal run ci.cr -- --with-wasm32</code></pre>
 <p class="cmd-note">The new tournament case lives in <code>spec/wasm32_spec.cr</code> and runs only with <code>--with-wasm32</code>.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>246 examples, 0 failures, 0 errors, 18 pending
+...
 == ci.cr: all green (with wasm32)</code></pre>
 </div>
 

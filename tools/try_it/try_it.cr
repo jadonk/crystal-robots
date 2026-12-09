@@ -42,6 +42,8 @@
 #
 # Known limits (besides blocks.cr's): two runs of the same block at once
 # share WORK/ID and its log and spoil each other; run one try_it at a time.
+# Ctrl-C is not handled: it can leave a clone running (git runs in its own
+# process group) and WORK/ID behind; remove that folder by hand.
 
 require "file_utils"
 require "./blocks"
@@ -86,7 +88,9 @@ module TryIt
     wanted = %w[bin/sh usr/bin/git usr/bin/crystal usr/bin/shards usr/bin/node mnt tmp]
     wanted << "usr/bin/chromium-browser" if needs.includes?("browser")
     wanted << "usr/bin/curl" if needs.includes?("curl")
-    wanted.reject { |path| File.exists?(root / path) }.map { |path| (root / path).to_s }
+    # Not followed: an absolute link (/bin/sh -> /bin/busybox) points into
+    # the root, not at the host's file of that name.
+    wanted.reject { |path| File.info?(root / path, follow_symlinks: false) }.map { |path| (root / path).to_s }
   end
 
   def self.limit(needs : Array(String)) : Time::Span
@@ -190,9 +194,9 @@ module TryIt
     dir = work / block.id
     FileUtils.rm_rf(dir)
     clone = dir / "crystal-robots"
-    FileUtils.mkdir_p([dir / "home", dir / "tmp", work / "logs"])
     log_path = work / "logs" / "#{block.id}.log"
     begin
+      FileUtils.mkdir_p([dir / "home", dir / "tmp", work / "logs"])
       repo = env("TRY_IT_REPO", "https://github.com/jadonk/crystal-robots.git")
       git = run_limited(["git", "clone", "-q", repo, clone.to_s], 15.minutes, STDOUT, STDERR, group: true)
       return "git clone #{repo} #{git ? "failed" : "took over 15 minutes"}" unless git.try(&.success?)
