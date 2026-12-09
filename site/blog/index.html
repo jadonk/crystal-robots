@@ -1325,11 +1325,16 @@ first frame: [ [ '841.3', '570.1' ], [ '19.8', '297.4' ] ]</code></pre>
 <div class="tryit">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 9a342ee^
-node --version
-crystal spec spec/battle_playback_spec.cr
+wget -q https://unofficial-builds.nodejs.org/download/release/v20.18.1/node-v20.18.1-linux-x64-musl.tar.xz
+tar -xJf node-v20.18.1-linux-x64-musl.tar.xz
+node20=$PWD/node-v20.18.1-linux-x64-musl/bin
+PATH=$node20:$PATH node --version
+PATH=$node20:$PATH crystal spec spec/battle_playback_spec.cr
 git checkout 9a342ee
-crystal spec spec/battle_playback_spec.cr</code></pre>
-<p class="cmd-note">These two runs show the same spec before and after the one-line fix. <code>9a342ee^</code> means the commit just before <code>9a342ee</code>. The failure needs Node 20.18 or older first on your PATH; Node 20.19 and later, and 22.7 and later, work out on their own that the file is a module, so with them both runs pass. Look for the first run to fail on the import and the second to pass on the same old Node.</p>
+PATH=$node20:$PATH crystal spec spec/battle_playback_spec.cr
+node --version</code></pre>
+<p class="cmd-note">These two runs show the same spec before and after the one-line fix. <code>9a342ee^</code> means the commit just before <code>9a342ee</code>. The failure needs Node 20.18 or older: Node 20.19 and later, and 22.7 and later, work out on their own that the file is a module, so with this page's usual Node 24 both runs pass.</p>
+<p class="cmd-note">So the next three lines download Node 20.18.1 into the checkout and keep the path of its <code>bin</code> folder in <code>node20</code>. That download is the build for Alpine Linux, where these runs were made; other Linux systems use <code>node-v20.18.1-linux-x64.tar.xz</code> from <code>https://nodejs.org/dist/v20.18.1/</code>. Writing <code>PATH=$node20:$PATH</code> in front of a command puts the old Node first on the PATH for that one command only, so the last line shows your usual Node is back. Look for the first run to fail on the import and the second to pass on the same old Node.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>v20.18.1
 F
@@ -1338,7 +1343,8 @@ F
 ...
 1 examples, 1 failures, 0 errors, 0 pending
 ...
-1 examples, 0 failures, 0 errors, 0 pending</code></pre>
+1 examples, 0 failures, 0 errors, 0 pending
+v24.22.3</code></pre>
 </div>
 
 </section>
@@ -1647,21 +1653,43 @@ crd_host.robot_new crd_host.robot_step crd_host.robot_error
 <div class="diff-view" data-diff="c-plain-language-for-first-time-programmer"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/f499967faed630aea133a633eef86d2a41c3c6c8">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
-<pre><code>git checkout f499967
-nodedir=$(dirname "$(command -v node)")
-mkdir no-node-bin
-for f in "$nodedir"/*; do [ "${f##*/}" = node ] || ln -s "$f" no-node-bin/; done
-PATH=$(echo "$PATH" | sed "s#$nodedir#$PWD/no-node-bin#g") crystal spec
-rm -r no-node-bin
+<pre><code>git checkout f499967^
+nonode=$(mktemp -d)
+for d in $(echo "$PATH" | tr : ' '); do for f in "$d"/*; do [ "${f##*/}" = node ] || [ -e "$nonode/${f##*/}" ] || ln -s "$f" "$nonode/"; done; done
+PATH=$nonode command -v node || echo "node is hidden"
+PATH=$nonode crystal spec spec/editor_gutter_spec.cr
+git checkout f499967
+PATH=$nonode crystal spec spec/editor_gutter_spec.cr
+crystal spec spec/editor_gutter_spec.cr
+rm -r "$nonode"
 crystal run ci.cr -- --with-wasm32
 crystal run ci.cr -- --with-wasmer</code></pre>
-<p class="cmd-note">The middle lines hide Node from one command, to check the fixed test on a machine without it. They make a folder, <code>no-node-bin</code>, of links to every program in Node's folder except <code>node</code> itself (<code>${f##*/}</code> is a file's name without its folder), then run <code>crystal spec</code> with that folder in place of Node's on the PATH, the list of folders the shell searches for programs. Look for the ordinary specs to pass, with the Node specs pending instead of failing, then for both CI runs to finish green.</p>
-<p class="cmd-note">The CI pending counts include the headless browser checks; this machine had no browser.</p>
+<p class="cmd-note">The test that assumed Node is the editor gutter check: before this commit it ran whenever it found a browser, then tried to start <code>node</code>. To see that, you need a browser the spec can find (Chrome or Chromium, as in the landing step) and Node hidden.</p>
+<p class="cmd-note"><code>mktemp -d</code> makes an empty temporary folder. The <code>for</code> line fills it with links to every program on your PATH except <code>node</code> (<code>${f##*/}</code> is a file's name without its folder). Writing <code>PATH=$nonode</code> in front of a command makes that folder its whole PATH, the list of folders the shell searches for programs, so <code>command -v node</code> finds nothing. Look for the gutter check to fail with an error at the commit before (it tries to start <code>node</code>), to be pending after the fix, and to pass once Node is back.</p>
+<p class="cmd-note">The gutter runs were made with Chromium 149, as in the landing step. The CI runs were made without a browser, so their pending counts include the headless browser checks.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>...
-  site/battle-playback frame coordinates decodes moving robots and missiles into battlefield meters (no node binary on this machine)
+<pre class="output"><code>node is hidden
+E
+
+Failures:
+
+  1) site/editor gutter (headless) never soft-wraps a line and keeps the gutter's scrollTop synced to the textarea's
+
+       Error executing process: 'node': No such file or directory (File::NotFoundError)
 ...
-145 examples, 0 failures, 0 errors, 34 pending
+1 examples, 0 failures, 1 errors, 0 pending
+...
+*
+
+Pending:
+  site/editor gutter (headless) never soft-wraps a line and keeps the gutter's scrollTop synced to the textarea's (needs node and a browser: CHROMIUM_BIN, chromium, chromium-browser, google-chrome or google-chrome-stable)
+
+Finished in 122 microseconds
+1 examples, 0 failures, 0 errors, 1 pending
+.
+
+Finished in 2.66 seconds
+1 examples, 0 failures, 0 errors, 0 pending
 ...
 146 examples, 0 failures, 0 errors, 21 pending
 ...
