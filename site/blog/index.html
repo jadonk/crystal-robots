@@ -140,13 +140,14 @@ crystal-robots 0.0.1: nothing to do yet</code></pre>
 <p class="code-label">Try it</p>
 <pre><code>git checkout 27a3ab6
 crystal spec
-git show a9d012a:scripts/install_wasmer.sh | sh -s v4.4.0
-source ~/.wasmer/wasmer.sh
+git show a9d012a:scripts/install_wasmer.sh | WASMER_DIR=$HOME/.wasmer sh -s v4.4.0
+export WASMER_DIR=$HOME/.wasmer
+. "$WASMER_DIR/wasmer.sh"
 shards install
 crystal spec -Dwasmer</code></pre>
 
 <p class="cmd-note">The first <code>crystal spec</code> shows the add-function test as pending.</p>
-<p class="cmd-note">The next two lines install wasmer 4.4.0 once, into <code>~/.wasmer</code>. The installer is the project's own, taken from a later commit (<code>a9d012a</code>) with <code>git show</code>, so you don't have to change commits to get it. It also adds a line to your shell's startup file, so new terminals find wasmer too. <code>source</code> sets <code>WASMER_DIR</code> in this terminal now.</p>
+<p class="cmd-note">The next line installs wasmer 4.4.0 once, into <code>~/.wasmer</code>; setting <code>WASMER_DIR</code> in front of it names that folder even if your shell already had another one set. The installer is the project's own, taken from a later commit (<code>a9d012a</code>) with <code>git show</code>, so you don't have to change commits to get it. It also adds a line to your shell's startup file, so new terminals find wasmer too. <code>export</code> sets <code>WASMER_DIR</code> for this terminal, and <code>.</code> (a dot: run this file in the current shell) loads the installer's settings, which put the <code>wasmer</code> command on your PATH.</p>
 <p class="cmd-note"><code>shards install</code> fetches the Crystal binding for wasmer into <code>lib/</code>. <code>-Dwasmer</code> turns on the tests that run the WebAssembly output in wasmer. Look for the pending test to pass, with no failures. Every later <code>-Dwasmer</code> step uses this same setup.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>..*
@@ -154,18 +155,19 @@ crystal spec -Dwasmer</code></pre>
 Pending:
   CrystalRobots::Compiler::WASM_Emitter runs a hand-assembled add function (run with -Dwasmer)
 
-Finished in 2.74 seconds
+Finished in 2.51 seconds
 3 examples, 0 failures, 0 errors, 1 pending
 ...
 Downloading archive from https://github.com/wasmerio/wasmer/releases/download/v4.4.0/wasmer-linux-musl-amd64.tar.gz
 ...
 check: wasmer 4.4.0 installed successfully ✓
 ...
+I: Resolving dependencies
+I: Fetching https://github.com/naqvis/wasmer-crystal.git
 I: Installing wasmer (0.2.3)
-I: Writing shard.lock
 ...
 
-Finished in 1.89 seconds
+Finished in 1.88 seconds
 3 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
@@ -509,20 +511,25 @@ bin/crystal-robots -i b2.cr</code></pre>
 crystal spec -v -Dwasmer</code></pre>
 <p class="cmd-note">Look for tests that accept a top-level constant and a bare call to a function with no arguments, in the checker, the interpreter, the parser and the compiled WebAssembly.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>...
-CrystalRobots::Compiler::Checker
+<pre class="output"><code>CrystalRobots::Compiler::Checker
 ...
   allows a plain top-level assignment as an implicit global constant
   allows a bare call to a zero-argument function
 ...
+CrystalRobots::Compiler::Interpreter
+...
   treats a plain top-level assignment as an implicit global, and calls a zero-arg function bare
 ...
+CrystalRobots::Compiler::Parser
+...
   parses a plain top-level assignment and a bare zero-argument call
+...
+CrystalRobots::Compiler::WASM_Emitter
 ...
   treats a plain top-level assignment as an implicit global constant
   calls a zero-argument user function without parens
 ...
-Finished in 19.26 seconds
+Finished in 1:13 minutes
 77 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
 
