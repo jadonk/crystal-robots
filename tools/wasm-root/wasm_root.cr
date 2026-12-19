@@ -10,6 +10,8 @@
 #                           # PACKAGES, from what Alpine serves today
 #   ./wasm_root make ROOT --reader        # the reader root, from
 #   ./wasm_root pin ROOT [ARCH] --reader  # toolchain-reader-ARCH.txt
+#   ./wasm_root make ROOT [--file-limit MiB]  # after make, name any file within
+#                           # HEADROOM_MIB of the patterns' file limit (256)
 #
 # The reader root (--reader) is the gate root plus READER: curl (the wasmer
 # installer that the blog's A.3 and the CI command's --with-wasmer run
@@ -107,7 +109,7 @@ module WasmRoot
     puts "seed: #{File.basename(url)} sha256 #{actual}, as pinned"
   end
 
-  def self.make(root : Path, reader = false) : Nil
+  def self.make(root : Path, reader = false, file_limit_mib = FILE_LIMIT_MIB) : Nil
     seed(root)
     pins = pins(HOST, reader)
     inbox = root / "var/cache/pinned"
@@ -141,6 +143,27 @@ module WasmRoot
       BrowserRootfs.run!(BrowserRootfs.enter(root, ["chromium-browser", "--version"]))
     end
     puts "wasm_root: #{pins.size} pinned packages in #{root}"
+    headroom(root, file_limit_mib)
+  end
+
+  # The largest file a run may write, in MiB: it must match limits.file_size
+  # in patterns/gate.md, patterns/stage-wasm.md and patterns/try-it.md
+  # (256M), which make a run that writes a bigger file fail.
+  FILE_LIMIT_MIB = 256
+  # How close to that limit a file may come before make warns.
+  HEADROOM_MIB = 8
+
+  # Warns, without failing, about every regular file in ROOT within
+  # HEADROOM_MIB of the limit (a bigger file would already have stopped make),
+  # so a package bump that nears it is seen before it breaks the runs.
+  def self.headroom(root : Path, limit_mib : Int32) : Nil
+    mib = 1024 * 1024
+    Dir.glob("#{root}/**/*", match: :dot_files).each do |path|
+      info = File.info?(path, follow_symlinks: false)
+      next unless info && info.file? && info.size > (limit_mib - HEADROOM_MIB).to_i64 * mib
+      size = info.size // mib
+      puts "wasm_root: #{Path[path].relative_to(root)}: #{size} MiB, #{limit_mib - size} MiB under the #{limit_mib} MiB file limit the patterns set"
+    end
   end
 
   # Asks apk, in a fresh root, what PACKAGES install today on `arch`, then
@@ -189,14 +212,20 @@ module WasmRoot
     puts "wasm_root: #{lines.size} pins written to #{path}"
   end
 
-  USAGE = "usage: wasm_root make ROOT [--reader] | pin ROOT [ARCH] [--reader]"
+  USAGE = "usage: wasm_root make ROOT [--reader] [--file-limit MiB] | pin ROOT [ARCH] [--reader]"
 
   def self.main(args : Array(String)) : Int32
     reader = args.includes?("--reader")
     args = args - ["--reader"]
+    # --file-limit MiB: the patterns' limits.file_size (FILE_LIMIT_MIB).
+    file_limit = FILE_LIMIT_MIB
+    if (at = args.index("--file-limit"))
+      file_limit = args[at + 1]?.try(&.to_i?).try { |n| n if n > HEADROOM_MIB } || abort("--file-limit needs a whole number of MiB above #{HEADROOM_MIB}\n#{USAGE}")
+      args = args[0, at] + args[(at + 2)..]
+    end
     root = args[1]? ? Path[args[1]].expand : abort(USAGE)
     case args.first?
-    when "make" then make(root, reader)
+    when "make" then make(root, reader, file_limit)
     when "pin"  then pin(root, args[2]? || HOST, reader)
     else             abort(USAGE)
     end
