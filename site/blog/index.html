@@ -1376,14 +1376,16 @@ esac
 node=node-v20.20.1-linux-$arch-musl
 wget -q https://unofficial-builds.nodejs.org/download/release/v20.20.1/$node.tar.gz
 echo "$sum  $node.tar.gz" | sha256sum -c - &amp;&amp; tar -xzf $node.tar.gz
-node20=$PWD/$node/bin
-PATH=$node20:$PATH node --version
-PATH=$node20:$PATH crystal spec spec/battle_playback_spec.cr
+mkdir -p node20
+printf 'Process.exec("%s/bin/node", ["--no-experimental-detect-module"] + ARGV)\n' "$PWD/$node" &gt; node.cr
+crystal build node.cr -o node20/node
+PATH=$PWD/node20:$PATH node --version
+PATH=$PWD/node20:$PATH crystal spec spec/battle_playback_spec.cr
 git checkout 9a342ee
-PATH=$node20:$PATH crystal spec spec/battle_playback_spec.cr
+PATH=$PWD/node20:$PATH crystal spec spec/battle_playback_spec.cr
 node --version</code></pre>
-<p class="cmd-note">These two runs show the same spec before and after the one-line fix. <code>9a342ee^</code> means the commit just before <code>9a342ee</code>. The failure needs Node 20.18 or older: Node 20.19 and later, and 22.7 and later, work out on their own that the file is a module, so with this page's usual Node 24 both runs pass.</p>
-<p class="cmd-note">So the next lines pick the download for your processor, fetch Node 20.20.1 into the checkout, check its SHA-256 and unpack it, and keep the path of its <code>bin</code> folder in <code>node20</code>. Writing <code>PATH=$node20:$PATH</code> in front of a command puts the old Node first on the PATH for that one command only, so the last line shows your usual Node is back. Look for the first run to fail on the import and the second to pass on the same old Node.</p>
+<p class="cmd-note">These two runs show the same spec before and after the one-line fix. <code>9a342ee^</code> means the commit just before <code>9a342ee</code>. When this commit was made, the Pages build's Node assumed the file was an old-style CommonJS module and failed; Node 20.19 and later, and 22.7 and later, work out on their own that it is an ES module, so with this page's usual Node 24 both runs pass.</p>
+<p class="cmd-note">So the next lines pick the download for your processor, fetch Node 20.20.1 into the checkout, check its SHA-256 and unpack it. Then they write a one-line Crystal program, <code>node.cr</code>, that starts that Node with <code>--no-experimental-detect-module</code> followed by whatever arguments it was given, and build it as <code>node</code> in a folder <code>node20</code>. The flag turns off the module syntax detection Node turned on in <a href="https://nodejs.org/en/blog/release/v20.19.0">Node 20.19.0</a>, which restores the behaviour the Pages build had when this commit was made. Writing <code>PATH=$PWD/node20:$PATH</code> in front of a command puts that Node first on the PATH for that one command only (the spec starts <code>node</code> itself, so it finds this one), and the last line shows your usual Node is back. Look for the first run to fail on the import and the second to pass on the same old Node.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>node-v20.20.1-linux-<span class="vary">x64</span>-musl.tar.gz: OK
 v<span class="vary">20.20.1</span>
