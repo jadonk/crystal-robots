@@ -934,8 +934,13 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     CrystalRobots::Web::WikiRobots.page_text(said, paths).should eq(
       "fossil sql: not a valid repository: <repository>; cannot write <work>/.fossil; " \
       "Error executing process: '<fossil>' (exit 1)")
-    # Only whole paths: a longer name that starts the same stays as it is.
-    CrystalRobots::Web::WikiRobots.page_text("/srv/fossil/robots.fossil-old", paths).should eq("/srv/fossil/robots.fossil-old")
+    # Paths are replaced wherever they occur: SQLite's files beside the
+    # repository, a path ending a sentence, and the repository's folder.
+    CrystalRobots::Web::WikiRobots.page_text("cannot open /srv/fossil/robots.fossil-journal", paths).should eq("cannot open <repository>-journal")
+    CrystalRobots::Web::WikiRobots.page_text("not a valid repository: /srv/fossil/robots.fossil.", paths).should eq("not a valid repository: <repository>.")
+    CrystalRobots::Web::WikiRobots.page_text("cannot write /srv/fossil/other.db", paths).should eq("cannot write <repository-folder>/other.db")
+    # A repository at the top of the tree leaves "/" alone.
+    CrystalRobots::Web::WikiRobots.layout("/r.fossil", "fossil").has_key?("/").should be_false
     # A plain `fossil` (found on PATH) is a word, not a path, and is kept.
     CrystalRobots::Web::WikiRobots.layout("/r.fossil", "fossil").has_key?("fossil").should be_false
   end

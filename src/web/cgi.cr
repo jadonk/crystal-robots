@@ -95,7 +95,7 @@ module CrystalRobots::Web
           return failed(page_text(e.message.to_s, layout(repository, program)))
         end
         paths = layout(repository, program)
-        paths[resolved] = "<repository>"
+        add_repository(paths, resolved)
         rows = fossil(program, ["sql", "--readonly", "-R", resolved, QUERY])
         return new(parse_rows(rows)) unless rows.is_a?(QueryError)
         log.puts "crystal-robots: saved robots: #{rows.message}"
@@ -107,23 +107,34 @@ module CrystalRobots::Web
     # instead: the repository as given and as resolved, Fossil's home folder
     # under each tmpfs it may use, and the fossil program when found by path.
     def self.layout(repository : String, program : String) : Hash(String, String)
-      paths = {repository => "<repository>"}
+      paths = {} of String => String
+      add_repository(paths, repository)
       resolved = File.realpath(repository) rescue nil
-      paths[resolved] = "<repository>" if resolved
+      add_repository(paths, resolved) if resolved
       TMPFS_PLACES.each { |place| paths[File.join(place, FOSSIL_HOME_NAME)] = "<work>" }
       paths[program] = "<fossil>" if program.includes?('/')
       paths
     end
 
+    # A repository's path as <repository>, and its folder as
+    # <repository-folder>, so SQLite's FILE-journal, -wal and -shm beside it,
+    # or any other file there, don't show either. A folder of "/" or "." is
+    # left alone: replacing it would take every slash or dot.
+    def self.add_repository(paths : Hash(String, String), repository : String) : Nil
+      paths[repository] = "<repository>"
+      folder = File.dirname(repository)
+      paths[folder] = "<repository-folder>" unless {"/", ".", ""}.includes?(folder)
+    end
+
     # A refusal as page viewers see it: Fossil's words and the exit status,
-    # with each path in `paths` replaced by its word (longest first, and only
-    # where the path ends: at the end, a "/", or a character no path here
-    # holds), then cut at STDERR_QUOTE characters, so the server's layout
-    # doesn't reach the page (How we build §5 keeps the words; the log keeps
-    # all of them).
+    # with each path in `paths` replaced by its word wherever it occurs,
+    # longest first (taking a little too much hides nothing; stopping at a
+    # guessed path end let "x.fossil-journal" and "x.fossil." through), then
+    # cut at STDERR_QUOTE characters, so the server's layout doesn't reach
+    # the page (How we build §5 keeps the words; the log keeps all of them).
     def self.page_text(message : String, paths : Hash(String, String)) : String
       text = paths.keys.sort_by { |path| -path.size }.reduce(message) do |shown, path|
-        shown.gsub(/#{Regex.escape(path)}(?=$|[\/\s:;,'"()])/, paths[path])
+        shown.gsub(path, paths[path])
       end
       text.size > STDERR_QUOTE ? text[0, STDERR_QUOTE] + " …" : text
     end
