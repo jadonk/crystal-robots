@@ -109,7 +109,7 @@ module WasmRoot
     puts "seed: #{File.basename(url)} sha256 #{actual}, as pinned"
   end
 
-  def self.make(root : Path, reader = false, file_limit_mib = FILE_LIMIT_MIB) : Nil
+  def self.make(root : Path, reader = false, file_limit_mib : Int32? = nil) : Nil
     seed(root)
     pins = pins(HOST, reader)
     inbox = root / "var/cache/pinned"
@@ -154,15 +154,33 @@ module WasmRoot
   HEADROOM_MIB = 8
 
   # Warns, without failing, about every regular file in ROOT within
-  # HEADROOM_MIB of the limit (a bigger file would already have stopped make),
-  # so a package bump that nears it is seen before it breaks the runs.
-  def self.headroom(root : Path, limit_mib : Int32) : Nil
-    mib = 1024 * 1024
-    Dir.glob("#{root}/**/*", match: :dot_files).each do |path|
-      info = File.info?(path, follow_symlinks: false)
-      next unless info && info.file? && info.size > (limit_mib - HEADROOM_MIB).to_i64 * mib
-      size = info.size // mib
-      puts "wasm_root: #{Path[path].relative_to(root)}: #{size} MiB, #{limit_mib - size} MiB under the #{limit_mib} MiB file limit the patterns set"
+  # HEADROOM_MIB of the limit (FILE_LIMIT_MIB, or --file-limit's), so a
+  # package bump that nears it is seen before it breaks the runs. Sizes are
+  # printed to a tenth of a MiB, and the room left is rounded down.
+  def self.headroom(root : Path, given_mib : Int32?) : Nil
+    limit_mib = given_mib || FILE_LIMIT_MIB
+    limit = given_mib ? "the --file-limit of #{limit_mib} MiB" : "the #{limit_mib} MiB file limit the patterns set"
+    each_file(root) do |path, bytes|
+      size = bytes / (1024.0 * 1024)
+      left = limit_mib - size
+      next if left > HEADROOM_MIB
+      room = left >= 0 ? "#{(left * 10).floor / 10} MiB under" : "over by #{(-left * 10).ceil / 10} MiB"
+      puts "wasm_root: #{path.relative_to(root)}: #{size.round(1)} MiB, #{room} #{limit}"
+    end
+  end
+
+  # Every regular file under DIR with its size in bytes, walking folders one
+  # by one (no glob, so the root's name can hold any characters) and never
+  # following a symlink.
+  def self.each_file(dir : Path, &block : Path, Int64 ->) : Nil
+    Dir.each_child(dir) do |name|
+      path = dir / name
+      info = File.info?(path, follow_symlinks: false) || next
+      if info.directory?
+        each_file(path, &block)
+      elsif info.file?
+        block.call(path, info.size)
+      end
     end
   end
 
@@ -215,14 +233,17 @@ module WasmRoot
   USAGE = "usage: wasm_root make ROOT [--reader] [--file-limit MiB] | pin ROOT [ARCH] [--reader]"
 
   def self.main(args : Array(String)) : Int32
-    reader = args.includes?("--reader")
-    args = args - ["--reader"]
-    # --file-limit MiB: the patterns' limits.file_size (FILE_LIMIT_MIB).
-    file_limit = FILE_LIMIT_MIB
+    # --file-limit MiB, for make only, once: the patterns' limits.file_size
+    # (FILE_LIMIT_MIB). Read before --reader is taken out, so a missing
+    # value can't borrow the next option.
+    file_limit = nil
     if (at = args.index("--file-limit"))
+      abort("--file-limit goes with make, once\n#{USAGE}") unless args.first? == "make" && args.count("--file-limit") == 1
       file_limit = args[at + 1]?.try(&.to_i?).try { |n| n if n > HEADROOM_MIB } || abort("--file-limit needs a whole number of MiB above #{HEADROOM_MIB}\n#{USAGE}")
       args = args[0, at] + args[(at + 2)..]
     end
+    reader = args.includes?("--reader")
+    args = args - ["--reader"]
     root = args[1]? ? Path[args[1]].expand : abort(USAGE)
     case args.first?
     when "make" then make(root, reader, file_limit)
