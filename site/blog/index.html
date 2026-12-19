@@ -1379,8 +1379,8 @@ archive = HTTP::Client.get("https://unofficial-builds.nodejs.org/download/releas
 abort "#{name}.tar.gz: SHA-256 does not match" unless Digest::SHA256.hexdigest(archive) == sha256
 puts "#{name}.tar.gz: OK"
 File.write("#{name}.tar.gz", archive)
-Process.run("tar", ["-xzf", "#{name}.tar.gz"])
-File.write("node.cr", %(Process.exec("#{Dir.current}/#{name}/bin/node", ["--no-experimental-detect-module"] + ARGV)\n))
+abort "tar failed" unless Process.run("tar", ["-xzf", "#{name}.tar.gz"], error: STDERR).success?
+File.write("node.cr", %(Process.exec(#{Path[Dir.current, name, "bin/node"].to_s.inspect}, ["--no-experimental-detect-module"] + ARGV)\n))
 END
 crystal run fetch_node.cr
 mkdir -p node20
