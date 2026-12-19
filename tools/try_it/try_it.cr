@@ -1,0 +1,301 @@
+# try_it: keeps the blog's "Try it" blocks true. For each block in
+# site/blog/index.html it clones the project at the block's commit, runs the
+# block's commands as written, and compares what they print with the block's
+# "What you'll see", allowing differences only where the page marks them
+# (tools/try_it/blocks.cr describes the marks and the matching rules).
+#
+#   crystal run tools/try_it/try_it.cr -- --list
+#   crystal run tools/try_it/try_it.cr -- [--only ID]... [--keep]
+#
+# Not part of ci.cr: a full run takes hours. spec/try_it_blocks_spec.cr, which
+# ci.cr runs, only checks that every block parses and its marks are well formed.
+#
+# Each block runs with /bin/sh (set -e unless data-fails) on a
+# pseudo-terminal, as a reader's terminal is, inside an Alpine root under
+# bwrap: the root read-only, the block's own folder (clone, HOME, /tmp)
+# writable at /mnt, its own PID namespace so nothing outlives it, with
+# nice -n 19 and ionice -c3. The folder WORK/ID is removed afterwards (--keep
+# leaves it); the output stays in WORK/logs/ID.log.
+#
+#   TRY_IT_REPO          what to clone (default the GitHub repository the blog
+#                        links; on x86-1, /workspace/cr.git)
+#   TRY_IT_ROOT          root for blocks without browser (default
+#                        $HOME/wasm-root, tools/wasm-root's pinned Alpine root)
+#   TRY_IT_BROWSER_ROOT  root for data-needs="browser" (default
+#                        $HOME/browser-rootfs; it must also hold git, crystal,
+#                        shards and node, as `ci_shims make` installs)
+#   TRY_IT_WORK          where clones and logs go (default $HOME/try-it-work;
+#                        never /tmp, which may be RAM)
+#   TRY_IT_MINUTES       time limit per block (default 60)
+#   TRY_IT_LONG_MINUTES  time limit for data-needs="long" (default 480)
+#
+# A block whose root lacks what it needs is reported as CAN'T RUN, naming the
+# missing file, not as a failure. Exit status: 1 if a block failed, else 2 if
+# one couldn't run, else 0.
+#
+# Blocks that need curl (A.3, the blocks continuing from it, and the CI runs
+# with --with-wasmer) report CAN'T RUN until a reader root exists. The pinned
+# wasm-root stays what the gate needs; a reader root would be wasm-root's
+# packages (tools/wasm-root/toolchain-*.txt) plus curl, pinned the same way,
+# given as TRY_IT_ROOT, and for browser blocks the same plus chromium as
+# TRY_IT_BROWSER_ROOT.
+#
+# Known limits (besides blocks.cr's): two runs of the same block at once
+# share WORK/ID and its log and spoil each other; run one try_it at a time.
+# Ctrl-C is not handled: it can leave a clone running (git runs in its own
+# process group) and WORK/ID behind; remove that folder by hand.
+
+require "file_utils"
+require "./blocks"
+
+lib LibPty
+  O_NOCTTY = 0o400 # Linux, x86_64 and aarch64
+  fun posix_openpt(flags : LibC::Int) : LibC::Int
+  fun grantpt(fd : LibC::Int) : LibC::Int
+  fun unlockpt(fd : LibC::Int) : LibC::Int
+  fun ptsname(fd : LibC::Int) : LibC::Char*
+end
+
+module TryIt
+  PAGE = File.expand_path("../../site/blog/index.html", __DIR__)
+  # Where the block's folder appears inside the root (Alpine's empty /mnt).
+  INSIDE = "/mnt"
+
+  def self.env(name : String, default : String) : String
+    (value = ENV[name]?) && !value.empty? ? value : default
+  end
+
+  def self.home : String
+    ENV["HOME"]? || abort("try_it: HOME is not set")
+  end
+
+  # What STEPS need together: a block needs what the blocks it continues
+  # from need.
+  def self.needs(steps : Array(Block)) : Array(String)
+    steps.flat_map(&.needs).uniq
+  end
+
+  def self.root_for(needs : Array(String)) : Path
+    if needs.includes?("browser")
+      Path[env("TRY_IT_BROWSER_ROOT", "#{home}/browser-rootfs")].expand
+    else
+      Path[env("TRY_IT_ROOT", "#{home}/wasm-root")].expand
+    end
+  end
+
+  # What ROOT lacks for NEEDS, as missing paths.
+  def self.missing(root : Path, needs : Array(String)) : Array(String)
+    wanted = %w[bin/sh usr/bin/git usr/bin/crystal usr/bin/shards usr/bin/node mnt tmp]
+    wanted << "usr/bin/chromium-browser" if needs.includes?("browser")
+    wanted << "usr/bin/curl" if needs.includes?("curl")
+    # Not followed: an absolute link (/bin/sh -> /bin/busybox) points into
+    # the root, not at the host's file of that name.
+    wanted.reject { |path| File.info?(root / path, follow_symlinks: false) }.map { |path| (root / path).to_s }
+  end
+
+  def self.limit(needs : Array(String)) : Time::Span
+    minutes = needs.includes?("long") ? env("TRY_IT_LONG_MINUTES", "480") : env("TRY_IT_MINUTES", "60")
+    (minutes.to_i? || abort("try_it: #{minutes.inspect} is not a number of minutes")).minutes
+  end
+
+  # Runs ARGV with these streams, killing it after LIMIT. The status, or nil
+  # when it was stopped. With GROUP, ARGV starts in its own process group
+  # (setsid; the child is no group leader, so setsid execs without forking)
+  # and the whole group is killed, so helpers such as git-remote-https go too.
+  def self.run_limited(argv : Array(String), limit : Time::Span, output : IO, error : IO, group = false) : Process::Status?
+    # setsid is required; main checks for it before any work directory exists.
+    argv = ["setsid"] + argv if group
+    process = Process.new(argv[0], argv[1..], input: Process::Redirect::Close, output: output, error: error)
+    exited = Channel(Process::Status).new(1)
+    spawn { exited.send(process.wait) }
+    select
+    when status = exited.receive
+      status
+    when timeout(limit)
+      if group
+        LibC.kill(-process.pid, Signal::KILL.value)
+      else
+        process.signal(Signal::KILL) rescue nil
+      end
+      exited.receive
+      nil
+    end
+  end
+
+  # Runs ARGV (with LIMIT) with a pseudo-terminal as its stdout and stderr, as
+  # a reader's terminal is (shards, for one, prints "I: " before each line
+  # only when it isn't), copying what it prints to LOG. The status, or nil
+  # when it was stopped.
+  def self.on_terminal(argv : Array(String), limit : Time::Span, log : IO) : Process::Status?
+    master = LibPty.posix_openpt(LibC::O_RDWR | LibPty::O_NOCTTY)
+    raise RuntimeError.from_errno("posix_openpt") if master < 0
+    reader = IO::FileDescriptor.new(master)
+    writer = nil
+    begin
+      raise RuntimeError.from_errno("grantpt") unless LibPty.grantpt(master) == 0
+      raise RuntimeError.from_errno("unlockpt") unless LibPty.unlockpt(master) == 0
+      slave = LibC.open(LibPty.ptsname(master), LibC::O_RDWR | LibPty::O_NOCTTY | LibC::O_CLOEXEC)
+      raise RuntimeError.from_errno("open pty") if slave < 0
+      writer = IO::FileDescriptor.new(slave)
+      done = Channel(Exception?).new(1)
+      spawn do
+        buffer = Bytes.new(4096)
+        failure = nil
+        begin
+          loop do
+            n = begin
+              reader.read(buffer)
+            rescue ex : IO::Error
+              # EIO is the end: every writer has closed the terminal.
+              raise ex unless ex.os_error == Errno::EIO
+              0
+            end
+            break if n == 0
+            log.write(buffer[0, n])
+          end
+        rescue ex
+          failure = ex
+        end
+        done.send(failure)
+      end
+      status = run_limited(argv, limit, writer, writer)
+      writer.close
+      # The PID namespace ends with the shell, so the terminal closes at once.
+      select
+      when failure = done.receive
+        raise failure if failure
+      when timeout(1.minute)
+        raise "the terminal stayed open a minute after the block ended"
+      end
+      status
+    ensure
+      writer.try(&.close) unless writer.try(&.closed?)
+      reader.close unless reader.closed?
+    end
+  end
+
+  # The line printed before each step's output.
+  def self.marker(block : Block) : String
+    "===== try_it: #{block.id} starts here ====="
+  end
+
+  # STEPS as one script: each step under set -e and pipefail (a failing
+  # command anywhere in a pipeline counts) unless it is data-fails.
+  def self.script(steps : Array(Block)) : String
+    steps.join { |step| "#{step.fails? ? "set +e +o pipefail" : "set -e -o pipefail"}\necho '#{marker(step)}'\n#{step.commands}\n" }
+  end
+
+  # Runs STEPS (earlier blocks, then BLOCK) in one shell in a fresh clone;
+  # nil when BLOCK's output matches and it exits as it should, else why not.
+  def self.run(block : Block, steps : Array(Block), work : Path, keep : Bool) : String?
+    needs = needs(steps)
+    root = root_for(needs)
+    limit = limit(needs)
+    dir = work / block.id
+    FileUtils.rm_rf(dir)
+    clone = dir / "crystal-robots"
+    log_path = work / "logs" / "#{block.id}.log"
+    begin
+      FileUtils.mkdir_p([dir / "home", dir / "tmp", work / "logs"])
+      repo = env("TRY_IT_REPO", "https://github.com/jadonk/crystal-robots.git")
+      git = run_limited(["git", "clone", "-q", repo, clone.to_s], 15.minutes, STDOUT, STDERR, group: true)
+      return "git clone #{repo} #{git ? "failed" : "took over 15 minutes"}" unless git.try(&.success?)
+      git = run_limited(["git", "-C", clone.to_s, "checkout", "-q", steps.first.commit], 5.minutes, STDOUT, STDERR, group: true)
+      return "git checkout #{steps.first.commit} failed (is it in #{repo}?)" unless git.try(&.success?)
+      File.write(dir / "commands.sh", script(steps))
+      argv = [] of String
+      argv.concat(["nice", "-n", "19"]) if Process.find_executable("nice")
+      argv.concat(["ionice", "-c3"]) if Process.find_executable("ionice")
+      argv.concat(["bwrap", "--unshare-user", "--uid", "0", "--gid", "0",
+                   "--unshare-pid", "--die-with-parent",
+                   "--ro-bind", root.to_s, "/",
+                   "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/dev/shm",
+                   "--bind", dir.to_s, INSIDE,
+                   "--bind", (dir / "tmp").to_s, "/tmp",
+                   "--clearenv",
+                   "--setenv", "HOME", "#{INSIDE}/home",
+                   "--setenv", "PATH", "/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                   "--chdir", "#{INSIDE}/crystal-robots",
+                   "--", "/bin/sh", "#{INSIDE}/commands.sh"])
+      status = File.open(log_path, "w") { |log| on_terminal(argv, limit, log) }
+      return "stopped after #{limit.total_minutes.to_i} minutes\n  whole output: #{log_path}" unless status
+      real = normalize(File.read(log_path))
+      start = real.rindex(marker(block))
+      problem = if start.nil?
+                  "the block's commands never started: an earlier block stopped (exit #{status.exit_code})"
+                else
+                  compare(block.output, real[(start + 1)..]).try { |d| "#{d}\n  (real lines count from the block's first command)" }
+                end
+      problem ||= "exited #{status.exit_code}; only a data-fails block may fail" unless block.fails? || status.success?
+      "#{problem}\n  whole output: #{log_path}" if problem
+    ensure
+      FileUtils.rm_rf(dir) unless keep
+    end
+  end
+
+  def self.main(args : Array(String)) : Int32
+    only = [] of String
+    list = false
+    keep = false
+    i = 0
+    while i < args.size
+      case args[i]
+      when "--only" then only << (args[i += 1]? || abort("--only needs a block ID (see --list)"))
+      when "--list" then list = true
+      when "--keep" then keep = true
+      else               abort("usage: try_it [--only ID]... [--list] [--keep]")
+      end
+      i += 1
+    end
+
+    blocks = parse(File.read(PAGE))
+    unknown = only - blocks.map(&.id)
+    abort("try_it: no block #{unknown.join(", ")} (see --list)") unless unknown.empty?
+    selected = only.empty? ? blocks : blocks.select { |b| only.includes?(b.id) }
+    chains = selected.map { |b| {b, chain(b, blocks)} }
+
+    if list
+      chains.each do |b, steps|
+        varies = b.output.sum(&.pieces.count(&.is_a?(Vary)))
+        label = steps.is_a?(String) ? b.needs_label : (needs(steps).join(" ").presence || "none")
+        puts "#{b.id.ljust(44)} #{b.short}  needs #{label.ljust(17)} #{varies} vary  line #{b.line_number}#{b.after ? "  after #{b.after}" : ""}#{b.fails? ? "  fails" : ""}"
+        puts "  problem: #{steps}" if steps.is_a?(String)
+      end
+      return 0
+    end
+
+    broken = chains.select { |_, steps| steps.is_a?(String) }
+    unless broken.empty?
+      broken.each { |b, steps| STDERR.puts "#{b.id}: #{steps}" }
+      return 1
+    end
+
+    # Without setsid a clone timeout would leave git-remote-https running.
+    abort "try_it: setsid is required (util-linux or busybox)" unless Process.find_executable("setsid")
+    work = Path[env("TRY_IT_WORK", "#{home}/try-it-work")].expand
+    failed = 0
+    unrunnable = 0
+    chains.each do |block, steps|
+      steps = steps.as(Array(Block))
+      label = needs(steps).join(" ").presence || "none"
+      unless (gone = missing(root_for(needs(steps)), needs(steps))).empty?
+        unrunnable += 1
+        puts "CAN'T RUN #{block.id} (#{block.short}, needs #{label}): missing #{gone.join(", ")}"
+        next
+      end
+      puts "#{block.id} (#{block.short}, needs #{label}): running"
+      failure = nil.as(String?)
+      seconds = Time.measure { failure = run(block, steps, work, keep) }.total_seconds.round(1)
+      if failure
+        failed += 1
+        puts "FAIL #{block.id} (#{block.short}) after #{seconds} s\n  #{failure}"
+      else
+        puts "PASS #{block.id} (#{block.short}) in #{seconds} s"
+      end
+    end
+    puts "#{selected.size - failed - unrunnable} passed, #{failed} failed, #{unrunnable} can't run here, of #{selected.size} blocks"
+    failed > 0 ? 1 : (unrunnable > 0 ? 2 : 0)
+  end
+end
+
+exit TryIt.main(ARGV)
