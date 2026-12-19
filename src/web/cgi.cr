@@ -118,24 +118,27 @@ module CrystalRobots::Web
 
     # A repository's path as <repository>, and its folder as
     # <repository-folder>, so SQLite's FILE-journal, -wal and -shm beside it,
-    # or any other file there, don't show either. A folder of "/" or "." is
-    # left alone: replacing it would take every slash or dot.
+    # or any other file there, don't show either. Only an absolute folder
+    # below "/" is listed: "/" would take every slash, and a relative one
+    # (like "exit") could match an ordinary word. for_repository also lists
+    # the resolved path, whose folder is absolute.
     def self.add_repository(paths : Hash(String, String), repository : String) : Nil
       paths[repository] = "<repository>"
       folder = File.dirname(repository)
-      paths[folder] = "<repository-folder>" unless {"/", ".", ""}.includes?(folder)
+      paths[folder] = "<repository-folder>" if folder.starts_with?('/') && folder != "/"
     end
 
     # A refusal as page viewers see it: Fossil's words and the exit status,
-    # with each path in `paths` replaced by its word wherever it occurs,
-    # longest first (taking a little too much hides nothing; stopping at a
-    # guessed path end let "x.fossil-journal" and "x.fossil." through), then
-    # cut at STDERR_QUOTE characters, so the server's layout doesn't reach
-    # the page (How we build §5 keeps the words; the log keeps all of them).
+    # with each path in `paths` replaced by its word wherever it occurs
+    # (taking a little too much hides nothing; stopping at a guessed path
+    # end let "x.fossil-journal" and "x.fossil." through), in one pass over
+    # the original text, longest path first at each place, so no
+    # replacement is rewritten by a later one; then cut at STDERR_QUOTE
+    # characters, so the server's layout doesn't reach the page (How we
+    # build §5 keeps the words; the log keeps all of them).
     def self.page_text(message : String, paths : Hash(String, String)) : String
-      text = paths.keys.sort_by { |path| -path.size }.reduce(message) do |shown, path|
-        shown.gsub(path, paths[path])
-      end
+      keys = paths.keys.reject(&.empty?).sort_by { |path| -path.size }
+      text = keys.empty? ? message : message.gsub(Regex.new(keys.map { |path| Regex.escape(path) }.join('|'))) { |path| paths[path] }
       text.size > STDERR_QUOTE ? text[0, STDERR_QUOTE] + " …" : text
     end
 

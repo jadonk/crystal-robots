@@ -941,6 +941,15 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     CrystalRobots::Web::WikiRobots.page_text("cannot write /srv/fossil/other.db", paths).should eq("cannot write <repository-folder>/other.db")
     # A repository at the top of the tree leaves "/" alone.
     CrystalRobots::Web::WikiRobots.layout("/r.fossil", "fossil").has_key?("/").should be_false
+    # One pass: a replacement word is never rewritten by a later path, even
+    # one it contains ("repo" in "<repository>").
+    CrystalRobots::Web::WikiRobots.page_text("open /r/x.fossil (exit 1)", {"/r/x.fossil" => "<repository>", "repo" => "<R>"}).should eq("open <repository> (exit 1)")
+    # A relative repository's bare folder isn't listed, so a folder named
+    # "exit" can't touch "(exit 1)"; nor is ".".
+    relative = CrystalRobots::Web::WikiRobots.layout("exit/x.fossil", "fossil")
+    relative.has_key?("exit").should be_false
+    CrystalRobots::Web::WikiRobots.page_text("bad exit/x.fossil (exit 1)", relative).should eq("bad <repository> (exit 1)")
+    CrystalRobots::Web::WikiRobots.layout("x.fossil", "fossil").has_key?(".").should be_false
     # A plain `fossil` (found on PATH) is a word, not a path, and is kept.
     CrystalRobots::Web::WikiRobots.layout("/r.fossil", "fossil").has_key?("fossil").should be_false
   end
