@@ -358,6 +358,7 @@ module TryIt
       if failure
         failed += 1
         puts "FAIL #{block.id} (#{block.short}) after #{seconds} s\n  #{failure}"
+        puts "  it needs a quiet machine: run it again when the load is low" if needs(steps).includes?("quiet")
       else
         puts "PASS #{block.id} (#{block.short}) in #{seconds} s"
       end

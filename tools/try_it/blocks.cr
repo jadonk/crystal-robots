@@ -14,7 +14,9 @@
 #       downloads with it; busybox wget lacks the options it uses), wasmer (the
 #       block installs wasmer 4.4.0, which has a musl build only for x86_64,
 #       so elsewhere the block reports CAN'T RUN), long (runs the CI command:
-#       a longer time limit). No attribute means none.
+#       a longer time limit), quiet (passes only on a lightly loaded machine;
+#       it still runs, and a failure says to run it again when load is low).
+#       No attribute means none.
 #
 #   <div class="tryit" data-after="c-a-3">
 #       The block continues from an earlier block's state, as a reader who
@@ -60,7 +62,7 @@
 #   first way the line's regex splits, not every way it could.
 
 module TryIt
-  NEEDS = %w[browser curl wasmer long]
+  NEEDS = %w[browser curl wasmer long quiet]
   ID    = /\A[a-z0-9-]+\z/
   # A file block's name: one plain file in the checkout's top folder.
   FILE_NAME = /\A[A-Za-z0-9_][A-Za-z0-9_.-]*\z/
