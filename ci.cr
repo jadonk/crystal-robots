@@ -36,6 +36,10 @@
 #                          tools/wasm-root's, the root ci_shims runs from
 #   --crystal-wasm32 PROG  a compiler whose LLVM has the WebAssembly target, for
 #                          hosts whose crystal lacks it (default crystal)
+#   --github-annotations   report a failed crystal spec as GitHub Actions
+#                          annotations (.github/workflows/pages.yml passes it)
+#
+# Every option value is checked here, before anything is built.
 #
 # Without --with-wasm32 the wasm32 specs are reported as pending with their
 # reason, never as a tolerated failure. The specs that run compiled robots
@@ -57,10 +61,17 @@ ARGS    = [] of String
 begin
   arg_at = 0
   while arg_at < ARGV.size
-    if ARGV[arg_at].in?("--threads", "--root", "--crystal-wasm32")
+    if ARGV[arg_at] == "--github-annotations"
+      OPTIONS["--github-annotations"] = "yes"
+      arg_at += 1
+    elsif ARGV[arg_at].in?("--threads", "--root", "--crystal-wasm32")
       option_value = ARGV[arg_at + 1]?
       if option_value.nil? || option_value.empty? || option_value.starts_with?("--")
         STDERR.puts "#{ARGV[arg_at]} needs a value"
+        exit 2
+      end
+      if ARGV[arg_at] == "--threads" && !option_value.to_i?.try(&.> 0)
+        STDERR.puts "--threads #{option_value.inspect} is not a whole number above 0"
         exit 2
       end
       OPTIONS[ARGV[arg_at]] = option_value
@@ -343,7 +354,6 @@ spec_flags = [] of String
 # --threads N limits the spec build's codegen threads, its largest memory
 # peak, on a host short of memory.
 if threads = OPTIONS["--threads"]?
-  abort "--threads #{threads.inspect} is not a whole number above 0" unless threads.to_i?.try(&.> 0)
   spec_flags.concat(["--threads", threads])
 end
 
@@ -424,7 +434,7 @@ spec_errors = IO::Memory.new
 spec_status = Process.run("crystal", ["spec"] + spec_flags, chdir: CHECKOUT,
   output: IO::MultiWriter.new(STDOUT, spec_output), error: IO::MultiWriter.new(STDERR, spec_errors))
 unless spec_status.success?
-  github_annotations(spec_output.to_s, spec_errors.to_s) if ENV["GITHUB_ACTIONS"]? == "true"
+  github_annotations(spec_output.to_s, spec_errors.to_s) if OPTIONS.has_key?("--github-annotations")
   fail!("crystal spec", spec_status)
 end
 spec_counts = spec_output.to_s.lines.reverse.find(&.includes?("examples,")).to_s.strip

@@ -81,8 +81,19 @@ module CiShims
   def self.main(args : Array(String)) : Int32
     name = File.basename(PROGRAM_NAME)
     return shim(name, args) if NAMES.includes?(name)
+    usage = "usage: ci_shims make [ROOTFS] | link DIR [--root ROOTFS] (then call DIR/node, DIR/wasm-ld, DIR/chromium-browser or DIR/crystal-wasm32)"
+    # --root comes out of the arguments first, wherever it stands.
+    root_option = nil
+    if (at = args.index("--root"))
+      given = args[at + 1]?
+      abort("--root needs a value\n#{usage}") if given.nil? || given.empty? || given.starts_with?("--")
+      root_option = Path[given].expand
+      args = args[0, at] + args[(at + 2)..]
+    end
+    abort(usage) if args.any?(&.starts_with?("--"))
     case args.first?
     when "make"
+      abort(usage) if root_option || args.size > 2
       root = args[1]? ? Path[args[1]].expand : default_rootfs
       BrowserRootfs.make(root)
       BrowserRootfs.run!(BrowserRootfs.enter(root, ["apk", "add", "--no-cache"] + PACKAGES))
@@ -93,13 +104,9 @@ module CiShims
       BrowserRootfs.run!(BrowserRootfs.enter(root, ["wasm-ld", "--version"]))
       BrowserRootfs.run!(BrowserRootfs.enter(root, ["crystal", "--version"]))
     when "link"
-      dir = Path[args[1]? || abort("usage: ci_shims link DIR [--root ROOTFS]")].expand
-      root = default_rootfs
-      if args[2]?
-        given = args[3]?
-        abort("usage: ci_shims link DIR [--root ROOTFS]") unless args[2] == "--root" && given && !given.empty? && !given.starts_with?("--") && args.size == 4
-        root = Path[given].expand
-      end
+      abort(usage) unless args.size == 2
+      dir = Path[args[1]].expand
+      root = root_option || default_rootfs
       me = Process.executable_path || abort("ci_shims: can't find my own path")
       FileUtils.mkdir_p(dir)
       # Copies, not symlinks: bwrap covers a regular file, and each copy
@@ -115,7 +122,7 @@ module CiShims
       File.write(dir / ROOT_FILE, "#{root}\n")
       puts "ci_shims: copies in #{dir} for each program #{root} holds"
     else
-      abort("usage: ci_shims make [ROOTFS] | link DIR [--root ROOTFS] (then call DIR/node, DIR/wasm-ld, DIR/chromium-browser or DIR/crystal-wasm32)")
+      abort(usage)
     end
     0
   end
