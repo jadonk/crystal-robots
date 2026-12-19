@@ -83,8 +83,20 @@ module CrystalRobots::Web
         return new({} of String => String) unless repository && !repository.empty?
         return new({} of String => String) unless File.exists?(repository)
         rows = fossil(["sql", "--readonly", "-R", repository, QUERY])
-        rows.is_a?(QueryError) ? failed(rows.message) : new(parse_rows(rows))
+        return new(parse_rows(rows)) unless rows.is_a?(QueryError)
+        # The whole text goes to the server's log; the 500 page gets it
+        # with the server's layout taken out (redact).
+        STDERR.puts "crystal-robots: saved robots: #{rows.message}"
+        failed(redact(rows.message, repository))
       {% end %}
+    end
+
+    # A refusal as page viewers see it: Fossil's words and the exit status,
+    # with the repository's path shown as <repository> and Fossil's home
+    # folder (FOSSIL_HOME_NAME, under whichever tmpfs) as <work>, so the
+    # server's layout doesn't reach the page.
+    def self.redact(message : String, repository : String) : String
+      message.gsub(repository, "<repository>").gsub(/[^\s:'"]*\/#{FOSSIL_HOME_NAME}/, "<work>")
     end
 
     # Each row is "<name> <hex>"; the name (a wiki page name after the

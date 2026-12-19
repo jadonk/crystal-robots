@@ -903,10 +903,18 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
       file.flush
       robots = CrystalRobots::Web::WikiRobots.for_repository(file.path)
       robots.error.should_not be_nil
+      robots.error.not_nil!.should_not contain(file.path)
       robots.names.should be_empty
     ensure
       file.delete
     end
+  end
+
+  it "shows a refusal with the repository's path and Fossil's home folder taken out" do
+    said = "fossil sql: not a valid repository: /srv/fossil/robots.fossil; " \
+           "cannot write /dev/shm/crystal-robots-fossil/.fossil (exit 1)"
+    CrystalRobots::Web::WikiRobots.redact(said, "/srv/fossil/robots.fossil").should eq(
+      "fossil sql: not a valid repository: <repository>; cannot write <work>/.fossil (exit 1)")
   end
 
   it "answers with the 500 page for viewers who would see saved robots" do
