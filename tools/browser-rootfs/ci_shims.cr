@@ -10,7 +10,9 @@
 #                              # copies itself to DIR/node, DIR/wasm-ld,
 #                              # DIR/chromium-browser, DIR/crystal-wasm32 and
 #                              # DIR/crystal, for each program ROOTFS holds, and
-#                              # writes ROOTFS's path to DIR/ci_shims.root
+#                              # writes ROOTFS's path to DIR/ci_shims.root, then
+#                              # fails unless DIR/crystal is ROOTFS's Alpine
+#                              # Crystal (check_crystal)
 #   PATH=DIR:$PATH crystal run ci.cr -- --with-wasm32
 #
 # With DIR/crystal first on PATH, ci.cr itself runs inside the root, and so
@@ -78,6 +80,24 @@ module CiShims
     Process.run(argv[0], argv[1..], input: STDIN, output: STDOUT, error: STDERR).exit_code
   end
 
+  # Proof that DIR's crystal shim runs the root's Crystal, not some other
+  # 1.18.2 on PATH (ci.cr's version check can't tell them apart): every root
+  # it links is Alpine, whose Crystal's "Default target:" line, printed by
+  # `crystal --version`, ends in -alpine-linux-musl. Link fails otherwise,
+  # naming what it got, and when the root has no crystal at all.
+  def self.check_crystal(dir : Path, root : Path) : Nil
+    shim = dir / "crystal"
+    abort "ci_shims: #{root} has no #{TARGETS["crystal"]}, so #{dir} has no crystal shim" unless File.exists?(shim)
+    output = IO::Memory.new
+    status = Process.run(shim.to_s, ["--version"], output: output, error: output)
+    target = output.to_s[/(?m)^Default target: (\S+)/, 1]?
+    unless status.success? && target.try(&.ends_with?("-alpine-linux-musl"))
+      got = target ? "default target #{target}" : "no default target (exit #{status.exit_code}): #{output.to_s.strip}"
+      abort "ci_shims: #{shim} --version gave #{got}, not the root's Alpine Crystal (...-alpine-linux-musl)"
+    end
+    puts "ci_shims: #{shim} is the root's Crystal (#{target})"
+  end
+
   def self.main(args : Array(String)) : Int32
     name = File.basename(PROGRAM_NAME)
     return shim(name, args) if NAMES.includes?(name)
@@ -120,6 +140,7 @@ module CiShims
         File.chmod(dir / n, 0o755)
       end
       File.write(dir / ROOT_FILE, "#{root}\n")
+      check_crystal(dir, root)
       puts "ci_shims: copies in #{dir} for each program #{root} holds"
     else
       abort(usage)
