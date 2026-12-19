@@ -795,6 +795,64 @@ describe "CrystalRobots::Web::CGI refusing a viewer who may not read" do
 end
 
 describe "CrystalRobots::Web::CGI saved-robot read failures" do
+  it "gives fossil a private home folder, made with mode 0700, and reuses it" do
+    parent = File.tempname("fossil-home", nil)
+    Dir.mkdir(parent)
+    begin
+      home = File.join(parent, "home")
+      CrystalRobots::Web::WikiRobots.private_dir(home).should eq(home)
+      (File.info(home).permissions.value & 0o777).should eq(0o700)
+      CrystalRobots::Web::WikiRobots.private_dir(home).should eq(home)
+    ensure
+      FileUtils.rm_rf(parent)
+    end
+  end
+
+  it "refuses a home folder anyone else can use, a link, or a file, and says why" do
+    parent = File.tempname("fossil-home", nil)
+    Dir.mkdir(parent)
+    begin
+      open = File.join(parent, "open")
+      Dir.mkdir(open)
+      File.chmod(open, 0o755)
+      refusal = CrystalRobots::Web::WikiRobots.private_dir(open)
+      refusal.should be_a(CrystalRobots::Web::WikiRobots::QueryError)
+      refusal.as(CrystalRobots::Web::WikiRobots::QueryError).message.should contain("has mode 755, not 700")
+      # A new folder under a umask that clears the owner's write bit comes
+      # out 0500: refused, not chmod'ed to 0700. The umask is the process's,
+      # so it is restored at once.
+      narrow = File.join(parent, "narrow")
+      saved = LibC.umask(0o277)
+      made = begin
+        CrystalRobots::Web::WikiRobots.private_dir(narrow)
+      ensure
+        LibC.umask(saved)
+      end
+      made.as(CrystalRobots::Web::WikiRobots::QueryError).message.should contain("has mode 500, not 700")
+      File.chmod(narrow, 0o700)
+      link = File.join(parent, "link")
+      inner = File.join(parent, "inner")
+      Dir.mkdir(inner, 0o700)
+      File.symlink(inner, link)
+      CrystalRobots::Web::WikiRobots.private_dir(link).as(CrystalRobots::Web::WikiRobots::QueryError).message.should contain("is not a folder")
+      file = File.join(parent, "file")
+      File.write(file, "")
+      CrystalRobots::Web::WikiRobots.private_dir(file).as(CrystalRobots::Web::WikiRobots::QueryError).message.should contain("is not a folder")
+    ensure
+      FileUtils.rm_rf(parent)
+    end
+  end
+
+  it "refuses a home folder it can't make, naming the folder" do
+    missing = File.join(File.tempname("fossil-home", nil), "home")
+    refusal = CrystalRobots::Web::WikiRobots.private_dir(missing)
+    refusal.as(CrystalRobots::Web::WikiRobots::QueryError).message.should start_with("Fossil's home folder #{missing}: ")
+  end
+
+  it "finds a tmpfs for fossil's home folder on this host" do
+    CrystalRobots::Web::WikiRobots.fossil_home.should be_a(String)
+  end
+
   it "reports a failed fossil sql as the read's error instead of raising" do
     file = File.tempfile("not-a-repository", ".fossil")
     begin
