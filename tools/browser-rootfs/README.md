@@ -39,8 +39,8 @@ LLVM has the WebAssembly target that this host's Crystal lacks.
 
     crystal build tools/browser-rootfs/ci_shims.cr -o ci_shims
     ./ci_shims make            # make, then apk add nodejs lld crystal
-    ./ci_shims link $HOME/ci-bin
-    PATH=$HOME/ci-bin:$PATH CRYSTAL_WASM32=crystal-wasm32 crystal run ci.cr -- --with-wasm32
+    ./ci_shims link $HOME/ci-bin --root $HOME/browser-rootfs
+    PATH=$HOME/ci-bin:$PATH crystal run ci.cr -- --with-wasm32 --crystal-wasm32 crystal-wasm32
 
 It ends with `== ci.cr: all green (with wasm32)`. Only the wasmer specs stay
 pending; the blog's headless check runs.

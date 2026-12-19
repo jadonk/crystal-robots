@@ -36,8 +36,8 @@
 # it), git (the blog spec), the headers of libyaml (the specs require "yaml")
 # and OpenSSL (ci.cr requires "http/client"), and
 # the static libraries the native release links. tools/browser-rootfs/
-# ci_shims.cr runs crystal, node, wasm-ld and crystal-wasm32 from it, with
-# CI_SHIMS_ROOTFS=ROOT, so ci.cr and everything it starts run inside it.
+# ci_shims.cr runs crystal, node, wasm-ld and crystal-wasm32 from it (ci_shims
+# link DIR --root ROOT), so ci.cr and everything it starts run inside it.
 
 require "../browser-rootfs/rootfs"
 
