@@ -283,7 +283,7 @@ if chromium = OPTIONS["--chromium"]?
             path = File.expand_path(chromium)
             path if File.file?(path) && File::Info.executable?(path)
           else
-            Process.find_executable(chromium)
+            Process.find_executable(chromium).try { |p| File.expand_path(p) }
           end
   abort "ci.cr: --chromium #{chromium}: no such browser" unless found
   OPTIONS["--chromium"] = found
