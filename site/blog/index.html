@@ -1845,12 +1845,12 @@ Finished in <span class="vary">2.55 seconds</span>
 <p>The battlefield has two ways to run a match. The original, <code>Field#run</code> (Crystal's way to write the <code>run</code> method of the <code>Field</code> class), gives each robot a fiber and lets the robots take turns one cycle at a time. The browser build can't use fibers, so it has a second, <code>Field#run_stepwise</code>, which calls each robot's <code>step</code> once per cycle. A review of the first server-side use of the step path found two places where they gave different matches. A robot's top-level code (lines outside <code>main</code>) ran only once on the step path, but on every restart on the fiber path. And two robot mistakes, a number too big for a 32-bit integer and <code>tan</code> of 90 degrees, raised an error, which on WebAssembly stops everything.</p>
 <p>The fix is less interesting than the test that came with it. <code>spec/step_parity_spec.cr</code> runs every 2-, 3- and 4-robot group of the example robots both ways, at two seeds, and requires the winner, the cycle count, every recorded frame, and each robot's position, damage, error, restarts and printed output to be identical. One side effect is visible to players: browser battles now rerun top-level code on restart, the same as the command line.</p>
 <div class="diff-view" data-diff="c-step-path-matches-the-fiber-path-top-l"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/d6816aa034243c0670a66b429eff82af24c40bcc">See the whole change on GitHub</a>.</p></div>
-<div class="tryit" data-needs="long">
+<div class="tryit" data-needs="long quiet">
 <p class="code-label">Try it</p>
 <pre><code>git checkout d6816aa
 crystal spec spec/step_parity_spec.cr -v
 crystal run ci.cr -- --with-wasm32</code></pre>
-<p class="cmd-note">This commit is on the <code>dev</code> branch, not <code>main</code>; a full clone has both. Look for the three parity cases to pass.</p>
+<p class="cmd-note">This commit is on the <code>dev</code> branch, not <code>main</code>; a full clone has both. Look for the three parity cases to pass. At this commit the headless diff-view check waits a fixed 180 ms per view, so on a busy machine some views can fail; if that happens, run it again when the machine is quiet.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>Field#run_stepwise against Field#run
   agrees on every 2-, 3- and 4-robot group of the examples
@@ -1870,12 +1870,12 @@ crystal run ci.cr -- --with-wasm32</code></pre>
 <p>The step path had been written the natural way: each step of the robot was a small function (a closure) saying what to do next. Every one of those closures was a new allocation. The rewrite replaces them with an explicit machine: a stack of tasks saying what to do next and a stack of values waiting to be used, both kept and reused. Call frames come from a pool. Each robot is parsed and checked once, and every fight shares the result. Each task does exactly what one step of the interpreter's recursion does, in the same order, so the parity test from the last commit still passes unchanged. After warming up, a loop allocates about 3 bytes per robot-cycle, and that is the robot's own printed output.</p>
 <p>The six-robot round now ends at 9.6 MiB instead of 450, and the long four-robot battle at 4.25 MiB instead of 346.</p>
 <div class="diff-view" data-diff="c-step-path-allocates-nothing-per-cycle-a"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/1a329eb31b023d56a777c67752ad26d2b105769e">See the whole change on GitHub</a>.</p></div>
-<div class="tryit" data-needs="long">
+<div class="tryit" data-needs="long quiet">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 1a329eb
 crystal spec spec/step_parity_spec.cr
 crystal run ci.cr -- --with-wasm32</code></pre>
-<p class="cmd-note">The memory checks run inside the WebAssembly build, so they need <code>--with-wasm32</code>. Look for the parity spec to pass unchanged.</p>
+<p class="cmd-note">The memory checks run inside the WebAssembly build, so they need <code>--with-wasm32</code>. Look for the parity spec to pass unchanged. At this commit the headless diff-view check waits a fixed 180 ms per view, so on a busy machine some views can fail; if that happens, run it again when the machine is quiet.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>4 examples, 0 failures, 0 errors, 0 pending
 ...
@@ -1891,11 +1891,11 @@ crystal run ci.cr -- --with-wasm32</code></pre>
 <p>The same two differences turned up in robots compiled to WebAssembly, the ones from chapter 9. A compiled robot that asked for <code>tan(90)</code> called back into the host, the host raised, and the whole browser module stopped, so the match had no result at all. And the resumable emitter ran top-level code once, then restarted at <code>main</code>.</p>
 <p>Now the host records the overflow for that robot instead of raising, and the robot's next step reports it the way the interpreter does: that robot is out, and the match goes on. When <code>main</code> returns, the compiled robot clears a flag so its next step reruns the top-level code first. The browser test runs three small robots both compiled and interpreted (one printing <code>tan(90)</code>, one with top-level <code>puts 7</code>, one that drives and sets a global at random at top level) and requires identical battles.</p>
 <div class="diff-view" data-diff="c-compiled-browser-robots-match-the-inter"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/028e622a3cc456bfc65fc3bfb67802b9cdbcff21">See the whole change on GitHub</a>.</p></div>
-<div class="tryit" data-needs="long">
+<div class="tryit" data-needs="long quiet">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 028e622
 crystal run ci.cr -- --with-wasm32</code></pre>
-<p class="cmd-note">The compiled-against-interpreted check runs in Node as part of the WebAssembly build.</p>
+<p class="cmd-note">The compiled-against-interpreted check runs in Node as part of the WebAssembly build. At this commit the headless diff-view check waits a fixed 180 ms per view, so on a busy machine some views can fail; if that happens, run it again when the machine is quiet.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>245 examples, 0 failures, 0 errors, 18 pending
 ...
@@ -1910,11 +1910,11 @@ crystal run ci.cr -- --with-wasm32</code></pre>
 <p>The tokenizer, chapter 1's first pass, finds each token by matching its patterns against “the rest of the program”, and it made that rest by copying it: <code>text[pos..]</code>, once per token. A robot with a thousand tokens copied itself a thousand times, each copy a little shorter. That is quadratic: parsing one robot of 10,330 characters allocated 26.5 MiB. The fix is a small change to the patterns. They start with <code>\G</code> (“match exactly here”) instead of <code>\A</code> (“match at the start of the string”), and are matched at an offset in the original text, so nothing is copied. Parsing that robot now takes 1.5 MiB, and the eight-robot tournament ends at 15.8 MiB.</p>
 <p>A bug like this hides well in a program that frees memory, because the copies are thrown away right after use. It took a platform that never frees to make it visible.</p>
 <div class="diff-view" data-diff="c-lexer-matches-in-place-parsing-no-long"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/20a104c8b0f4b1effe199c3203d10dbe7f29fb97">See the whole change on GitHub</a>.</p></div>
-<div class="tryit" data-needs="long">
+<div class="tryit" data-needs="long quiet">
 <p class="code-label">Try it</p>
 <pre><code>git checkout 20a104c
 crystal run ci.cr -- --with-wasm32</code></pre>
-<p class="cmd-note">The new tournament case lives in <code>spec/wasm32_spec.cr</code> and runs only with <code>--with-wasm32</code>.</p>
+<p class="cmd-note">The new tournament case lives in <code>spec/wasm32_spec.cr</code> and runs only with <code>--with-wasm32</code>. At this commit the headless diff-view check waits a fixed 180 ms per view, so on a busy machine some views can fail; if that happens, run it again when the machine is quiet.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>246 examples, 0 failures, 0 errors, 18 pending
 ...
