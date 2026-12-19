@@ -51,12 +51,13 @@
 # (they check them against the interpreter) always run, under node; a host
 # without node fails here rather than skipping them. They used wasmer until
 # Dec 2026, behind a --with-wasmer flag no gate passed, so nothing ran them.
-# wasm32-wasi-libs is a plain tarball fetch, ported below as ordinary
-# Crystal using HTTP::Client.
+# wasm32-wasi-libs is a plain tarball fetch, in ordinary Crystal using
+# HTTP::Client (tools/wasm32-libs/wasm32_libs.cr).
 require "http/client"
 require "file_utils"
 require "digest/sha256"
 require "json"
+require "./tools/wasm32-libs/wasm32_libs"
 
 CHECKOUT = __DIR__
 
@@ -113,34 +114,6 @@ end
 
 # Follows redirects itself: GitHub release assets 302 to a signed
 # release-assets.githubusercontent.com URL.
-def download(url : String, dest : String) : Nil
-  current = url
-  6.times do
-    uri = URI.parse(current)
-    client = HTTP::Client.new(uri)
-    redirect_to = nil
-    begin
-      client.get(uri.request_target) do |response|
-        if response.status.redirection?
-          location = response.headers["Location"]? || raise "redirect from #{current} has no Location header"
-          redirect_to = uri.resolve(location).to_s
-        elsif response.status.success?
-          File.open(dest, "w") do |file|
-            IO.copy(response.body_io, file)
-          end
-        else
-          raise "GET #{current} failed: HTTP #{response.status_code}"
-        end
-      end
-    ensure
-      client.close
-    end
-    return if redirect_to.nil?
-    current = redirect_to.not_nil!
-  end
-  raise "too many redirects fetching #{url}"
-end
-
 # On GitHub Actions, a failed `crystal spec` as workflow annotations, which
 # GitHub's API shows without a sign-in (the Pages workflow's log needs one):
 # one per failing example at its file and line, and the output's last lines,
@@ -241,32 +214,6 @@ end
 # the extraction produced the expected layout, and installs lib/ and
 # include/ under `dest`. Pinned so a new upstream release cannot change
 # what CI links against silently.
-
-def install_wasm32_wasi_libs(version : String, sha256 : String, dest : String) : Nil
-  asset = "wasm32-wasi-sysroot.tar.gz"
-  url = "https://github.com/lbguilherme/wasm-libs/releases/download/#{version}/#{asset}"
-  puts "Installing wasm32-wasi-libs #{version} into #{dest}"
-  FileUtils.mkdir_p(dest)
-  tmp_dir = File.tempname("wasm32-wasi-libs")
-  FileUtils.mkdir_p(tmp_dir)
-  begin
-    archive = File.join(tmp_dir, asset)
-    download(url, archive)
-    actual = Digest::SHA256.hexdigest(File.read(archive).to_slice)
-    raise "#{url}: sha256 #{actual}, pinned #{sha256}" unless actual == sha256
-    extracted = File.join(tmp_dir, "wasm32-wasi-sysroot")
-    status = Process.run("tar", ["-xzf", archive, "-C", tmp_dir])
-    raise "failed to extract #{archive}" unless status.success?
-    raise "#{extracted} missing lib/ or include/ after extraction" unless Dir.exists?(File.join(extracted, "lib")) && Dir.exists?(File.join(extracted, "include"))
-    FileUtils.rm_rf(File.join(dest, "lib"))
-    FileUtils.rm_rf(File.join(dest, "include"))
-    FileUtils.mv(File.join(extracted, "lib"), File.join(dest, "lib"))
-    FileUtils.mv(File.join(extracted, "include"), File.join(dest, "include"))
-  ensure
-    FileUtils.rm_rf(tmp_dir)
-  end
-  puts "wasm32-wasi-libs #{version} installed: #{File.join(dest, "lib", "wasm32-wasi")}"
-end
 
 # OCX's release route ("What a project says it releases", as ocx-console's
 # ci.cr follows it): the program it releases, built static, as a CGI.
@@ -410,14 +357,9 @@ if with_wasm32
     exit 1
   end
 
-  announce("wasm32-wasi-libs 0.0.3")
+  announce("wasm32-wasi-libs #{Wasm32Libs::VERSION}")
   wasm32_libs = File.join(CHECKOUT, ".wasm32-wasi-libs")
-  unless File.exists?(File.join(wasm32_libs, "lib", "wasm32-wasi", "libc.a"))
-    FileUtils.rm_rf(wasm32_libs)
-    # The release asset's SHA-256, so a re-uploaded asset under the same tag
-    # fails here instead of changing what crystal-robots.wasm links.
-    install_wasm32_wasi_libs("0.0.3", "d3e5cb2c4e9127856fa2fb8f69f88e76cf02554c20b3c426ddb1c7f4c426f641", wasm32_libs)
-  end
+  Wasm32Libs.install(wasm32_libs)
 
   announce("build site/crystal-robots.wasm (the browser compiler, Phase 5b-1)")
   FileUtils.mkdir_p(File.join(CHECKOUT, "site"))

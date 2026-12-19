@@ -1,0 +1,73 @@
+require "spec"
+require "file_utils"
+require "../tools/wasm32-libs/wasm32_libs"
+
+# A stand-in release archive, made with tar like the real one: its
+# wasm32-wasi-sysroot/ holds lib/wasm32-wasi/libc.a and include/.
+private def fake_archive(dir : String) : {String, String}
+  tree = File.join(dir, "src", "wasm32-wasi-sysroot")
+  FileUtils.mkdir_p(File.join(tree, "lib", "wasm32-wasi"))
+  FileUtils.mkdir_p(File.join(tree, "include"))
+  File.write(File.join(tree, "lib", "wasm32-wasi", "libc.a"), "the real libc")
+  archive = File.join(dir, "release.tar.gz")
+  Process.run("tar", ["-czf", archive, "-C", File.join(dir, "src"), "wasm32-wasi-sysroot"]).success?.should be_true
+  {archive, Digest::SHA256.hexdigest(File.read(archive).to_slice)}
+end
+
+private def with_dir(&)
+  dir = File.tempname("wasm32-libs", nil)
+  Dir.mkdir(dir)
+  begin
+    yield dir
+  ensure
+    FileUtils.rm_rf(dir)
+  end
+end
+
+describe Wasm32Libs do
+  it "downloads the pinned archive once, then checks it and unpacks afresh on every run" do
+    with_dir do |dir|
+      archive, sum = fake_archive(dir)
+      fetches = 0
+      fetch = ->(_url : String, to : String) { fetches += 1; FileUtils.cp(archive, to); nil }
+      dest = File.join(dir, "libs")
+      libc = File.join(dest, "lib", "wasm32-wasi", "libc.a")
+      Wasm32Libs.install(dest, sha256: sum, fetch: fetch)
+      File.read(libc).should eq("the real libc")
+      # A changed library is replaced from the checked archive, with no new download.
+      File.write(libc, "stale")
+      Wasm32Libs.install(dest, sha256: sum, fetch: fetch)
+      File.read(libc).should eq("the real libc")
+      fetches.should eq(1)
+    end
+  end
+
+  it "refuses a kept archive that doesn't match the pin, and keeps it" do
+    with_dir do |dir|
+      archive, sum = fake_archive(dir)
+      fetch = ->(_url : String, to : String) { FileUtils.cp(archive, to); nil }
+      dest = File.join(dir, "libs")
+      Wasm32Libs.install(dest, sha256: sum, fetch: fetch)
+      kept = File.join(dest, Wasm32Libs::ASSET)
+      File.open(kept, "a", &.print("x"))
+      error = expect_raises(Exception) { Wasm32Libs.install(dest, sha256: sum, fetch: fetch) }
+      error.message.not_nil!.should contain("pinned #{sum}; delete it to download the pinned file again")
+      File.exists?(kept).should be_true
+    end
+  end
+
+  it "refuses a download that doesn't match the pin, keeping nothing of it" do
+    with_dir do |dir|
+      fetch = ->(_url : String, to : String) { File.write(to, "not the release"); nil }
+      dest = File.join(dir, "libs")
+      error = expect_raises(Exception) { Wasm32Libs.install(dest, sha256: "0" * 64, fetch: fetch) }
+      error.message.not_nil!.should contain("pinned #{"0" * 64}")
+      Dir.children(dest).should be_empty
+    end
+  end
+
+  it "pins release 0.0.3 by its SHA-256" do
+    Wasm32Libs::VERSION.should eq("0.0.3")
+    Wasm32Libs::SHA256.should eq("d3e5cb2c4e9127856fa2fb8f69f88e76cf02554c20b3c426ddb1c7f4c426f641")
+  end
+end
