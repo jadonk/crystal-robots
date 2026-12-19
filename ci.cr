@@ -274,6 +274,21 @@ RELEASED      = "crystal-robots"
 # $HOME/browser-rootfs (browser_rootfs make-static, patterns/stage.md).
 STATIC_LIBS = File.join(OPTIONS["--root"]? || File.join(Path.home, "browser-rootfs"), "usr", "lib")
 
+# An explicit --chromium must name a browser that exists: asked for, it must
+# run, so it fails now rather than turning the specs pending. It is resolved
+# here, against the caller's directory or PATH, to the absolute path the
+# specs are given, since they run in CHECKOUT.
+if chromium = OPTIONS["--chromium"]?
+  found = if chromium.includes?('/')
+            path = File.expand_path(chromium)
+            path if File.file?(path) && File::Info.executable?(path)
+          else
+            Process.find_executable(chromium)
+          end
+  abort "ci.cr: --chromium #{chromium}: no such browser" unless found
+  OPTIONS["--chromium"] = found
+end
+
 if ARGS == ["programs"]
   puts [{name: RELEASED, source: "src/cli.cr", kinds: %w(cgi), architectures: ARCHITECTURES}].to_json
   exit 0
@@ -285,13 +300,6 @@ end
 # gate runs in one checkout at once are not supported (they share bin/,
 # lib/ and site/ too).
 File.delete?(File.join(CHECKOUT, "spec", "support", "chromium.txt"))
-
-# An explicit --chromium must name a browser that exists: asked for, it must
-# run, so it fails now rather than turning the specs pending.
-if chromium = OPTIONS["--chromium"]?
-  found = chromium.includes?('/') ? (File.file?(chromium) && File::Info.executable?(chromium)) : Process.find_executable(chromium)
-  abort "ci.cr: --chromium #{chromium}: no such browser" unless found
-end
 
 # `build OUT ARCH`: checked before the long gate, so a wrong call fails at once.
 release_dir = nil.as(String?)
