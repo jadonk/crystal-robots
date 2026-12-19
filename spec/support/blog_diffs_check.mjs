@@ -217,7 +217,7 @@ try {
     await sendOn("Input.dispatchKeyEvent", { type: "char", text: "\r", unmodifiedText: "\r", key: "Enter", windowsVirtualKeyCode: 13 });
     await sendOn("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
   }
-  checks.keyboardToggle = toggle && await evaluate(`document.querySelector('.diff-toggle').getAttribute('aria-expanded') === 'true'`);
+  checks.keyboardToggle = toggle && (await poll(`document.querySelector('.diff-toggle').getAttribute('aria-expanded') === 'true'`, (v) => v === true, 10000, false)) === true;
   checks.noConsoleErrors = errors.length === 0;
   if (process.env.BLOG_SCREENSHOTS && pageReady) {
     const outputDir = process.env.BLOG_SCREENSHOTS;
