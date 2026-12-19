@@ -18,8 +18,9 @@
 # leaves it); the output stays in WORK/logs/ID.log.
 #
 # OPTIONS (settings are options, never environment variables):
-#   --repo URL            what to clone (default the GitHub repository the
-#                         blog links; on x86-1, /workspace/cr.git)
+#   --repo URL            what to clone (default the blog's GitHub repository,
+#                         https://github.com/jadonk/crystal-robots.git; on
+#                         x86-1, give --repo /workspace/cr.git, its mirror)
 #   --root DIR            root for blocks without browser (default
 #                         $HOME/wasm-root, tools/wasm-root's pinned Alpine root)
 #   --browser-root DIR    root for data-needs="browser" (default
@@ -81,12 +82,26 @@ module TryIt
   # The settings, from the command line (see OPTIONS in the header).
   class Options
     property repo = "https://github.com/jadonk/crystal-robots.git"
-    property root : Path = Path[TryIt.home] / "wasm-root"
-    property browser_root : Path = Path[TryIt.home] / "browser-rootfs"
-    property work : Path = Path[TryIt.home] / "try-it-work"
+    setter root : Path? = nil
+    setter browser_root : Path? = nil
+    setter work : Path? = nil
     property minutes = 60
     property long_minutes = 480
     property? keep = false
+
+    # The path defaults are under HOME, read only when a run needs them, so
+    # --list works without HOME.
+    def root : Path
+      @root || (Path[TryIt.home] / "wasm-root").expand
+    end
+
+    def browser_root : Path
+      @browser_root || (Path[TryIt.home] / "browser-rootfs").expand
+    end
+
+    def work : Path
+      @work || (Path[TryIt.home] / "try-it-work").expand
+    end
   end
 
   # What STEPS need together: a block needs what the blocks it continues
@@ -255,7 +270,13 @@ module TryIt
     options = Options.new
     usage = "usage: try_it [--only ID]... [--list] [--keep] [--repo URL] [--root DIR] [--browser-root DIR] [--work DIR] [--minutes N] [--long-minutes N]"
     i = 0
-    value = ->(name : String) { args[i += 1]? || abort("#{name} needs a value\n#{usage}") }
+    # An option's value is the next argument; a missing one (nothing, empty,
+    # or the next option, as in --work --keep) is an error.
+    value = ->(name : String) do
+      given = args[i += 1]?
+      abort("#{name} needs a value\n#{usage}") if given.nil? || given.empty? || given.starts_with?("--")
+      given
+    end
     minutes = ->(name : String) { (v = value.call(name)).to_i?.try { |n| n if n > 0 } || abort("#{name} #{v.inspect} is not a whole number of minutes") }
     while i < args.size
       case args[i]
