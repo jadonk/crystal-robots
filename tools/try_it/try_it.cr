@@ -108,14 +108,23 @@ module TryIt
     needs.includes?("browser") ? options.browser_root : options.root
   end
 
-  # What ROOT lacks for NEEDS, as missing paths.
+  # The architecture try_it was built for, which is the root's: blocks run
+  # natively inside it.
+  ARCH = {{ flag?(:x86_64) ? "x86_64" : flag?(:aarch64) ? "aarch64" : "other" }}
+
+  # What ROOT lacks for NEEDS: missing paths, and anything the architecture
+  # rules out.
   def self.missing(root : Path, needs : Array(String)) : Array(String)
     wanted = %w[bin/sh usr/bin/git usr/bin/crystal usr/bin/shards usr/bin/node mnt tmp]
     wanted << "usr/bin/chromium-browser" if needs.includes?("browser")
     wanted << "usr/bin/curl" if needs.includes?("curl")
     # Not followed: an absolute link (/bin/sh -> /bin/busybox) points into
     # the root, not at the host's file of that name.
-    wanted.reject { |path| File.info?(root / path, follow_symlinks: false) }.map { |path| (root / path).to_s }
+    gone = wanted.reject { |path| File.info?(root / path, follow_symlinks: false) }.map { |path| (root / path).to_s }
+    # wasmer 4.4.0 publishes a musl build only for x86_64 (its installer
+    # stops with "Your platform is not yet supported").
+    gone << "wasmer 4.4.0 has no linux-musl-#{ARCH} build" if needs.includes?("wasmer") && ARCH != "x86_64"
+    gone
   end
 
   def self.limit(needs : Array(String), options : Options) : Time::Span
