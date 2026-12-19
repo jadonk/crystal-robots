@@ -70,8 +70,23 @@ describe "blog Try it blocks" do
     page = TRY_IT_FIXTURE.sub(%(id="c-one"), %(id="C One"))
     TryIt.parse(page).first.problems.join.should contain("lowercase letters")
     one, two = TryIt.parse(TRY_IT_FIXTURE)
-    looped = TryIt::Block.new("c-one", one.commit, [] of String, "c-two", false, "x", one.output, 1, [] of String)
+    looped = TryIt::Block.new("c-one", one.commit, [] of String, "c-two", false, [] of {String, String}, "x", one.output, 1, [] of String)
     TryIt.chain(two, [looped, two]).should eq("c-two appears twice in the chain of c-two")
+  end
+
+  it "reads file blocks and checks their names" do
+    section = ->(files : String, commands_first : Bool) do
+      commands = %(<pre><code>crystal run a.cr</code></pre>)
+      body = commands_first ? commands + files : files + commands
+      %(<section class="commit" id="c-f"><p class="commit-meta">Commit <a class="commit-link" href="https://github.com/x/y/commit/#{TRY_IT_SHA_A}">a</a></p>) +
+      %(<div class="tryit">#{body}<pre class="output"><code>ok</code></pre></div></section>)
+    end
+    good = TryIt.parse(section.call(%(<pre class="file" data-file="a.cr"><code>puts 1 &lt; 2</code></pre>), false)).first
+    good.problems.should be_empty
+    good.files.should eq([{"a.cr", "puts 1 < 2"}])
+    TryIt.parse(section.call(%(<pre class="file" data-file="../a.cr"><code>x</code></pre>), false)).first.problems.join.should contain("plain relative file name")
+    TryIt.parse(section.call(%(<pre class="file" data-file="a.cr"><code>x</code></pre><pre class="file" data-file="a.cr"><code>y</code></pre>), false)).first.problems.should contain("file a.cr is shown twice")
+    TryIt.parse(section.call(%(<pre class="file" data-file="a.cr"><code>x</code></pre>), true)).first.problems.should contain("file a.cr comes after the commands")
   end
 
   it "reads vary marks, tolerances and cuts" do

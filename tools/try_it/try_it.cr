@@ -217,9 +217,25 @@ module TryIt
   end
 
   # STEPS as one script: each step under set -e and pipefail (a failing
-  # command anywhere in a pipeline counts) unless it is data-fails.
+  # command anywhere in a pipeline counts) unless it is data-fails. Before a
+  # step's commands, its file blocks are copied into the checkout from
+  # INSIDE/files/K (see stage_files); their names are plain (FILE_NAME).
   def self.script(steps : Array(Block)) : String
-    steps.join { |step| "#{step.fails? ? "set +e +o pipefail" : "set -e -o pipefail"}\necho '#{marker(step)}'\n#{step.commands}\n" }
+    steps.each_with_index.join do |step, k|
+      copies = step.files.join { |name, _| "cp '#{INSIDE}/files/#{k}/#{name}' '#{name}'\n" }
+      "#{step.fails? ? "set +e +o pipefail" : "set -e -o pipefail"}\n#{copies}echo '#{marker(step)}'\n#{step.commands}\n"
+    end
+  end
+
+  # Writes each step's file blocks, as shown, to DIR/files/K/NAME, K being the
+  # step's place in the chain.
+  def self.stage_files(steps : Array(Block), dir : Path) : Nil
+    steps.each_with_index do |step, k|
+      step.files.each do |name, text|
+        FileUtils.mkdir_p(dir / "files" / k.to_s)
+        File.write(dir / "files" / k.to_s / name, text.ends_with?('\n') ? text : text + "\n")
+      end
+    end
   end
 
   # Runs STEPS (earlier blocks, then BLOCK) in one shell in a fresh clone;
@@ -240,6 +256,7 @@ module TryIt
       return "git clone #{repo} #{git ? "failed" : "took over 15 minutes"}" unless git.try(&.success?)
       git = run_limited(["git", "-C", clone.to_s, "checkout", "-q", steps.first.commit], 5.minutes, STDOUT, STDERR, group: true)
       return "git checkout #{steps.first.commit} failed (is it in #{repo}?)" unless git.try(&.success?)
+      stage_files(steps, dir)
       File.write(dir / "commands.sh", script(steps))
       argv = [] of String
       argv.concat(["nice", "-n", "19"]) if Process.find_executable("nice")

@@ -31,6 +31,15 @@
 #       checked: some fail in the middle and go on, so their last command
 #       succeeds.
 #
+#   <p class="cmd-note">Save this as <code>fetch_node.cr</code>:</p>
+#   <pre class="file" data-file="fetch_node.cr"><code>...</code></pre>
+#       A file the reader saves under that name before the commands that use
+#       it; readers see a code block like the others. try_it writes it into
+#       the clone, as shown (HTML decoded, with a final newline), just before
+#       the block's commands, so a data-after chain writes each step's files
+#       at that step. The name is one plain file name, unique in the block,
+#       and the file comes before the commands.
+#
 #   <span class="vary">1.06 seconds</span>
 #   <span class="vary" data-tol="25%">199</span>
 #       A part of an output line that differs between runs. A number matches
@@ -53,6 +62,8 @@
 module TryIt
   NEEDS = %w[browser curl wasmer long]
   ID    = /\A[a-z0-9-]+\z/
+  # A file block's name: one plain file in the checkout's top folder.
+  FILE_NAME = /\A[A-Za-z0-9_][A-Za-z0-9_.-]*\z/
 
   # One piece of a shown output line: literal text, or a varying part.
   record Literal, text : String
@@ -119,13 +130,16 @@ module TryIt
     # The block whose state this one continues from, as a reader would.
     getter after : String?
     getter? fails : Bool
+    # Files the block shows for the reader to save, as {name, text}, in page
+    # order; try_it writes them into the clone before the block's commands.
+    getter files : Array({String, String})
     getter commands : String
     getter output : Array(Line)
     getter line_number : Int32
     # Problems found while reading this block; empty when well formed.
     getter problems : Array(String)
 
-    def initialize(@id, @commit, @needs, @after, @fails, @commands, @output, @line_number, @problems)
+    def initialize(@id, @commit, @needs, @after, @fails, @files, @commands, @output, @line_number, @problems)
     end
 
     def short : String
@@ -315,19 +329,34 @@ module TryIt
 
       commands = nil
       output = nil
+      files = [] of {String, String}
       (index + 1...finish).each do |i|
         pre = tags[i]
         next unless !pre.close && pre.name == "pre"
         close = closings[i] || next
         inner = html.byte_slice(pre.finish, tags[close].start - pre.finish)
         code = inner.match(/\A<code>(.*)<\/code>\z/m)
-        kind = pre.classes.includes?("output") ? "output" : "commands"
+        kind = case pre.classes
+               when .includes?("output") then "output"
+               when .includes?("file")   then "file"
+               when .empty?              then "commands"
+               else                           "unknown"
+               end
+        problems << "a pre with class #{pre.attribute("class").inspect}" if kind == "unknown"
         problems << "its #{kind} pre does not hold exactly one <code>" unless code
         next unless code
-        if kind == "output"
+        case kind
+        when "output"
           problems << "more than one output pre" if output
           output = parse_output(code[1], problems)
-        else
+        when "file"
+          name = pre.attribute("data-file") || ""
+          problems << "file name #{name.inspect} is not a plain relative file name" unless name.matches?(FILE_NAME)
+          problems << "file #{name} is shown twice" if files.any? { |n, _| n == name }
+          problems << "file #{name} comes after the commands" if commands
+          problems << "markup inside file #{name}" if code[1].includes?('<')
+          files << {name, unescape(code[1], problems)}
+        when "commands"
           problems << "more than one commands pre" if commands
           problems << "markup inside the commands" if code[1].includes?('<')
           commands = unescape(code[1], problems)
@@ -335,7 +364,7 @@ module TryIt
       end
       problems << "no commands" if commands.nil? || commands.strip.empty?
       problems << "no shown output" if output.nil? || output.reject(&.cut?).empty?
-      blocks << Block.new(id, sha, needs, after, fails, commands || "", output || [] of Line, line_number, problems)
+      blocks << Block.new(id, sha, needs, after, fails, files, commands || "", output || [] of Line, line_number, problems)
     end
     ids = blocks.map(&.id)
     blocks.each { |b| b.problems << "id #{b.id} is used by more than one block" if ids.count(b.id) > 1 }

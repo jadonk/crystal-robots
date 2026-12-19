@@ -466,12 +466,15 @@ bin/crystal-robots --help</code></pre>
 <div class="diff-view" data-diff="c-b-1"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/5729f6bd6bc3e479a6a78906a29ebb77c36b68ed">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
+<p class="cmd-note">Save this as <code>b1.cr</code>:</p>
+<pre class="file" data-file="b1.cr"><code># a comment
+puts true   # trailing
+puts false</code></pre>
 <pre><code>git checkout 5729f6b
 crystal spec
 shards build
-printf '# a comment\nputs true   # trailing\nputs false\n' &gt; b1.cr
 bin/crystal-robots -i b1.cr</code></pre>
-<p class="cmd-note"><code>printf</code> writes a tiny robot into <code>b1.cr</code>; <code>&gt;</code> puts that text in the file. Run it with <code>-i</code> and look for 1, then 0.</p>
+<p class="cmd-note"><code>b1.cr</code> is a tiny robot with comments. Run it with <code>-i</code> and look for 1, then 0.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>69 examples, 0 failures, 0 errors, 29 pending
 ...
@@ -488,10 +491,12 @@ bin/crystal-robots -i b1.cr</code></pre>
 <div class="diff-view" data-diff="c-b-2"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/1c95a0feaac56b8f0180e1f102e7731a9446464d">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
+<p class="cmd-note">Save this as <code>b2.cr</code>:</p>
+<pre class="file" data-file="b2.cr"><code>puts (1) + 2
+puts sqrt(16)</code></pre>
 <pre><code>git checkout 1c95a0f
 crystal spec
 shards build
-printf 'puts (1) + 2\nputs sqrt(16)\n' &gt; b2.cr
 bin/crystal-robots -i b2.cr</code></pre>
 <p class="cmd-note">The new program calls <code>sqrt(16)</code> with parentheses. Look for 1 from the accepted <code>puts (1) + 2</code> quirk, then 4 from the square root.</p>
 <p class="code-label">What you'll see</p>
@@ -543,12 +548,18 @@ Finished in <span class="vary">1:13 minutes</span>
 <div class="diff-view" data-diff="c-b-4"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/a4d90138adf5063f8b62bc25609b499f76441ffa">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
+<p class="cmd-note">Save this as <code>b4.cr</code>:</p>
+<pre class="file" data-file="b4.cr"><code>global(x, 10)
+x += 5
+x -= 3
+x *= 4
+x %= 7
+puts x</code></pre>
 <pre><code>git checkout a4d9013
 crystal spec
 shards build
-printf 'global(x, 10)\nx += 5\nx -= 3\nx *= 4\nx %%= 7\nputs x\n' &gt; b4.cr
 bin/crystal-robots -i b4.cr</code></pre>
-<p class="cmd-note"><code>%%</code> makes <code>printf</code> write one percent sign into the robot file. Look for the final value after all four updates.</p>
+<p class="cmd-note">Look for the final value after all four updates.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>80 examples, 0 failures, 0 errors, 34 pending
 ...
@@ -564,10 +575,13 @@ bin/crystal-robots -i b4.cr</code></pre>
 <div class="diff-view" data-diff="c-b-5"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/610e3b59f03f20c104f5765377e62968d64b04fd">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
+<p class="cmd-note">Save this as <code>b5.cr</code>:</p>
+<pre class="file" data-file="b5.cr"><code>puts 3 &amp;&amp; 0
+puts 3 || 0
+puts 6 ^ 3</code></pre>
 <pre><code>git checkout 610e3b5
 crystal spec
 shards build
-printf 'puts 3 &amp;&amp; 0\nputs 3 || 0\nputs 6 ^ 3\n' &gt; b5.cr
 bin/crystal-robots -i b5.cr</code></pre>
 <p class="cmd-note">Look for 0 and 1 from the two logical tests, then 5 from <code>6 ^ 3</code>.</p>
 <p class="code-label">What you'll see</p>
@@ -613,10 +627,19 @@ Finished in <span class="vary">15.33 seconds</span>
 <div class="diff-view" data-diff="c-b-7"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/1f6dd1e2aeeafe3de8a31248278ef8206e094090">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
+<p class="cmd-note">Save this as <code>b7.cr</code>:</p>
+<pre class="file" data-file="b7.cr"><code>x = 2
+case x
+when 1
+  puts 10
+when 2
+  puts 20
+else
+  puts 30
+end</code></pre>
 <pre><code>git checkout 1f6dd1e
 crystal spec
 shards build
-printf 'x = 2\ncase x\nwhen 1\n  puts 10\nwhen 2\n  puts 20\nelse\n  puts 30\nend\n' &gt; b7.cr
 bin/crystal-robots -i b7.cr</code></pre>
 <p class="cmd-note">The new robot chooses the <code>when 2</code> branch. Look for 20.</p>
 <p class="code-label">What you'll see</p>
@@ -634,12 +657,18 @@ bin/crystal-robots -i b7.cr</code></pre>
 <div class="diff-view" data-diff="c-b-8"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/3f8858c46ac351216c8a26c4f8ca0156b30ecf9d">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
+<p class="cmd-note">Save this as <code>check_robots.cr</code>:</p>
+<pre class="file" data-file="check_robots.cr"><code>%w[counter rabbit rook sniper target].each do |name|
+  print "#{name}: "
+  STDOUT.flush
+  Process.run("bin/crystal-robots", ["-k", "examples/#{name}.cr"], output: STDOUT, error: STDERR)
+end</code></pre>
 <pre><code>git checkout 3f8858c
 crystal spec
 shards build
-for r in counter rabbit rook sniper target; do printf "%s: " $r; bin/crystal-robots -k examples/$r.cr; done
+crystal run check_robots.cr
 bin/crystal-robots -t examples/sniper.cr | tail -4</code></pre>
-<p class="cmd-note">The <code>for</code> command repeats the checker for each named robot; <code>tail -4</code> shows the last four trace lines. Look for clean checks and the final program glyph.</p>
+<p class="cmd-note"><code>check_robots.cr</code> runs the checker on each named robot; <code>tail -4</code> shows the last four trace lines. Look for clean checks and the final program glyph.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>99 examples, 0 failures, 0 errors, 38 pending
 Resolving dependencies
@@ -769,9 +798,15 @@ Finished in <span class="vary">3.11 milliseconds</span>
 <div class="diff-view" data-diff="c-c-5"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/7c63ba6120de1f77f5ec1222bc8b1e7c52bf35eb">See the whole change on GitHub</a>.</p></div>
 <div class="tryit">
 <p class="code-label">Try it</p>
+<p class="cmd-note">Save this as <code>repeat_spec.cr</code>:</p>
+<pre class="file" data-file="repeat_spec.cr"><code>5.times do
+  output = IO::Memory.new
+  Process.run("crystal", ["spec", "spec/battle/match_spec.cr"], output: output, error: STDERR)
+  puts output.to_s.lines.find(&amp;.includes?("examples"))
+end</code></pre>
 <pre><code>git checkout 7c63ba6
-for i in 1 2 3 4 5; do crystal spec spec/battle/match_spec.cr | grep examples; done</code></pre>
-<p class="cmd-note">The shell loop runs the match spec five times; <code>grep examples</code> keeps each run’s result line. Look for five clean runs.</p>
+crystal run repeat_spec.cr</code></pre>
+<p class="cmd-note"><code>repeat_spec.cr</code> runs the match spec five times and prints each run’s result line. Look for five clean runs.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>5 examples, 0 failures, 0 errors, 0 pending
 5 examples, 0 failures, 0 errors, 0 pending
@@ -1030,19 +1065,25 @@ cycles: 46</code></pre>
 <div class="diff-view" data-diff="c-w-1"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/eb9c3e010955f4a4ed108e8dba5bb11a0b3c03d4">See the whole change on GitHub</a>.</p></div>
 <div class="tryit" data-after="c-a-3" data-fails>
 <p class="code-label">Try it</p>
+<p class="cmd-note">Save this as <code>rescue.cr</code>:</p>
+<pre class="file" data-file="rescue.cr"><code>begin
+  raise "boom"
+rescue
+  puts "rescued"
+end
+puts "after"</code></pre>
 <pre><code>git checkout eb9c3e0
 WASM32_WASI_LIBS=$PWD/.wasm32-wasi-libs sh scripts/install_wasm32_wasi_libs.sh
 mkdir -p bin
 crystal build --target wasm32-unknown-wasi src/browser.cr -o bin/crystal-robots.wasm \
   --link-flags="-L$PWD/.wasm32-wasi-libs/lib/wasm32-wasi" --release --no-debug
 wc -c bin/crystal-robots.wasm
-printf 'begin\n  raise "boom"\nrescue\n  puts "rescued"\nend\nputs "after"\n' &gt; rescue.cr
 crystal run rescue.cr
 crystal build --target wasm32-unknown-wasi rescue.cr -o rescue.wasm \
   --link-flags="-L$PWD/.wasm32-wasi-libs/lib/wasm32-wasi"
 wasmer run rescue.wasm</code></pre>
 <p class="cmd-note"><code>WASM32_WASI_LIBS</code> chooses where the support libraries are installed; <code>--target</code> builds for WebAssembly, which needs <code>wasm-ld</code> on your PATH. <code>mkdir -p bin</code> makes the output folder if no earlier build has. <code>wc -c</code> counts the module's bytes, which shows the browser module was made.</p>
-<p class="cmd-note">The last four lines are the experiment in miniature. <code>rescue.cr</code> raises an exception right inside a <code>begin</code>/<code>rescue</code>. Run natively, the <code>rescue</code> catches it. Built for wasm32 and run in wasmer (installed in A.3), the same program traps at the <code>raise</code>: neither <code>rescued</code> nor <code>after</code> is printed.</p>
+<p class="cmd-note">The last three commands are the experiment in miniature. <code>rescue.cr</code> raises an exception right inside a <code>begin</code>/<code>rescue</code>. Run natively, the <code>rescue</code> catches it. Built for wasm32 and run in wasmer (installed in A.3), the same program traps at the <code>raise</code>: neither <code>rescued</code> nor <code>after</code> is printed.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>wasm32-wasi-libs 0.0.3 installed: <span class="vary">...</span>/.wasm32-wasi-libs/lib/wasm32-wasi
 ...
@@ -1154,12 +1195,15 @@ Finished in <span class="vary">462 microseconds</span>
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/181bf8ccbd39ec2ef1289440b0168e089a8aa793" data-subject="Phase W.6: ci.cr replaces ci.sh">181bf8c</a></p>
 <p>The maintainer's direction: the CI should be Crystal, not shell. <code>ci.cr</code> is a direct port of every step, run as <code>crystal run ci.cr -- [flags]</code>, and the shell script is deleted. Verifying the port found a real bug: the first draft told only the wasmer installer where to install, so it installed into the home directory instead of the checkout, and the next step failed. Setting the variable in <code>ci.cr</code>'s own process, which every later step inherits, fixed it.</p>
 <div class="diff-view" data-diff="c-w-6"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/181bf8ccbd39ec2ef1289440b0168e089a8aa793">See the whole change on GitHub</a>.</p></div>
-<div class="tryit" data-needs="long curl wasmer" data-fails>
+<div class="tryit" data-needs="long curl wasmer">
 <p class="code-label">Try it</p>
+<p class="cmd-note">Save this as <code>bogus_flag.cr</code>:</p>
+<pre class="file" data-file="bogus_flag.cr"><code>status = Process.run("crystal", ["run", "ci.cr", "--", "--bogus-flag"], output: STDOUT, error: STDERR)
+puts "exit=#{status.exit_code}"</code></pre>
 <pre><code>git checkout 181bf8c
 crystal run ci.cr -- --with-wasmer --with-wasm32
-crystal run ci.cr -- --bogus-flag; echo "exit=$?"</code></pre>
-<p class="cmd-note">The <code>--</code> passes flags to <code>ci.cr</code>. The bad flag check should print an error and <code>exit=2</code> after the successful build.</p>
+crystal run bogus_flag.cr</code></pre>
+<p class="cmd-note">The <code>--</code> passes flags to <code>ci.cr</code>. <code>bogus_flag.cr</code> runs it with a flag it doesn't know and prints its exit code: look for an error and <code>exit=2</code> after the successful build.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>...
 == crystal spec -Dwasmer -Dcrd_wasm32
@@ -1367,10 +1411,9 @@ first frame: [ [ '841.3', '570.1' ], [ '19.8', '297.4' ] ]</code></pre>
 <div class="diff-view" data-diff="c-pages-deploy-mark-site-js-as-es-modules"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/9a342ee9965a3e4f600ce2618bd6de9a544ad3be">See the whole change on GitHub</a>.</p></div>
 <div class="tryit" data-fails>
 <p class="code-label">Try it</p>
-<p class="cmd-note">This step downloads Node 20.20.1 built for Linux with musl, the C library Alpine Linux uses (these runs were made on Alpine), for your machine's processor, x86-64 or 64-bit ARM, and checks it against its published SHA-256 before unpacking it. A small Crystal program does that: <code>cat &gt; fetch_node.cr &lt;&lt;'END'</code> saves the lines up to <code>END</code> as <code>fetch_node.cr</code>, and <code>crystal run</code> runs it.</p>
-<pre><code>git checkout 9a342ee^
-cat &gt; fetch_node.cr &lt;&lt;'END'
-require "http/client"
+<p class="cmd-note">This step downloads Node 20.20.1 built for Linux with musl, the C library Alpine Linux uses (these runs were made on Alpine), for your machine's processor, x86-64 or 64-bit ARM, and checks it against its published SHA-256 before unpacking it. A small Crystal program, <code>fetch_node.cr</code>, does that.</p>
+<p class="cmd-note">Save this as <code>fetch_node.cr</code>:</p>
+<pre class="file" data-file="fetch_node.cr"><code>require "http/client"
 require "digest/sha256"
 arch = {{ flag?(:aarch64) ? "arm64" : "x64" }}
 sha256 = {{ flag?(:aarch64) ? "831c0c25a296f07af41e6c21e391a57bd54824ccf748c351a9c9be34bbcb531f" : "4bad4693b685444ba37ef39f1c53154446535c2d0a91cfd0954ca8ca46a65ee0" }}
@@ -1380,8 +1423,8 @@ abort "#{name}.tar.gz: SHA-256 does not match" unless Digest::SHA256.hexdigest(a
 puts "#{name}.tar.gz: OK"
 File.write("#{name}.tar.gz", archive)
 abort "tar failed" unless Process.run("tar", ["-xzf", "#{name}.tar.gz"], error: STDERR).success?
-File.write("node.cr", %(Process.exec(#{Path[Dir.current, name, "bin/node"].to_s.inspect}, ["--no-experimental-detect-module"] + ARGV)\n))
-END
+File.write("node.cr", %(Process.exec(#{Path[Dir.current, name, "bin/node"].to_s.inspect}, ["--no-experimental-detect-module"] + ARGV)\n))</code></pre>
+<pre><code>git checkout 9a342ee^
 crystal run fetch_node.cr
 mkdir -p node20
 crystal build node.cr -o node20/node
@@ -1413,12 +1456,14 @@ v<span class="vary">24.22.3</span></code></pre>
 <div class="diff-view" data-diff="c-pages-deploy-run-the-headless-editor-gut"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/16883da8b247e82da53956215c7aabfe744fc6c3">See the whole change on GitHub</a>.</p></div>
 <div class="tryit" data-fails>
 <p class="code-label">Try it</p>
+<p class="cmd-note">Save this as <code>stall_browser.cr</code>:</p>
+<pre class="file" data-file="stall_browser.cr"><code>STDERR.puts "this browser never opens a port"
+sleep 60.seconds</code></pre>
 <pre><code>git checkout 16883da
 CHROMIUM_BIN=/nonexistent crystal spec spec/editor_gutter_spec.cr
-echo 'STDERR.puts "this browser never opens a port"; sleep 60.seconds' &gt; stall_browser.cr
 crystal build stall_browser.cr -o stall-browser
 CHROMIUM_BIN=$PWD/stall-browser crystal spec spec/editor_gutter_spec.cr 2&gt;&amp;1 | grep -E 'Error: |never opens|examples,'</code></pre>
-<p class="cmd-note">The first command names a browser that doesn't exist, and the spec becomes pending. The next two lines make a fake browser in the checkout, <code>stall-browser</code>: a one-line Crystal program that prints one line of error output and then waits a minute without ever opening the port the test waits for. The last command points the spec at it; it fails after the 30-second wait. Look for a timeout message that names the browser and quotes what it printed.</p>
+<p class="cmd-note">The first command names a browser that doesn't exist, and the spec becomes pending. <code>stall_browser.cr</code> is a fake browser: it prints one line of error output and then waits a minute without ever opening the port the test waits for. The next line builds it into the checkout as <code>stall-browser</code>, and the last command points the spec at it; it fails after the 30-second wait. Look for a timeout message that names the browser and quotes what it printed.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>...
 1 examples, 0 failures, 0 errors, 1 pending
@@ -1718,25 +1763,35 @@ crd_host.robot_new crd_host.robot_step crd_host.robot_error
 <div class="diff-view" data-diff="c-plain-language-for-first-time-programmer"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/f499967faed630aea133a633eef86d2a41c3c6c8">See the whole change on GitHub</a>.</p></div>
 <div class="tryit" data-needs="browser long curl wasmer" data-fails>
 <p class="code-label">Try it</p>
+<p class="cmd-note">Save this as <code>no_node.cr</code>:</p>
+<pre class="file" data-file="no_node.cr"><code>folder = Path["no-node"].expand
+Dir.mkdir_p(folder)
+ENV["PATH"].split(':').each do |dir|
+  next unless Dir.exists?(dir)
+  Dir.each_child(dir) do |name|
+    link = folder / name
+    next if name == "node" || File.exists?(link) || File.symlink?(link)
+    File.symlink(Path[dir, name], link)
+  end
+end
+%w[crystal chromium-browser node].each do |program|
+  puts Process.find_executable(program, folder.to_s) || "#{program} is hidden"
+end</code></pre>
 <pre><code>git checkout f499967^
-nonode=$(mktemp -d)
-echo "$PATH" | tr : '\n' | while IFS= read -r d; do for f in "$d"/*; do [ "${f##*/}" = node ] || [ -e "$nonode/${f##*/}" ] || ln -s "$f" "$nonode/"; done; done
-PATH=$nonode command -v crystal
-PATH=$nonode command -v chromium-browser
-PATH=$nonode command -v node || echo "node is hidden"
-PATH=$nonode crystal spec spec/editor_gutter_spec.cr
+crystal run no_node.cr
+PATH=$PWD/no-node crystal spec spec/editor_gutter_spec.cr
 git checkout f499967
-PATH=$nonode crystal spec spec/editor_gutter_spec.cr
+PATH=$PWD/no-node crystal spec spec/editor_gutter_spec.cr
 crystal spec spec/editor_gutter_spec.cr
-rm -r "$nonode"
+rm -r no-node
 CHROMIUM_BIN=/nonexistent crystal run ci.cr -- --with-wasm32
 CHROMIUM_BIN=/nonexistent crystal run ci.cr -- --with-wasmer</code></pre>
 <p class="cmd-note">The test that assumed Node is the editor gutter check: before this commit it ran whenever it found a browser, then tried to start <code>node</code>. To see that, you need a browser the spec can find (Chrome or Chromium, as in the landing step) and Node hidden.</p>
-<p class="cmd-note"><code>mktemp -d</code> makes an empty temporary folder. The next line splits your PATH at its colons and fills the folder with links to every program in those folders except <code>node</code> (<code>${f##*/}</code> is a file's name without its folder). Writing <code>PATH=$nonode</code> in front of a command makes that folder its whole PATH, the list of folders the shell searches for programs, and the three <code>command -v</code> lines check it: <code>crystal</code> and the browser are still found, and <code>node</code> is not. (Use the name of your browser, such as <code>chromium</code> or <code>google-chrome</code>, in the second check.) Look for the gutter check to fail with an error at the commit before (it tries to start <code>node</code>), to be pending after the fix, and to pass once Node is back.</p>
+<p class="cmd-note"><code>no_node.cr</code> makes a folder <code>no-node</code> in the checkout and fills it with links to every program on your PATH, the list of folders the shell searches for programs, except <code>node</code>. Then it checks the folder: <code>crystal</code> and the browser are still found, and <code>node</code> is not. (Use the name of your browser, such as <code>chromium</code> or <code>google-chrome</code>, in place of <code>chromium-browser</code>.) Writing <code>PATH=$PWD/no-node</code> in front of a command makes that folder its whole PATH. Look for the gutter check to fail with an error at the commit before (it tries to start <code>node</code>), to be pending after the fix, and to pass once Node is back.</p>
 <p class="cmd-note">The gutter runs were made with Chromium 149, as in the landing step. <code>CHROMIUM_BIN=/nonexistent</code> in front of the two CI runs names a browser that doesn't exist, so every headless browser check in them is pending, as it was on this post's machine with no browser. Every browser spec at this commit reads <code>CHROMIUM_BIN</code> first.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>/tmp/tmp.<span class="vary">NbljMk</span>/crystal
-/tmp/tmp.<span class="vary">NbljMk</span>/chromium-browser
+<pre class="output"><code><span class="vary">...</span>/no-node/crystal
+<span class="vary">...</span>/no-node/chromium-browser
 node is hidden
 E
 
