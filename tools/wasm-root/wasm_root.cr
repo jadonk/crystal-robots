@@ -38,10 +38,12 @@
 # it), git (the blog spec), the headers of libyaml (the specs require "yaml")
 # and OpenSSL (ci.cr requires "http/client"), and
 # the static libraries the native release links. tools/browser-rootfs/
-# ci_shims.cr runs crystal, node, wasm-ld and crystal-wasm32 from it (ci_shims
-# link DIR --root ROOT), so ci.cr and everything it starts run inside it.
+# ci_shims.cr runs crystal, node, wasm-ld and crystal-wasm32 from it, and
+# chromium-browser from the reader root (ci_shims link DIR --root ROOT), so
+# ci.cr and everything it starts run inside it.
 
 require "../browser-rootfs/rootfs"
+require "../browser-rootfs/ci_chromium"
 
 module WasmRoot
   PACKAGES = %w[crystal shards lld nodejs git yaml-dev openssl-dev] + BrowserRootfs::STATIC
@@ -140,7 +142,10 @@ module WasmRoot
     BrowserRootfs.run!(BrowserRootfs.enter(root, ["node", "--version"]))
     if reader
       BrowserRootfs.run!(BrowserRootfs.enter(root, ["curl", "--version"]))
-      BrowserRootfs.run!(BrowserRootfs.enter(root, ["chromium-browser", "--version"]))
+      # The launcher ci_shims' chromium-browser shim runs (ci_chromium.cr),
+      # checked by running it, so link gives the reader root that shim.
+      CiChromium.write(root)
+      BrowserRootfs.run!(BrowserRootfs.enter(root, [CiChromium::PATH, "--version"]))
     end
     puts "wasm_root: #{pins.size} pinned packages in #{root}"
     headroom(root, file_limit_mib)

@@ -33,12 +33,11 @@
 # ci.cr checks (CRYSTAL_VERSION).
 
 require "./rootfs"
+require "./ci_chromium"
 
 module CiShims
-  # Chromium finds its helpers beside its own path, and Alpine's launcher
-  # beside readlink -f $0, so neither can stand at the shim's path; make
-  # writes this one-line exec of the real binary instead.
-  CHROMIUM = "/usr/local/bin/ci-chromium"
+  # ci_chromium.cr says why the shim runs this launcher, not Chromium itself.
+  CHROMIUM = CiChromium::PATH
   # Each name and the program it stands for inside.
   TARGETS = {
     "node"             => "/usr/bin/node",
@@ -97,9 +96,7 @@ module CiShims
       root = args[1]? ? Path[args[1]].expand : default_rootfs
       BrowserRootfs.make(root)
       BrowserRootfs.run!(BrowserRootfs.enter(root, ["apk", "add", "--no-cache"] + PACKAGES))
-      FileUtils.mkdir_p(root / "usr/local/bin")
-      File.write(root / CHROMIUM.lchop("/"), "#!/bin/sh\nexec /usr/lib/chromium/chromium \"$@\"\n")
-      File.chmod(root / CHROMIUM.lchop("/"), 0o755)
+      CiChromium.write(root)
       BrowserRootfs.run!(BrowserRootfs.enter(root, ["node", "--version"]))
       BrowserRootfs.run!(BrowserRootfs.enter(root, ["wasm-ld", "--version"]))
       BrowserRootfs.run!(BrowserRootfs.enter(root, ["crystal", "--version"]))
@@ -112,7 +109,8 @@ module CiShims
       # Copies, not symlinks: bwrap covers a regular file, and each copy
       # finds its own directory as Process.executable_path. A name whose
       # program the root lacks gets no copy, so specs that look for it (the
-      # browser specs, in tools/wasm-root's root) are pending, not failing.
+      # browser specs, in tools/wasm-root's gate root, which has no Chromium)
+      # are pending, not failing.
       NAMES.each do |n|
         File.delete(dir / n) if File.exists?(dir / n) || File.symlink?(dir / n)
         next puts "#{n}: not in #{root}, no shim" unless File.exists?(root / TARGETS[n].lchop("/"))
