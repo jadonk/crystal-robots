@@ -67,9 +67,11 @@ jobs:
 
       - run: ${{ runner.temp }}/ci_shims link ${{ runner.temp }}/shims --root ${{ runner.temp }}/wasm-root
 
-      # With the shims first on PATH, ci.cr and everything it starts run in
-      # the reader root, whose chromium-browser the headless specs find.
-      - run: PATH=${{ runner.temp }}/shims:$PATH crystal run ci.cr -- --with-wasm32 --github-annotations
+      # The crystal shim is named outright, so a root without crystal fails
+      # here rather than falling back to install-crystal's; with the shims first
+      # on PATH, everything ci.cr starts runs in the reader root too, whose
+      # chromium-browser the headless specs find.
+      - run: PATH=${{ runner.temp }}/shims:$PATH ${{ runner.temp }}/shims/crystal run ci.cr -- --with-wasm32 --github-annotations
 
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -39,9 +39,10 @@ describe ".github/workflows/pages.yml" do
     steps[6]["run"].as_s.should eq("${{ runner.temp }}/wasm_root make ${{ runner.temp }}/wasm-root --reader")
     steps[7]["run"].as_s.should eq("crystal build tools/browser-rootfs/ci_shims.cr -o ${{ runner.temp }}/ci_shims")
     steps[8]["run"].as_s.should eq("${{ runner.temp }}/ci_shims link ${{ runner.temp }}/shims --root ${{ runner.temp }}/wasm-root")
-    steps[9]["run"].as_s.should eq("PATH=${{ runner.temp }}/shims:$PATH crystal run ci.cr -- --with-wasm32 --github-annotations")
+    steps[9]["run"].as_s.should eq("PATH=${{ runner.temp }}/shims:$PATH ${{ runner.temp }}/shims/crystal run ci.cr -- --with-wasm32 --github-annotations")
 
     steps[10]["uses"].as_s.should eq("actions/upload-pages-artifact@v3")
+    steps[10]["with"]["path"].as_s.should eq("site")
   end
 
   it "deploys only from main or dev, so a manual run elsewhere never publishes" do
