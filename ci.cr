@@ -87,6 +87,10 @@ begin
   end
 end
 
+# A spec/support/chromium.txt left by an earlier, killed run would pick the
+# browser for this one; the spec run below writes its own (see --chromium).
+File.delete?(File.join(CHECKOUT, "spec", "support", "chromium.txt"))
+
 def announce(name : String) : Nil
   puts
   puts "== #{name}"
