@@ -642,6 +642,10 @@ bin/crystal-robots -t examples/sniper.cr | tail -4</code></pre>
 <p class="cmd-note">The <code>for</code> command repeats the checker for each named robot; <code>tail -4</code> shows the last four trace lines. Look for clean checks and the final program glyph.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>99 examples, 0 failures, 0 errors, 38 pending
+Resolving dependencies
+Fetching https://github.com/naqvis/wasmer-crystal.git
+Installing wasmer (0.2.3)
+Building: crystal-robots
 counter: no issues found
 rabbit: no issues found
 rook: no issues found
@@ -699,6 +703,7 @@ crystal spec spec/battle/field_spec.cr -v</code></pre>
   stops and damages a robot that drives into a wall
   stops and damages both robots on collision
   kills a robot whose damage reaches 100
+
 Finished in <span class="vary">420 microseconds</span>
 8 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
@@ -724,6 +729,7 @@ crystal spec spec/battle/field_spec.cr -v</code></pre>
   flies a missile toward its target range, then explodes it
   damages a robot caught in a direct hit, and ages the explosion back to available
   does not damage a robot far outside the blast radius
+
 Finished in <span class="vary">20.24 milliseconds</span>
 14 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
@@ -821,16 +827,21 @@ crystal spec spec/tournament/tournament_spec.cr -v</code></pre>
 <p class="cmd-note">Look for named pool tests covering grouping, scoring, refights and ranking.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>CrystalRobots::Tournament
+  .pool_sizes
     makes one pool for 5 or fewer entrants
     splits larger fields into pools of 4 or 3
+  .plan
     groups entrants in the given order, not shuffled
+  .play_pools
     rejects fewer than 3 entrants
     scores a win +1 and a loss -1 with no ties
     refights a no-winner fight at the next seed
     scores 0-0 after 3 no-winner tries, so the tournament can finish
     breaks a points tie with a refight among the tied names
+  .advancers
     takes the top three from a single pool
     takes every pool's winner, then every runner-up, in pool order
+
 Finished in <span class="vary">818 microseconds</span>
 10 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
@@ -925,6 +936,7 @@ crystal spec spec/robots_spec.cr -v</code></pre>
   hunter has one code block that parses and checks clean
   turret has one code block that parses and checks clean
   wallhugger has one code block that parses and checks clean
+
 Finished in <span class="vary">28.55 milliseconds</span>
 6 examples, 0 failures, 0 errors, 0 pending</code></pre>
 </div>
@@ -1188,8 +1200,11 @@ bin/crystal-robots -m 3 --seed 1 examples/sniper.cr examples/rabbit.cr examples/
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>Running with robots: ["examples/sniper.cr", "examples/rabbit.cr", "examples/counter.cr"]
 Match 1: seed 1, cycles = 85215
+  survivor counter: damage=84%
 Match 2: seed 2, cycles = 53115
+  survivor counter: damage=40%
 Match 3: seed 3, cycles = 79230
+  survivor counter: damage=50%
 Cumulative score:
   sniper: wins=0 ties=0
   rabbit: wins=0 ties=0
@@ -1393,6 +1408,7 @@ CHROMIUM_BIN=/tmp/stall-browser crystal spec spec/editor_gutter_spec.cr 2&gt;&am
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>...
 1 examples, 0 failures, 0 errors, 1 pending
+     Failure/Error: status.success?.should be_true, "editor_gutter_check.mjs failed: #{output}\n#{errors}"
        Error: timed out waiting for chromium devtools port (binary: /tmp/stall-browser; stderr, last 2000 characters:
        this browser never opens a port
 1 examples, 1 failures, 0 errors, 0 pending</code></pre>
