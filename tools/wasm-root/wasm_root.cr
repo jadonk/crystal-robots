@@ -13,15 +13,16 @@
 #   ./wasm_root make ROOT [--file-limit MiB]  # after make, name any file within
 #                           # HEADROOM_MIB of the patterns' file limit (320)
 #
-# The reader root (--reader) is the gate root plus READER: curl (the wasmer
-# installer that the blog's A.3 and the CI command's --with-wasmer run
+# The reader root (--reader) is the toolchain root plus READER: curl (the
+# wasmer installer that the blog's A.3 and the CI command's --with-wasmer run
 # downloads with it) and Chromium with a font (the blog's headless browser
-# checks). tools/try_it runs the blog's Try it blocks in it; the gate never
-# builds in it, so the gate root and its pin lists stay as they are.
-# Its pin list is apk's own plan for PACKAGES + READER, not the gate list
-# with lines added: Chromium needs ICU's full data, so apk installs
-# icu-data-full where the gate root has icu-data-en (the full data is a
-# superset). Every other gate pin is in the reader list unchanged.
+# checks). patterns/gate.md runs the gate in it and tools/try_it runs the
+# blog's Try it blocks in it; releases build in the toolchain root
+# (patterns/stage-wasm.md), so that root and its pin lists stay as they are.
+# Its pin list is apk's own plan for PACKAGES + READER, not the toolchain
+# list with lines added: Chromium needs ICU's full data, so apk installs
+# icu-data-full where the toolchain root has icu-data-en (the full data is a
+# superset). Every other toolchain pin is in the reader list unchanged.
 #
 # The minirootfs is checked as a whole against MINIROOTFS_SHA256 before it
 # is extracted; its own packages are covered by that digest, not pinned one
@@ -38,10 +39,12 @@
 # it), git (the blog spec), the headers of libyaml (the specs require "yaml")
 # and OpenSSL (ci.cr requires "http/client"), and
 # the static libraries the native release links. tools/browser-rootfs/
-# ci_shims.cr runs crystal, node, wasm-ld and crystal-wasm32 from it (ci_shims
-# link DIR --root ROOT), so ci.cr and everything it starts run inside it.
+# ci_shims.cr runs crystal, node, wasm-ld and crystal-wasm32 from it, and
+# chromium-browser from the reader root (ci_shims link DIR --root ROOT), so
+# ci.cr and everything it starts run inside it.
 
 require "../browser-rootfs/rootfs"
+require "../browser-rootfs/ci_chromium"
 
 module WasmRoot
   PACKAGES = %w[crystal shards lld nodejs git yaml-dev openssl-dev] + BrowserRootfs::STATIC
@@ -140,7 +143,10 @@ module WasmRoot
     BrowserRootfs.run!(BrowserRootfs.enter(root, ["node", "--version"]))
     if reader
       BrowserRootfs.run!(BrowserRootfs.enter(root, ["curl", "--version"]))
-      BrowserRootfs.run!(BrowserRootfs.enter(root, ["chromium-browser", "--version"]))
+      # The launcher ci_shims' chromium-browser shim runs (ci_chromium.cr),
+      # checked by running it, so link gives the reader root that shim.
+      CiChromium.write(root)
+      BrowserRootfs.run!(BrowserRootfs.enter(root, [CiChromium::PATH, "--version"]))
     end
     puts "wasm_root: #{pins.size} pinned packages in #{root}"
     headroom(root, file_limit_mib)
