@@ -868,6 +868,31 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     end
   end
 
+  it "quotes a failing program's own stderr and exit status, not just the status" do
+    # crystal stands in for fossil: the gate's root has no fossil, and the
+    # code under test is the same for any program that fails on stderr.
+    refusal = CrystalRobots::Web::WikiRobots.run("crystal", ["no-such-command"])
+    message = refusal.as(CrystalRobots::Web::WikiRobots::QueryError).message
+    message.should start_with("crystal no-such-command: ")
+    message.should contain("unknown command: no-such-command")
+    message.should end_with("(exit 1)")
+    CrystalRobots::Web::WikiRobots.run("crystal", ["--version"]).as(String).should contain("Crystal")
+  end
+
+  it "keeps all of a long stderr for the log, and cuts only the page's text, after redacting" do
+    long = "x" * 2000
+    message = CrystalRobots::Web::WikiRobots.run("crystal", [long]).as(CrystalRobots::Web::WikiRobots::QueryError).message
+    message.should contain(long)
+    quote = CrystalRobots::Web::WikiRobots::STDERR_QUOTE
+    shown = CrystalRobots::Web::WikiRobots.page_text(message, {} of String => String)
+    shown.size.should eq(quote + 2)
+    shown.should end_with(" …")
+    # A path near the cut is replaced before cutting, so no part of it shows.
+    path = "/srv/fossil/" + "r" * 40 + ".fossil"
+    at_edge = "e" * (quote - 20) + path
+    CrystalRobots::Web::WikiRobots.page_text(at_edge, {path => "<repository>"}).should eq("e" * (quote - 20) + "<repository>")
+  end
+
   it "refuses a home folder it can't make, naming the folder" do
     missing = File.join(File.tempname("fossil-home", nil), "home")
     refusal = CrystalRobots::Web::WikiRobots.private_dir(missing)
@@ -883,11 +908,72 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     begin
       file.print("not a Fossil repository")
       file.flush
-      robots = CrystalRobots::Web::WikiRobots.for_repository(file.path)
-      robots.error.should_not be_nil
+      log = IO::Memory.new
+      robots = CrystalRobots::Web::WikiRobots.for_repository(file.path, log)
+      error = robots.error.not_nil!
+      error.should start_with("fossil sql: ")
+      error.should_not contain(file.path)
       robots.names.should be_empty
+      # The log has the whole text, path and all.
+      log.to_s.should start_with("crystal-robots: saved robots: fossil sql: ")
+      if Process.find_executable("fossil")
+        # Fossil ran and refused: its own words, with the path as <repository>.
+        error.should eq("fossil sql: not a valid repository: <repository> (exit 1)")
+        log.to_s.should contain(file.path)
+      end
     ensure
       file.delete
+    end
+  end
+
+  it "shows a refusal with the repository, Fossil's home folder and the fossil program taken out" do
+    paths = CrystalRobots::Web::WikiRobots.layout("/srv/fossil/robots.fossil", "/opt/tools/bin/fossil")
+    said = "fossil sql: not a valid repository: /srv/fossil/robots.fossil; " \
+           "cannot write /dev/shm/crystal-robots-fossil/.fossil; " \
+           "Error executing process: '/opt/tools/bin/fossil' (exit 1)"
+    CrystalRobots::Web::WikiRobots.page_text(said, paths).should eq(
+      "fossil sql: not a valid repository: <repository>; cannot write <work>/.fossil; " \
+      "Error executing process: '<fossil>' (exit 1)")
+    # Paths are replaced wherever they occur: SQLite's files beside the
+    # repository, a path ending a sentence, and the repository's folder.
+    CrystalRobots::Web::WikiRobots.page_text("cannot open /srv/fossil/robots.fossil-journal", paths).should eq("cannot open <repository>-journal")
+    CrystalRobots::Web::WikiRobots.page_text("not a valid repository: /srv/fossil/robots.fossil.", paths).should eq("not a valid repository: <repository>.")
+    CrystalRobots::Web::WikiRobots.page_text("cannot write /srv/fossil/other.db", paths).should eq("cannot write <repository-folder>/other.db")
+    # A repository at the top of the tree leaves "/" alone.
+    CrystalRobots::Web::WikiRobots.layout("/r.fossil", "fossil").has_key?("/").should be_false
+    # One pass: a replacement word is never rewritten by a later path, even
+    # one it contains ("repo" in "<repository>").
+    CrystalRobots::Web::WikiRobots.page_text("open /r/x.fossil (exit 1)", {"/r/x.fossil" => "<repository>", "repo" => "<R>"}).should eq("open <repository> (exit 1)")
+    # A relative repository's bare folder isn't listed, so a folder named
+    # "exit" can't touch "(exit 1)"; nor is ".".
+    relative = CrystalRobots::Web::WikiRobots.layout("exit/x.fossil", "fossil")
+    relative.has_key?("exit").should be_false
+    CrystalRobots::Web::WikiRobots.page_text("bad exit/x.fossil (exit 1)", relative).should eq("bad <repository> (exit 1)")
+    CrystalRobots::Web::WikiRobots.layout("x.fossil", "fossil").has_key?(".").should be_false
+    # A plain `fossil` (found on PATH) is a word, not a path, and is kept.
+    CrystalRobots::Web::WikiRobots.layout("/r.fossil", "fossil").has_key?("fossil").should be_false
+  end
+
+  it "shows the repository as <repository> when Fossil names it by its resolved path" do
+    real = File.tempname("robots", ".fossil")
+    link = File.tempname("robots-link", ".fossil")
+    File.write(real, "")
+    File.symlink(real, link)
+    begin
+      paths = CrystalRobots::Web::WikiRobots.layout(link, "fossil")
+      CrystalRobots::Web::WikiRobots.page_text("not a valid repository: #{File.realpath(real)}", paths).should eq("not a valid repository: <repository>")
+      if Process.find_executable("fossil")
+        # Fossil names the file it was given: the resolved one, not the link.
+        File.write(real, "not a Fossil repository")
+        log = IO::Memory.new
+        robots = CrystalRobots::Web::WikiRobots.for_repository(link, log)
+        log.to_s.should contain("not a valid repository: #{File.realpath(real)}")
+        log.to_s.should_not contain(link)
+        robots.error.should eq("fossil sql: not a valid repository: <repository> (exit 1)")
+      end
+    ensure
+      File.delete(link)
+      File.delete(real)
     end
   end
 

@@ -73,7 +73,10 @@ module CrystalRobots::Web
     end
 
     # The deployed repository, if Fossil told us where it is.
-    def self.for_repository(repository : String?) : WikiRobots
+    # A failed read's whole text goes to `log` (stderr: meant for the
+    # server's log, which isn't checked on the server); the 500 page gets
+    # page_text's version.
+    def self.for_repository(repository : String?, log : IO = STDERR) : WikiRobots
       {% if flag?(:wasm32) %}
         # No programs run here, and Process.run would trap. Under the WASM
         # host API the read becomes its `query` call, not yet wired: until
@@ -82,9 +85,61 @@ module CrystalRobots::Web
       {% else %}
         return new({} of String => String) unless repository && !repository.empty?
         return new({} of String => String) unless File.exists?(repository)
-        rows = fossil(["sql", "--readonly", "-R", repository, QUERY])
-        rows.is_a?(QueryError) ? failed(rows.message) : new(parse_rows(rows))
+        program = fossil_program
+        # Fossil gets the resolved path, so a link switched mid-query can't
+        # make it open (and name) a file the redaction doesn't know.
+        resolved = begin
+          File.realpath(repository)
+        rescue e : File::Error
+          log.puts "crystal-robots: saved robots: #{e.message}"
+          return failed(page_text(e.message.to_s, layout(repository, program)))
+        end
+        paths = layout(repository, program)
+        add_repository(paths, resolved)
+        rows = fossil(program, ["sql", "--readonly", "-R", resolved, QUERY])
+        return new(parse_rows(rows)) unless rows.is_a?(QueryError)
+        log.puts "crystal-robots: saved robots: #{rows.message}"
+        failed(page_text(rows.message, paths))
       {% end %}
+    end
+
+    # The server paths a refusal can name, each with the word the page shows
+    # instead: the repository as given and as resolved, Fossil's home folder
+    # under each tmpfs it may use, and the fossil program when found by path.
+    def self.layout(repository : String, program : String) : Hash(String, String)
+      paths = {} of String => String
+      add_repository(paths, repository)
+      resolved = File.realpath(repository) rescue nil
+      add_repository(paths, resolved) if resolved
+      TMPFS_PLACES.each { |place| paths[File.join(place, FOSSIL_HOME_NAME)] = "<work>" }
+      paths[program] = "<fossil>" if program.includes?('/')
+      paths
+    end
+
+    # A repository's path as <repository>, and its folder as
+    # <repository-folder>, so SQLite's FILE-journal, -wal and -shm beside it,
+    # or any other file there, don't show either. Only an absolute folder
+    # below "/" is listed: "/" would take every slash, and a relative one
+    # (like "exit") could match an ordinary word. for_repository also lists
+    # the resolved path, whose folder is absolute.
+    def self.add_repository(paths : Hash(String, String), repository : String) : Nil
+      paths[repository] = "<repository>"
+      folder = File.dirname(repository)
+      paths[folder] = "<repository-folder>" if folder.starts_with?('/') && folder != "/"
+    end
+
+    # A refusal as page viewers see it: Fossil's words and the exit status,
+    # with each path in `paths` replaced by its word wherever it occurs
+    # (taking a little too much hides nothing; stopping at a guessed path
+    # end let "x.fossil-journal" and "x.fossil." through), in one pass over
+    # the original text, longest path first at each place, so no
+    # replacement is rewritten by a later one; then cut at STDERR_QUOTE
+    # characters, so the server's layout doesn't reach the page (How we
+    # build §5 keeps the words; the log keeps all of them).
+    def self.page_text(message : String, paths : Hash(String, String)) : String
+      keys = paths.keys.reject(&.empty?).sort_by { |path| -path.size }
+      text = keys.empty? ? message : message.gsub(Regex.new(keys.map { |path| Regex.escape(path) }.join('|'))) { |path| paths[path] }
+      text.size > STDERR_QUOTE ? text[0, STDERR_QUOTE] + " …" : text
     end
 
     # Each row is "<name> <hex>"; the name (a wiki page name after the
@@ -147,20 +202,35 @@ module CrystalRobots::Web
     # `fossil sql`'s output, or why it failed.
     record QueryError, message : String
 
-    private def self.fossil(args : Array(String)) : String | QueryError
-      output = IO::Memory.new
+    private def self.fossil(program : String, args : Array(String)) : String | QueryError
       home = fossil_home
       return home if home.is_a?(QueryError)
       scrub = {"GATEWAY_INTERFACE" => nil, "PATH_INFO" => nil, "QUERY_STRING" => nil, "REQUEST_METHOD" => nil,
                "CONTENT_LENGTH" => nil, "SCRIPT_NAME" => nil, "HTTP_COOKIE" => nil,
                "FOSSIL_HOME" => home}
+      run(program, args, scrub)
+    end
+
+    # The most of a refusal, in characters, the 500 page shows, so a
+    # runaway message can't fill it.
+    STDERR_QUOTE = 500
+
+    # `program args`'s standard output, or why it failed in its own words:
+    # all its stderr and its exit status (How we build §5). The refusal names
+    # the program by its base name and its first argument, cut at 60
+    # characters.
+    def self.run(program : String, args : Array(String), env : Process::Env = nil) : String | QueryError
+      output = IO::Memory.new
+      error = IO::Memory.new
+      name = "#{File.basename(program)} #{args.first?.try { |a| a.size > 60 ? a[0, 60] + " …" : a }}".strip
       status = begin
-        Process.run(fossil_program, args, env: scrub, output: output, error: Process::Redirect::Close)
+        Process.run(program, args, env: env, output: output, error: error)
       rescue e
-        return QueryError.new("fossil #{args.first}: #{e.message}")
+        return QueryError.new("#{name}: #{e.message}")
       end
-      return QueryError.new("fossil #{args.first}: exit #{status}") unless status.success?
-      output.to_s
+      return output.to_s if status.success?
+      said = error.to_s.strip
+      QueryError.new(said.empty? ? "#{name}: exit #{status}" : "#{name}: #{said} (exit #{status})")
     end
 
     # Fossil needs a writable configuration file even for a --readonly
