@@ -24,7 +24,7 @@ module CrystalRobots::Badge
   # (docs/crystal-robots-wire-contract.md in github.com/just-kitting/badge-launcher)
   # names them, until badge-launcher's side changes. The contract also names
   # the default folder, /tmp/crystal-robots: two small files, the status one
-  # rewritten 5 times a second, so memory (a tmpfs /tmp) is the right place.
+  # rewritten 5 times a second, which suit memory where /tmp is a tmpfs.
   def self.state_dir : String
     ENV["CRYSTAL_ROBOTS_STATE_DIR"]? || "/tmp/crystal-robots"
   end
