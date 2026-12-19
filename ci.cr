@@ -38,6 +38,10 @@
 #                          hosts whose crystal lacks it (default crystal)
 #   --github-annotations   report a failed crystal spec as GitHub Actions
 #                          annotations (.github/workflows/pages.yml passes it)
+#   --chromium PATH        the browser the headless specs use (a path or a name
+#                          on PATH), written to spec/support/chromium.txt for
+#                          the spec run; one that can't be found, such as
+#                          /nonexistent, makes them pending
 #
 # Every option value is checked here, before anything is built.
 #
@@ -64,7 +68,7 @@ begin
     if ARGV[arg_at] == "--github-annotations"
       OPTIONS["--github-annotations"] = "yes"
       arg_at += 1
-    elsif ARGV[arg_at].in?("--threads", "--root", "--crystal-wasm32")
+    elsif ARGV[arg_at].in?("--threads", "--root", "--crystal-wasm32", "--chromium")
       option_value = ARGV[arg_at + 1]?
       if option_value.nil? || option_value.empty? || option_value.starts_with?("--")
         STDERR.puts "#{ARGV[arg_at]} needs a value"
@@ -431,8 +435,19 @@ end
 announce("crystal spec #{spec_flags.join(" ")}")
 spec_output = IO::Memory.new
 spec_errors = IO::Memory.new
-spec_status = Process.run("crystal", ["spec"] + spec_flags, chdir: CHECKOUT,
-  output: IO::MultiWriter.new(STDOUT, spec_output), error: IO::MultiWriter.new(STDERR, spec_errors))
+# --chromium reaches the specs through spec/support/chromium.txt (see
+# spec_chromium in spec/spec_helper.cr), written for this run only.
+chromium_choice = File.join(CHECKOUT, "spec", "support", "chromium.txt")
+File.delete?(chromium_choice)
+if chromium = OPTIONS["--chromium"]?
+  File.write(chromium_choice, chromium + "\n")
+end
+spec_status = begin
+  Process.run("crystal", ["spec"] + spec_flags, chdir: CHECKOUT,
+    output: IO::MultiWriter.new(STDOUT, spec_output), error: IO::MultiWriter.new(STDERR, spec_errors))
+ensure
+  File.delete?(chromium_choice)
+end
 unless spec_status.success?
   github_annotations(spec_output.to_s, spec_errors.to_s) if OPTIONS.has_key?("--github-annotations")
   fail!("crystal spec", spec_status)

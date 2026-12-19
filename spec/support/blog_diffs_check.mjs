@@ -2,13 +2,23 @@
 // built-in modules and the DevTools protocol. Exits 0 with {"ok":true} when
 // every view loads, keyboard controls work, and its content fits at 360px.
 //
-//   node spec/support/blog_diffs_check.mjs [chromium-binary]
+//   node spec/support/blog_diffs_check.mjs [chromium-binary] [--screenshots DIR]
+//
+// --screenshots DIR also saves screenshots of a few views, both themes and
+// two widths, into DIR.
 import { createServer } from "node:http";
 import { readFile, stat, writeFile, mkdir } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { spawn } from "node:child_process";
 
-const chromiumBin = process.argv[2] || "chromium";
+const args = process.argv.slice(2);
+const shotsAt = args.indexOf("--screenshots");
+const screenshotsDir = shotsAt >= 0 ? args.splice(shotsAt, 2)[1] : null;
+if (shotsAt >= 0 && (!screenshotsDir || screenshotsDir.startsWith("--"))) {
+  console.error("--screenshots needs a folder");
+  process.exit(2);
+}
+const chromiumBin = args[0] || "chromium";
 const repoRoot = new URL("../../", import.meta.url).pathname;
 const siteRoot = join(repoRoot, "site");
 
@@ -219,8 +229,8 @@ try {
   }
   checks.keyboardToggle = toggle && (await poll(`document.querySelector('.diff-toggle').getAttribute('aria-expanded') === 'true'`, (v) => v === true, 10000, false)) === true;
   checks.noConsoleErrors = errors.length === 0;
-  if (process.env.BLOG_SCREENSHOTS && pageReady) {
-    const outputDir = process.env.BLOG_SCREENSHOTS;
+  if (screenshotsDir && pageReady) {
+    const outputDir = screenshotsDir;
     await mkdir(outputDir, { recursive: true });
     for (const theme of ["light", "dark"]) {
       await sendOn("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });

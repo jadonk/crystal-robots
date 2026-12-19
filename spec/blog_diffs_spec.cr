@@ -4,11 +4,7 @@ require "json"
 require "file_utils"
 
 BLOG_ROOT     = File.expand_path("..", __DIR__)
-BLOG_CHROMIUM = if (configured = ENV["CHROMIUM_BIN"]?) && !configured.empty?
-                  Process.find_executable(configured)
-                else
-                  Process.find_executable("chromium") || Process.find_executable("chromium-browser") || Process.find_executable("google-chrome")
-                end
+BLOG_CHROMIUM = spec_chromium
 
 def blog_git(dir : String, *args : String)
   output = IO::Memory.new
@@ -115,6 +111,6 @@ describe "blog diff views (headless)" do
       JSON.parse(output.to_s)["ok"].as_bool.should be_true
     end
   else
-    pending "blog diff view needs node and a browser (CHROMIUM_BIN, chromium, chromium-browser, or google-chrome)"
+    pending "blog diff view needs node and a browser (ci.cr --chromium, or chromium, chromium-browser, google-chrome or google-chrome-stable on PATH)"
   end
 end

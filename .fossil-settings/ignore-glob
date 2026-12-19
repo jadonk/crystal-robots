@@ -11,4 +11,5 @@ site/cheat-sheet.json
 *.dwarf
 examples/test.wasm
 manifest.uuid
+spec/support/chromium.txt
 manifest
