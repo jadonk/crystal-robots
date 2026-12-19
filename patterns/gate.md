@@ -6,7 +6,7 @@ The run clones crystal-robots anonymously into its workspace and opens CHECKIN. 
 
 Then `crystal run ci.cr -- --with-wasm32`, niced: shards, the API docs, the build, both WebAssembly modules (the browser compiler and the CGI), the specs, the format check, the example robots and the CLI smoke. Among the specs: compiled robots run under node and checked against the interpreter, result for result and cycle for cycle; the browser compiler run under node through the page's own WASI shim; and the route spec, which answers its listed requests and a ladder of generated tournament requests, with saved robots off, both with the CGI module and with the native CGI handler, refusing any difference, byte for byte, and any request over 128 MiB or 60 s. The four browser specs that the toolchain root left pending run here too, since the reader root has Chromium. The run exits with the gate's status; when it passes, its output ends with `== ci.cr: all green (with wasm32)`.
 
-The run has no homes or secrets, writes only in its workspace and ends with its parent. Its temporary files go to the sandbox's own `/tmp`. It needs the network (the clone, shards, Alpine's files, and the WASI sysroot ci.cr downloads from GitHub and checks by SHA-256), `bwrap` with user namespaces (the root is entered with it), and, on the builder, `fossil` (the clone), `crystal` (only to build `wasm_root` and `ci_shims`, which then run the root's), `tar` and `ionice`.
+The run has no homes or secrets, writes only in its workspace and ends with its parent. Its files are limited to 320M (limits.file_size): the reader root's Chromium binary is 255.3 MiB on x86_64, so the earlier 256M left it 0.7 MiB from failing; `wasm_root make` names any file within 8 MiB of the limit. Its temporary files go to the sandbox's own `/tmp`. It needs the network (the clone, shards, Alpine's files, and the WASI sysroot ci.cr downloads from GitHub and checks by SHA-256), `bwrap` with user namespaces (the root is entered with it), and, on the builder, `fossil` (the clone), `crystal` (only to build `wasm_root` and `ci_shims`, which then run the root's), `tar` and `ionice`.
 
 ```json
 {
@@ -44,7 +44,7 @@ The run has no homes or secrets, writes only in its workspace and ends with its 
     "wall": "2h",
     "cpu": 3600,
     "processes": 512,
-    "file_size": "256M"
+    "file_size": "320M"
   },
   "process": {
     "user": "stage-task",

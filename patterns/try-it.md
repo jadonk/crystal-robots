@@ -10,7 +10,7 @@ It then runs two checks, both at `nice -n 19` and `ionice -c3` (so try_it's own 
 
 The run exits non-zero if either fails: try_it exits 1 when a block's output differs and 2 when a block can't run for want of something the root lacks. A passing run's output ends with `PASS c-u-1 (aed79db) in SECONDS s` and `1 passed, 0 failed, 0 can't run here, of 1 blocks`.
 
-The run has no homes or secrets, writes only in its workspace and ends with its parent. It needs the network (the clone, Alpine's files, and GitHub for the block's clone), `bwrap` with user namespaces, and, on the builder, `fossil`, `crystal` (only to build the three helpers), `git` and `setsid` (try_it clones on the host, in its own process group so a timeout can stop it), `/bin/sh`, `mkdir`, `nice`, `ionice` and a gzip-capable `tar`; working pseudo-terminals (`/dev/ptmx`, `/dev/pts`: try_it runs each block on one, as a reader's terminal); and user and PID namespaces for bwrap.
+The run has no homes or secrets, writes only in its workspace and ends with its parent. Its files are limited to 320M (limits.file_size), the same as gate.md, whose reader root holds Chromium at 255.3 MiB on x86_64; this pattern's toolchain root has no browser, and `wasm_root make` checks the same 320M. It needs the network (the clone, Alpine's files, and GitHub for the block's clone), `bwrap` with user namespaces, and, on the builder, `fossil`, `crystal` (only to build the three helpers), `git` and `setsid` (try_it clones on the host, in its own process group so a timeout can stop it), `/bin/sh`, `mkdir`, `nice`, `ionice` and a gzip-capable `tar`; working pseudo-terminals (`/dev/ptmx`, `/dev/pts`: try_it runs each block on one, as a reader's terminal); and user and PID namespaces for bwrap.
 
 ```json
 {
@@ -48,7 +48,7 @@ The run has no homes or secrets, writes only in its workspace and ends with its 
     "wall": "2h",
     "cpu": 3600,
     "processes": 512,
-    "file_size": "256M"
+    "file_size": "320M"
   },
   "process": {
     "user": "stage-task",
