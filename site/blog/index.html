@@ -1367,17 +1367,23 @@ first frame: [ [ '841.3', '570.1' ], [ '19.8', '297.4' ] ]</code></pre>
 <div class="diff-view" data-diff="c-pages-deploy-mark-site-js-as-es-modules"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/9a342ee9965a3e4f600ce2618bd6de9a544ad3be">See the whole change on GitHub</a>.</p></div>
 <div class="tryit" data-fails>
 <p class="code-label">Try it</p>
-<p class="cmd-note">This step downloads Node 20.20.1 built for Linux with musl, the C library Alpine Linux uses (these runs were made on Alpine), for your machine's processor, x86-64 or 64-bit ARM, and checks it against its published SHA-256 before unpacking it.</p>
+<p class="cmd-note">This step downloads Node 20.20.1 built for Linux with musl, the C library Alpine Linux uses (these runs were made on Alpine), for your machine's processor, x86-64 or 64-bit ARM, and checks it against its published SHA-256 before unpacking it. A small Crystal program does that: <code>cat &gt; fetch_node.cr &lt;&lt;'END'</code> saves the lines up to <code>END</code> as <code>fetch_node.cr</code>, and <code>crystal run</code> runs it.</p>
 <pre><code>git checkout 9a342ee^
-case $(uname -m) in
-  x86_64) arch=x64 sum=4bad4693b685444ba37ef39f1c53154446535c2d0a91cfd0954ca8ca46a65ee0 ;;
-  aarch64) arch=arm64 sum=831c0c25a296f07af41e6c21e391a57bd54824ccf748c351a9c9be34bbcb531f ;;
-esac
-node=node-v20.20.1-linux-$arch-musl
-wget -q https://unofficial-builds.nodejs.org/download/release/v20.20.1/$node.tar.gz
-echo "$sum  $node.tar.gz" | sha256sum -c - &amp;&amp; tar -xzf $node.tar.gz
+cat &gt; fetch_node.cr &lt;&lt;'END'
+require "http/client"
+require "digest/sha256"
+arch = {{ flag?(:aarch64) ? "arm64" : "x64" }}
+sha256 = {{ flag?(:aarch64) ? "831c0c25a296f07af41e6c21e391a57bd54824ccf748c351a9c9be34bbcb531f" : "4bad4693b685444ba37ef39f1c53154446535c2d0a91cfd0954ca8ca46a65ee0" }}
+name = "node-v20.20.1-linux-#{arch}-musl"
+archive = HTTP::Client.get("https://unofficial-builds.nodejs.org/download/release/v20.20.1/#{name}.tar.gz").body
+abort "#{name}.tar.gz: SHA-256 does not match" unless Digest::SHA256.hexdigest(archive) == sha256
+puts "#{name}.tar.gz: OK"
+File.write("#{name}.tar.gz", archive)
+Process.run("tar", ["-xzf", "#{name}.tar.gz"])
+File.write("node.cr", %(Process.exec("#{Dir.current}/#{name}/bin/node", ["--no-experimental-detect-module"] + ARGV)\n))
+END
+crystal run fetch_node.cr
 mkdir -p node20
-printf 'Process.exec("%s/bin/node", ["--no-experimental-detect-module"] + ARGV)\n' "$PWD/$node" &gt; node.cr
 crystal build node.cr -o node20/node
 PATH=$PWD/node20:$PATH node --version
 PATH=$PWD/node20:$PATH crystal spec spec/battle_playback_spec.cr
@@ -1385,7 +1391,7 @@ git checkout 9a342ee
 PATH=$PWD/node20:$PATH crystal spec spec/battle_playback_spec.cr
 node --version</code></pre>
 <p class="cmd-note">These two runs show the same spec before and after the one-line fix. <code>9a342ee^</code> means the commit just before <code>9a342ee</code>. When this commit was made, the Pages build's Node assumed the file was an old-style CommonJS module and failed; Node 20.19 and later, and 22.7 and later, work out on their own that it is an ES module, so with this page's usual Node 24 both runs pass.</p>
-<p class="cmd-note">So the next lines pick the download for your processor, fetch Node 20.20.1 into the checkout, check its SHA-256 and unpack it. Then they write a one-line Crystal program, <code>node.cr</code>, that starts that Node with <code>--no-experimental-detect-module</code> followed by whatever arguments it was given, and build it as <code>node</code> in a folder <code>node20</code>. The flag turns off the module syntax detection Node turned on in <a href="https://nodejs.org/en/blog/release/v20.19.0">Node 20.19.0</a>, which restores the behaviour the Pages build had when this commit was made. Writing <code>PATH=$PWD/node20:$PATH</code> in front of a command puts that Node first on the PATH for that one command only (the spec starts <code>node</code> itself, so it finds this one), and the last line shows your usual Node is back. Look for the first run to fail on the import and the second to pass on the same old Node.</p>
+<p class="cmd-note">So <code>fetch_node.cr</code> picks the download for your processor when it is compiled (<code>flag?(:aarch64)</code>), fetches Node 20.20.1 into the checkout, checks its SHA-256, unpacks it, and writes a one-line Crystal program, <code>node.cr</code>, that starts that Node with <code>--no-experimental-detect-module</code> followed by whatever arguments it was given; the next two lines build it as <code>node</code> in a folder <code>node20</code>. The flag turns off the module syntax detection Node turned on in <a href="https://nodejs.org/en/blog/release/v20.19.0">Node 20.19.0</a>, which restores the behaviour the Pages build had when this commit was made. Writing <code>PATH=$PWD/node20:$PATH</code> in front of a command puts that Node first on the PATH for that one command only (the spec starts <code>node</code> itself, so it finds this one), and the last line shows your usual Node is back. Look for the first run to fail on the import and the second to pass on the same old Node.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>node-v20.20.1-linux-<span class="vary">x64</span>-musl.tar.gz: OK
 v<span class="vary">20.20.1</span>
@@ -1409,15 +1415,15 @@ v<span class="vary">24.22.3</span></code></pre>
 <p class="code-label">Try it</p>
 <pre><code>git checkout 16883da
 CHROMIUM_BIN=/nonexistent crystal spec spec/editor_gutter_spec.cr
-printf '#!/bin/sh\necho "this browser never opens a port" &gt;&amp;2\nsleep 60\n' &gt; /tmp/stall-browser
-chmod +x /tmp/stall-browser
-CHROMIUM_BIN=/tmp/stall-browser crystal spec spec/editor_gutter_spec.cr 2&gt;&amp;1 | grep -E 'Error: |never opens|examples,'</code></pre>
-<p class="cmd-note">The first command names a browser that doesn't exist, and the spec becomes pending. The next two lines make a fake browser, <code>/tmp/stall-browser</code>: a tiny shell script that prints one line of error output and then waits a minute without ever opening the port the test waits for. <code>chmod +x</code> lets it run as a program. The last command points the spec at it; it fails after the 30-second wait. Look for a timeout message that names the browser and quotes what it printed.</p>
+echo 'STDERR.puts "this browser never opens a port"; sleep 60.seconds' &gt; stall_browser.cr
+crystal build stall_browser.cr -o stall-browser
+CHROMIUM_BIN=$PWD/stall-browser crystal spec spec/editor_gutter_spec.cr 2&gt;&amp;1 | grep -E 'Error: |never opens|examples,'</code></pre>
+<p class="cmd-note">The first command names a browser that doesn't exist, and the spec becomes pending. The next two lines make a fake browser in the checkout, <code>stall-browser</code>: a one-line Crystal program that prints one line of error output and then waits a minute without ever opening the port the test waits for. The last command points the spec at it; it fails after the 30-second wait. Look for a timeout message that names the browser and quotes what it printed.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code>...
 1 examples, 0 failures, 0 errors, 1 pending
      Failure/Error: status.success?.should be_true, "editor_gutter_check.mjs failed: #{output}\n#{errors}"
-       Error: timed out waiting for chromium devtools port (binary: /tmp/stall-browser; stderr, last 2000 characters:
+       Error: timed out waiting for chromium devtools port (binary: <span class="vary">...</span>/stall-browser; stderr, last 2000 characters:
        this browser never opens a port
 1 examples, 1 failures, 0 errors, 0 pending</code></pre>
 </div>
