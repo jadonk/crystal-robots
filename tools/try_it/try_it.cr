@@ -33,12 +33,24 @@
 # missing file, not as a failure. Exit status: 1 if a block failed, else 2 if
 # one couldn't run, else 0.
 #
-# Blocks that need curl (A.3, the blocks continuing from it, and the CI runs
-# with --with-wasmer) report CAN'T RUN until a reader root exists. The pinned
-# wasm-root stays what the gate needs; a reader root would be wasm-root's
-# packages (tools/wasm-root/toolchain-*.txt) plus curl, pinned the same way,
-# given as TRY_IT_ROOT, and for browser blocks the same plus chromium as
-# TRY_IT_BROWSER_ROOT.
+# Every block runs in the reader root: the gate's pinned packages plus curl
+# (A.3, the blocks continuing from it, and the CI runs with --with-wasmer) and
+# Chromium (the browser blocks), pinned in tools/wasm-root/
+# toolchain-reader-ARCH.txt. Make it once and point both variables at it:
+#
+#   crystal build tools/wasm-root/wasm_root.cr -o wasm_root
+#   ./wasm_root make $HOME/reader-root --reader
+#   TRY_IT_ROOT=$HOME/reader-root TRY_IT_BROWSER_ROOT=$HOME/reader-root \
+#     crystal run tools/try_it/try_it.cr -- --only ID
+#
+# The gate's own root (wasm_root make without --reader) has no curl or
+# Chromium, so there those blocks report CAN'T RUN.
+#
+# node20 (9a342ee) downloads Node 20.18.1's x64 musl build from
+# unofficial-builds.nodejs.org, so it runs only on x86_64. That site has no
+# arm64 musl build of 20.18.1 (its first is 20.20.1); running the block on
+# aarch64 would take the page naming a version with builds for both, pinned
+# by SHA-256 per architecture. try_it does not check for this.
 #
 # Known limits (besides blocks.cr's): two runs of the same block at once
 # share WORK/ID and its log and spoil each other; run one try_it at a time.
