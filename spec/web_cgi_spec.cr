@@ -868,6 +868,24 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     end
   end
 
+  it "quotes a failing program's own stderr and exit status, not just the status" do
+    # crystal stands in for fossil: the gate's root has no fossil, and the
+    # code under test is the same for any program that fails on stderr.
+    refusal = CrystalRobots::Web::WikiRobots.run("crystal", ["no-such-command"])
+    message = refusal.as(CrystalRobots::Web::WikiRobots::QueryError).message
+    message.should start_with("crystal no-such-command: ")
+    message.should contain("unknown command: no-such-command")
+    message.should contain("exit")
+    CrystalRobots::Web::WikiRobots.run("crystal", ["--version"]).as(String).should contain("Crystal")
+  end
+
+  it "cuts a long stderr at STDERR_QUOTE characters" do
+    long = "x" * 2000
+    message = CrystalRobots::Web::WikiRobots.run("crystal", [long]).as(CrystalRobots::Web::WikiRobots::QueryError).message
+    message.should contain(" … (exit 1)")
+    message.size.should be < 2 * CrystalRobots::Web::WikiRobots::STDERR_QUOTE + 100
+  end
+
   it "refuses a home folder it can't make, naming the folder" do
     missing = File.join(File.tempname("fossil-home", nil), "home")
     refusal = CrystalRobots::Web::WikiRobots.private_dir(missing)

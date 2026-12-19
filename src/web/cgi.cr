@@ -148,19 +148,35 @@ module CrystalRobots::Web
     record QueryError, message : String
 
     private def self.fossil(args : Array(String)) : String | QueryError
-      output = IO::Memory.new
       home = fossil_home
       return home if home.is_a?(QueryError)
       scrub = {"GATEWAY_INTERFACE" => nil, "PATH_INFO" => nil, "QUERY_STRING" => nil, "REQUEST_METHOD" => nil,
                "CONTENT_LENGTH" => nil, "SCRIPT_NAME" => nil, "HTTP_COOKIE" => nil,
                "FOSSIL_HOME" => home}
+      run(fossil_program, args, scrub)
+    end
+
+    # The most of a program's stderr, in characters, that a refusal quotes,
+    # so a runaway message can't fill the 500 page.
+    STDERR_QUOTE = 500
+
+    # `program args`'s standard output, or why it failed in its own words:
+    # its stderr (up to STDERR_QUOTE characters) and its exit status (How we
+    # build §5). The refusal names the program by its base name and its
+    # first argument, cut at 60 characters.
+    def self.run(program : String, args : Array(String), env : Process::Env = nil) : String | QueryError
+      output = IO::Memory.new
+      error = IO::Memory.new
+      name = "#{File.basename(program)} #{args.first?.try { |a| a.size > 60 ? a[0, 60] + " …" : a }}".strip
       status = begin
-        Process.run(fossil_program, args, env: scrub, output: output, error: Process::Redirect::Close)
+        Process.run(program, args, env: env, output: output, error: error)
       rescue e
-        return QueryError.new("fossil #{args.first}: #{e.message}")
+        return QueryError.new("#{name}: #{e.message}")
       end
-      return QueryError.new("fossil #{args.first}: exit #{status}") unless status.success?
-      output.to_s
+      return output.to_s if status.success?
+      said = error.to_s.strip
+      said = said[0, STDERR_QUOTE] + " …" if said.size > STDERR_QUOTE
+      QueryError.new(said.empty? ? "#{name}: exit #{status}" : "#{name}: #{said} (exit #{status})")
     end
 
     # Fossil needs a writable configuration file even for a --readonly
