@@ -22,5 +22,7 @@ One line per gap: what it is, why it's there, and the review or post that found 
 - §4: `.gitlab-ci.yml` uses an unpinned image and installs packages by name, because it is kept only while the GitLab mirror exists. Found: Codex's review of this list.
 - §4, §6: `scripts/install_wasmer.sh` (above) also installs without a SHA-256 check and reads `WASMER_DIR`, because it is Wasmer's installer as published. Found: Codex's review of this list.
 - §6: `tools/try_it` wraps each blog block's commands in a generated sh script (`set -e`, copies, a marker line), because the blocks are shell commands a reader types. Found: Codex's review of this list.
-- §6: `ci_shims` and `browser_rootfs` default their root to `$HOME/browser-rootfs` when no root is given; no reason is recorded. Found: Codex's review of this list.
+- §6: `ci_shims` and `browser_rootfs` default their root to `$HOME/browser-rootfs`, and `tools/try_it` its root, browser root and work folder to folders under `$HOME`, when no option names them; no reason is recorded. Found: Codex's review of this list.
 - §2: `tools/browser-rootfs/README.md` says the wasmer specs stay pending, but `ci.cr` now runs those specs under node and fails without it. Found: Codex's review of this list.
+- §5: `src/web/cgi.cr`'s saved-robot query to Fossil discards Fossil's stderr and reports only its exit status, so the failing tool's own words are lost; no reason is recorded. Found: Codex's review of this list.
+- §5: `fossil_program` in `src/web/cgi.cr` falls back silently from the parent fossil process to PATH, then `/usr/local/bin`, `/usr/bin`, then plain `fossil`, because OCX's app page gives the program no PATH and the comment there follows ocx-console's lookup. Found: Codex's review of this list.
