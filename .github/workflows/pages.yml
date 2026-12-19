@@ -21,8 +21,10 @@
 # forbid it: kernel.apparmor_restrict_unprivileged_userns), the build stops
 # there; nothing falls back to the runner's own toolchain.
 #
-# Only `main` and `dev` deploy; a manual run on any other branch builds and
-# stops before publishing.
+# Only `dev` deploys: the github-pages environment's protection rules allow
+# only dev (a deploy from main failed on them, run 41557073083), and Fossil
+# trunk lands on dev. A push to main, or a manual run on any other branch,
+# builds and stops before publishing.
 name: Deploy browser compiler to GitHub Pages
 
 on:
@@ -79,7 +81,7 @@ jobs:
 
   deploy:
     needs: build
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
+    if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

@@ -46,7 +46,7 @@ describe ".github/workflows/pages.yml" do
   end
 
   it "deploys only from main or dev, so a manual run elsewhere never publishes" do
-    workflow["jobs"]["deploy"]["if"].as_s.should eq("github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'")
+    workflow["jobs"]["deploy"]["if"].as_s.should eq("github.ref == 'refs/heads/dev'")
   end
 
   it "deploys with actions/deploy-pages under the github-pages environment" do
