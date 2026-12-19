@@ -90,9 +90,10 @@ module CiShims
     abort "ci_shims: #{root} has no #{TARGETS["crystal"]}, so #{dir} has no crystal shim" unless File.exists?(shim)
     output = IO::Memory.new
     status = Process.run(shim.to_s, ["--version"], output: output, error: output)
-    target = output.to_s[/(?m)^Default target: (\S+)/, 1]?
-    unless status.success? && target.try(&.ends_with?("-alpine-linux-musl"))
-      got = target ? "default target #{target}" : "no default target (exit #{status.exit_code}): #{output.to_s.strip}"
+    abort "ci_shims: #{shim} --version exited #{status.exit_code}: #{output.to_s.strip}" unless status.success?
+    target = output.to_s[/(?m)^Default target: (.*)$/, 1]?.try(&.strip)
+    unless target.try(&.ends_with?("-alpine-linux-musl"))
+      got = target ? "default target #{target}" : "no default target: #{output.to_s.strip}"
       abort "ci_shims: #{shim} --version gave #{got}, not the root's Alpine Crystal (...-alpine-linux-musl)"
     end
     puts "ci_shims: #{shim} is the root's Crystal (#{target})"
