@@ -875,7 +875,7 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     message = refusal.as(CrystalRobots::Web::WikiRobots::QueryError).message
     message.should start_with("crystal no-such-command: ")
     message.should contain("unknown command: no-such-command")
-    message.should contain("exit")
+    message.should end_with("(exit 1)")
     CrystalRobots::Web::WikiRobots.run("crystal", ["--version"]).as(String).should contain("Crystal")
   end
 
@@ -908,10 +908,19 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     begin
       file.print("not a Fossil repository")
       file.flush
-      robots = CrystalRobots::Web::WikiRobots.for_repository(file.path)
-      robots.error.should_not be_nil
-      robots.error.not_nil!.should_not contain(file.path)
+      log = IO::Memory.new
+      robots = CrystalRobots::Web::WikiRobots.for_repository(file.path, log)
+      error = robots.error.not_nil!
+      error.should start_with("fossil sql: ")
+      error.should_not contain(file.path)
       robots.names.should be_empty
+      # The log has the whole text, path and all.
+      log.to_s.should start_with("crystal-robots: saved robots: fossil sql: ")
+      if Process.find_executable("fossil")
+        # Fossil ran and refused: its own words, with the path as <repository>.
+        error.should eq("fossil sql: not a valid repository: <repository> (exit 1)")
+        log.to_s.should contain(file.path)
+      end
     ensure
       file.delete
     end

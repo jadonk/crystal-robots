@@ -73,7 +73,10 @@ module CrystalRobots::Web
     end
 
     # The deployed repository, if Fossil told us where it is.
-    def self.for_repository(repository : String?) : WikiRobots
+    # A failed read's whole text goes to `log` (stderr: meant for the
+    # server's log, which isn't checked on the server); the 500 page gets
+    # page_text's version.
+    def self.for_repository(repository : String?, log : IO = STDERR) : WikiRobots
       {% if flag?(:wasm32) %}
         # No programs run here, and Process.run would trap. Under the WASM
         # host API the read becomes its `query` call, not yet wired: until
@@ -83,12 +86,12 @@ module CrystalRobots::Web
         return new({} of String => String) unless repository && !repository.empty?
         return new({} of String => String) unless File.exists?(repository)
         program = fossil_program
+        # Before the query, so the resolved path is the one Fossil opens.
+        paths = layout(repository, program)
         rows = fossil(program, ["sql", "--readonly", "-R", repository, QUERY])
         return new(parse_rows(rows)) unless rows.is_a?(QueryError)
-        # The whole text goes to stderr (where Fossil's server puts a CGI's
-        # stderr); the 500 page gets page_text's version.
-        STDERR.puts "crystal-robots: saved robots: #{rows.message}"
-        failed(page_text(rows.message, layout(repository, program)))
+        log.puts "crystal-robots: saved robots: #{rows.message}"
+        failed(page_text(rows.message, paths))
       {% end %}
     end
 
