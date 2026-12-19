@@ -879,11 +879,18 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     CrystalRobots::Web::WikiRobots.run("crystal", ["--version"]).as(String).should contain("Crystal")
   end
 
-  it "cuts a long stderr at STDERR_QUOTE characters" do
+  it "keeps all of a long stderr for the log, and cuts only the page's text, after redacting" do
     long = "x" * 2000
     message = CrystalRobots::Web::WikiRobots.run("crystal", [long]).as(CrystalRobots::Web::WikiRobots::QueryError).message
-    message.should contain(" … (exit 1)")
-    message.size.should be < 2 * CrystalRobots::Web::WikiRobots::STDERR_QUOTE + 100
+    message.should contain(long)
+    quote = CrystalRobots::Web::WikiRobots::STDERR_QUOTE
+    shown = CrystalRobots::Web::WikiRobots.page_text(message, {} of String => String)
+    shown.size.should eq(quote + 2)
+    shown.should end_with(" …")
+    # A path near the cut is replaced before cutting, so no part of it shows.
+    path = "/srv/fossil/" + "r" * 40 + ".fossil"
+    at_edge = "e" * (quote - 20) + path
+    CrystalRobots::Web::WikiRobots.page_text(at_edge, {path => "<repository>"}).should eq("e" * (quote - 20) + "<repository>")
   end
 
   it "refuses a home folder it can't make, naming the folder" do
@@ -910,11 +917,32 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     end
   end
 
-  it "shows a refusal with the repository's path and Fossil's home folder taken out" do
+  it "shows a refusal with the repository, Fossil's home folder and the fossil program taken out" do
+    paths = CrystalRobots::Web::WikiRobots.layout("/srv/fossil/robots.fossil", "/opt/tools/bin/fossil")
     said = "fossil sql: not a valid repository: /srv/fossil/robots.fossil; " \
-           "cannot write /dev/shm/crystal-robots-fossil/.fossil (exit 1)"
-    CrystalRobots::Web::WikiRobots.redact(said, "/srv/fossil/robots.fossil").should eq(
-      "fossil sql: not a valid repository: <repository>; cannot write <work>/.fossil (exit 1)")
+           "cannot write /dev/shm/crystal-robots-fossil/.fossil; " \
+           "Error executing process: '/opt/tools/bin/fossil' (exit 1)"
+    CrystalRobots::Web::WikiRobots.page_text(said, paths).should eq(
+      "fossil sql: not a valid repository: <repository>; cannot write <work>/.fossil; " \
+      "Error executing process: '<fossil>' (exit 1)")
+    # Only whole paths: a longer name that starts the same stays as it is.
+    CrystalRobots::Web::WikiRobots.page_text("/srv/fossil/robots.fossil-old", paths).should eq("/srv/fossil/robots.fossil-old")
+    # A plain `fossil` (found on PATH) is a word, not a path, and is kept.
+    CrystalRobots::Web::WikiRobots.layout("/r.fossil", "fossil").has_key?("fossil").should be_false
+  end
+
+  it "shows the repository as <repository> when Fossil names it by its resolved path" do
+    real = File.tempname("robots", ".fossil")
+    link = File.tempname("robots-link", ".fossil")
+    File.write(real, "")
+    File.symlink(real, link)
+    begin
+      paths = CrystalRobots::Web::WikiRobots.layout(link, "fossil")
+      CrystalRobots::Web::WikiRobots.page_text("not a valid repository: #{File.realpath(real)}", paths).should eq("not a valid repository: <repository>")
+    ensure
+      File.delete(link)
+      File.delete(real)
+    end
   end
 
   it "answers with the 500 page for viewers who would see saved robots" do

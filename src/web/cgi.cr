@@ -82,21 +82,39 @@ module CrystalRobots::Web
       {% else %}
         return new({} of String => String) unless repository && !repository.empty?
         return new({} of String => String) unless File.exists?(repository)
-        rows = fossil(["sql", "--readonly", "-R", repository, QUERY])
+        program = fossil_program
+        rows = fossil(program, ["sql", "--readonly", "-R", repository, QUERY])
         return new(parse_rows(rows)) unless rows.is_a?(QueryError)
-        # The whole text goes to the server's log; the 500 page gets it
-        # with the server's layout taken out (redact).
+        # The whole text goes to stderr (where Fossil's server puts a CGI's
+        # stderr); the 500 page gets page_text's version.
         STDERR.puts "crystal-robots: saved robots: #{rows.message}"
-        failed(redact(rows.message, repository))
+        failed(page_text(rows.message, layout(repository, program)))
       {% end %}
     end
 
+    # The server paths a refusal can name, each with the word the page shows
+    # instead: the repository as given and as resolved, Fossil's home folder
+    # under each tmpfs it may use, and the fossil program when found by path.
+    def self.layout(repository : String, program : String) : Hash(String, String)
+      paths = {repository => "<repository>"}
+      resolved = File.realpath(repository) rescue nil
+      paths[resolved] = "<repository>" if resolved
+      TMPFS_PLACES.each { |place| paths[File.join(place, FOSSIL_HOME_NAME)] = "<work>" }
+      paths[program] = "<fossil>" if program.includes?('/')
+      paths
+    end
+
     # A refusal as page viewers see it: Fossil's words and the exit status,
-    # with the repository's path shown as <repository> and Fossil's home
-    # folder (FOSSIL_HOME_NAME, under whichever tmpfs) as <work>, so the
-    # server's layout doesn't reach the page.
-    def self.redact(message : String, repository : String) : String
-      message.gsub(repository, "<repository>").gsub(/[^\s:'"]*\/#{FOSSIL_HOME_NAME}/, "<work>")
+    # with each path in `paths` replaced by its word (longest first, and only
+    # where the path ends: at the end, a "/", or a character no path here
+    # holds), then cut at STDERR_QUOTE characters, so the server's layout
+    # doesn't reach the page (How we build §5 keeps the words; the log keeps
+    # all of them).
+    def self.page_text(message : String, paths : Hash(String, String)) : String
+      text = paths.keys.sort_by { |path| -path.size }.reduce(message) do |shown, path|
+        shown.gsub(/#{Regex.escape(path)}(?=$|[\/\s:;,'"()])/, paths[path])
+      end
+      text.size > STDERR_QUOTE ? text[0, STDERR_QUOTE] + " …" : text
     end
 
     # Each row is "<name> <hex>"; the name (a wiki page name after the
@@ -159,23 +177,23 @@ module CrystalRobots::Web
     # `fossil sql`'s output, or why it failed.
     record QueryError, message : String
 
-    private def self.fossil(args : Array(String)) : String | QueryError
+    private def self.fossil(program : String, args : Array(String)) : String | QueryError
       home = fossil_home
       return home if home.is_a?(QueryError)
       scrub = {"GATEWAY_INTERFACE" => nil, "PATH_INFO" => nil, "QUERY_STRING" => nil, "REQUEST_METHOD" => nil,
                "CONTENT_LENGTH" => nil, "SCRIPT_NAME" => nil, "HTTP_COOKIE" => nil,
                "FOSSIL_HOME" => home}
-      run(fossil_program, args, scrub)
+      run(program, args, scrub)
     end
 
-    # The most of a program's stderr, in characters, that a refusal quotes,
-    # so a runaway message can't fill the 500 page.
+    # The most of a refusal, in characters, the 500 page shows, so a
+    # runaway message can't fill it.
     STDERR_QUOTE = 500
 
     # `program args`'s standard output, or why it failed in its own words:
-    # its stderr (up to STDERR_QUOTE characters) and its exit status (How we
-    # build §5). The refusal names the program by its base name and its
-    # first argument, cut at 60 characters.
+    # all its stderr and its exit status (How we build §5). The refusal names
+    # the program by its base name and its first argument, cut at 60
+    # characters.
     def self.run(program : String, args : Array(String), env : Process::Env = nil) : String | QueryError
       output = IO::Memory.new
       error = IO::Memory.new
@@ -187,7 +205,6 @@ module CrystalRobots::Web
       end
       return output.to_s if status.success?
       said = error.to_s.strip
-      said = said[0, STDERR_QUOTE] + " …" if said.size > STDERR_QUOTE
       QueryError.new(said.empty? ? "#{name}: exit #{status}" : "#{name}: #{said} (exit #{status})")
     end
 
