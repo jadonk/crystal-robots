@@ -70,6 +70,21 @@ async function cleanup() {
   server.close();
 }
 
+// What the check has gathered; the watchdog prints it if the check stalls.
+const checks = {};
+const errors = [];
+// Each wait that ran out or ended in data-error, naming what was missing.
+const timeouts = [];
+// One overall limit, generous, for any stall the polls don't bound: print what
+// was gathered, fail, and stop the browser.
+const watchdog = setTimeout(async () => {
+  timeouts.push({ whole: "check", missing: "finished in time" });
+  const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name);
+  console.log(JSON.stringify({ ok: false, failed, checks, errors, timeouts }));
+  await cleanup();
+  process.exit(1);
+}, 10 * 60 * 1000);
+
 try {
   cdpPort = await portReady;
 
@@ -111,15 +126,11 @@ try {
 
   await sendOn("Page.enable");
   await sendOn("Runtime.enable");
-  const errors = [];
   browserWs.addEventListener("message", (event) => {
     const msg = JSON.parse(event.data);
     if (msg.method === "Runtime.exceptionThrown") errors.push(msg.params.exceptionDetails.text);
     if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") errors.push("console.error");
   });
-  await sendOn("Page.navigate", { url: `http://127.0.0.1:${port}/blog/index.html` });
-  await new Promise((resolve) => setTimeout(resolve, 700));
-
   async function evaluate(expression) {
     const result = await sendOn("Runtime.evaluate", {
       expression,
@@ -132,18 +143,62 @@ try {
     return result.result.value;
   }
 
+  // Evaluates `expression` every 100 ms until `done(value)` or `ms` pass, and
+  // returns the last value that came back in time (`none` if none did): no
+  // fixed sleeps, so a loaded machine only waits longer. Each evaluate gets
+  // only the time left, and an answer after the deadline counts as none.
+  const LATE = Symbol("late");
+  async function poll(expression, done, ms, none) {
+    const deadline = performance.now() + ms;
+    let value = none;
+    for (;;) {
+      if (performance.now() >= deadline) return value;
+      let timer;
+      const late = new Promise((resolve) => (timer = setTimeout(resolve, deadline - performance.now(), LATE)));
+      const got = await Promise.race([evaluate(expression), late]);
+      clearTimeout(timer);
+      if (got === LATE || performance.now() > deadline) return value;
+      value = got;
+      if (done(value)) return value;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+
+  await sendOn("Page.navigate", { url: `http://127.0.0.1:${port}/blog/index.html` });
+  const pageReady = await poll(`document.readyState === "complete" && !!document.querySelector(".diff-view[data-diff]")`, Boolean, 30000, false);
+  if (!pageReady) timeouts.push({ page: "blog/index.html", missing: "readyState complete with .diff-view elements" });
+
   await sendOn("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: false });
   await evaluate(`document.documentElement.style.scrollBehavior = "auto"`);
   const ids = await evaluate(`Array.from(document.querySelectorAll('.diff-view[data-diff]')).map(x => x.dataset.diff)`);
-  const checks = {};
+  checks.pageReady = pageReady;
   // one view per commit section, however many chapters the page has
   const commits = await evaluate(`document.querySelectorAll("section.commit").length`);
   checks.allViewsPresent = ids.length > 0 && ids.length === commits;
+  // What a loaded view still lacks: null when complete, "error" when it set
+  // data-error. The catch-up view has a note and no excerpt; c-u-2 has no
+  // added lines.
+  const lacking = (id) => `(() => {
+    const v = document.querySelector('[data-diff="${id}"]');
+    if (v.dataset.error) return "error";
+    if (!v.querySelector(".diff-summary")) return "diff-summary";
+    if (v.dataset.diff === "c-catch-up-adopt-the-shipping-implementati") {
+      if (!v.querySelector(".diff-note")) return "diff-note";
+      return v.querySelector(".diff-excerpt") ? "no diff-excerpt (it has one)" : null;
+    }
+    if (!v.querySelector(".diff-files-heading")) return "diff-files-heading";
+    if (!v.querySelector(".diff-excerpt .diff-add") && v.dataset.diff !== "c-u-2") return "diff-add excerpt";
+    return null;
+  })()`;
   for (const id of ids) {
     await evaluate(`document.querySelector('[data-diff="${id}"]').scrollIntoView()`);
-    await new Promise((resolve) => setTimeout(resolve, 180));
-    const ok = await evaluate(`(() => { const v = document.querySelector('[data-diff="${id}"]'); return !!v.querySelector('.diff-summary') && (v.dataset.diff === 'c-catch-up-adopt-the-shipping-implementati' ? !!v.querySelector('.diff-note') && !v.querySelector('.diff-excerpt') : !!v.querySelector('.diff-files-heading') && (v.querySelector('.diff-excerpt .diff-add') || v.dataset.diff === 'c-u-2')) && !v.dataset.error })()`);
-    checks[id] = ok;
+    const missing = await poll(lacking(id), (m) => m === null || m === "error", 10000, "an answer from the page");
+    checks[id] = missing === null;
+    if (missing !== null) {
+      const entry = { view: id, missing, error: null };
+      timeouts.push(entry); // recorded first, so a stall below still names it
+      entry.error = await evaluate(`document.querySelector('[data-diff="${id}"]').dataset.error || null`);
+    }
   }
   checks.noPageOverflow = await evaluate(`document.documentElement.scrollWidth <= innerWidth`);
   checks.notesFit = await evaluate(`Array.from(document.querySelectorAll('.diff-excerpt')).every((box) => {
@@ -154,14 +209,17 @@ try {
     });
   })`);
   checks.codeFits = await evaluate(`Array.from(document.querySelectorAll('.diff-scroll')).every((box) => box.scrollWidth <= box.clientWidth + 1)`);
-  const toggle = await evaluate(`(() => { const b = document.querySelector('.diff-toggle'); b.focus(); return !!b })()`);
-  // CDP sends a real Enter key to the focused button.
-  await sendOn("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
-  await sendOn("Input.dispatchKeyEvent", { type: "char", text: "\r", unmodifiedText: "\r", key: "Enter", windowsVirtualKeyCode: 13 });
-  await sendOn("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
-  checks.keyboardToggle = toggle && await evaluate(`document.querySelector('.diff-toggle').getAttribute('aria-expanded') === 'true'`);
+  // No toggle (say, the page never loaded) is a failed check, not a crash.
+  const toggle = await evaluate(`(() => { const b = document.querySelector('.diff-toggle'); if (b) b.focus(); return !!b })()`);
+  if (toggle) {
+    // CDP sends a real Enter key to the focused button.
+    await sendOn("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+    await sendOn("Input.dispatchKeyEvent", { type: "char", text: "\r", unmodifiedText: "\r", key: "Enter", windowsVirtualKeyCode: 13 });
+    await sendOn("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  }
+  checks.keyboardToggle = toggle && (await poll(`document.querySelector('.diff-toggle').getAttribute('aria-expanded') === 'true'`, (v) => v === true, 10000, false)) === true;
   checks.noConsoleErrors = errors.length === 0;
-  if (process.env.BLOG_SCREENSHOTS) {
+  if (process.env.BLOG_SCREENSHOTS && pageReady) {
     const outputDir = process.env.BLOG_SCREENSHOTS;
     await mkdir(outputDir, { recursive: true });
     for (const theme of ["light", "dark"]) {
@@ -170,6 +228,7 @@ try {
         await sendOn("Emulation.setDeviceMetricsOverride", { width, height: 850, deviceScaleFactor: 1, mobile: false });
         for (const [name, selector] of [["primer", "#reading-crystal"], ["minimal-module", "#c-a-2 .diff-view"], ["checker", "#c-a-12 .diff-view"]]) {
           await evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ behavior: 'instant', block: 'start' })`);
+          // Only for the screenshot: let the scroll settle before capturing.
           await new Promise((resolve) => setTimeout(resolve, 250));
           const image = await sendOn("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
           await writeFile(`${outputDir}/${name}-${width}-${theme}.png`, Buffer.from(image.data, "base64"));
@@ -178,8 +237,9 @@ try {
     }
   }
   const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name);
-  console.log(JSON.stringify({ ok: !failed.length, failed, checks, errors }));
+  console.log(JSON.stringify({ ok: !failed.length, failed, checks, errors, timeouts }));
   if (failed.length) process.exitCode = 1;
 } finally {
+  clearTimeout(watchdog);
   await cleanup();
 }
