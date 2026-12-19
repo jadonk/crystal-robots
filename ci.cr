@@ -40,8 +40,9 @@
 #                          annotations (.github/workflows/pages.yml passes it)
 #   --chromium PATH        the browser the headless specs use (a path or a name
 #                          on PATH), written to spec/support/chromium.txt for
-#                          the spec run; one that can't be found, such as
-#                          /nonexistent, makes them pending
+#                          the spec run. One that names nothing fails here,
+#                          at start. Without --chromium the specs look on
+#                          PATH, and go pending if no browser is found
 #
 # Every option value is checked here, before anything is built.
 #
@@ -284,6 +285,13 @@ end
 # gate runs in one checkout at once are not supported (they share bin/,
 # lib/ and site/ too).
 File.delete?(File.join(CHECKOUT, "spec", "support", "chromium.txt"))
+
+# An explicit --chromium must name a browser that exists: asked for, it must
+# run, so it fails now rather than turning the specs pending.
+if chromium = OPTIONS["--chromium"]?
+  found = chromium.includes?('/') ? (File.file?(chromium) && File::Info.executable?(chromium)) : Process.find_executable(chromium)
+  abort "ci.cr: --chromium #{chromium}: no such browser" unless found
+end
 
 # `build OUT ARCH`: checked before the long gate, so a wrong call fails at once.
 release_dir = nil.as(String?)
