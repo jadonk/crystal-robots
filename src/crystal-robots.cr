@@ -5,8 +5,6 @@ require "./badge/session"
 require "option_parser"
 require "wait_group"
 
-ENV["DEBUG"] ||= "0"
-
 module CrystalRobots
   VERSION = "0.0.1"
 
@@ -27,16 +25,6 @@ module CrystalRobots
   # deploy can be compared with trunk.
   def self.version_line : String
     "crystal-robots #{VERSION} (check-in #{checkin_short})"
-  end
-
-  class Log
-    @@loglevel = ENV["DEBUG"]
-
-    def self.d(s)
-      if @@loglevel.to_i > 0
-        puts s
-      end
-    end
   end
 
   class Robot
