@@ -27,6 +27,16 @@
 #                                         # four-file import (patterns/stage-wasm.md); OUT
 #                                         # must end holding exactly those four files
 #
+# Settings are options, never environment variables. They may come anywhere
+# among the arguments:
+#   --threads N            limit the spec build's codegen threads, its largest
+#                          memory peak, on a host short of memory
+#   --root DIR             the Alpine root whose static libraries the release
+#                          links (default $HOME/browser-rootfs); the stages pass
+#                          tools/wasm-root's, the root ci_shims runs from
+#   --crystal-wasm32 PROG  a compiler whose LLVM has the WebAssembly target, for
+#                          hosts whose crystal lacks it (default crystal)
+#
 # Without --with-wasm32 the wasm32 specs are reported as pending with their
 # reason, never as a tolerated failure. The specs that run compiled robots
 # (they check them against the interpreter) always run, under node; a host
@@ -40,6 +50,27 @@ require "digest/sha256"
 require "json"
 
 CHECKOUT = __DIR__
+
+# The settings (see the header) and the other arguments, in order.
+OPTIONS = {} of String => String
+ARGS    = [] of String
+begin
+  arg_at = 0
+  while arg_at < ARGV.size
+    if ARGV[arg_at].in?("--threads", "--root", "--crystal-wasm32")
+      option_value = ARGV[arg_at + 1]?
+      if option_value.nil? || option_value.empty? || option_value.starts_with?("--")
+        STDERR.puts "#{ARGV[arg_at]} needs a value"
+        exit 2
+      end
+      OPTIONS[ARGV[arg_at]] = option_value
+      arg_at += 2
+    else
+      ARGS << ARGV[arg_at]
+      arg_at += 1
+    end
+  end
+end
 
 def announce(name : String) : Nil
   puts
@@ -128,13 +159,13 @@ def check_crystal_version!(command : String) : Nil
   exit 1
 end
 
-# CRYSTAL_WASM32 names a compiler whose LLVM has the WebAssembly target, for
+# --crystal-wasm32 names a compiler whose LLVM has the WebAssembly target, for
 # hosts whose crystal lacks it (tools/browser-rootfs/ci_shims.cr links one).
 # Resolved to a full path once, so a relative name means the same program
 # from the copy the reproduction builds in.
 def wasm32_compiler : String
-  name = ENV["CRYSTAL_WASM32"]?.presence || "crystal"
-  Process.find_executable(name) || abort "#{name} not found (CRYSTAL_WASM32 or crystal on PATH)"
+  name = OPTIONS["--crystal-wasm32"]? || "crystal"
+  Process.find_executable(name) || abort "#{name} not found (--crystal-wasm32 or crystal on PATH)"
 end
 
 # The CGI as a WASI command. The output's file name is part of the module (the
@@ -221,13 +252,13 @@ end
 # ci.cr follows it): the program it releases, built static, as a CGI.
 ARCHITECTURES = %w(x86_64)
 RELEASED      = "crystal-robots"
-# The Alpine root whose static libraries the release links: CI_SHIMS_ROOTFS
-# when set (the same root ci_shims runs the wasm32 tools from, as
-# patterns/stage-wasm.md sets it to tools/wasm-root's), else
+# The Alpine root whose static libraries the release links: --root when
+# given (the same root ci_shims runs the wasm32 tools from, as
+# patterns/stage-wasm.md gives tools/wasm-root's), else
 # $HOME/browser-rootfs (browser_rootfs make-static, patterns/stage.md).
-STATIC_LIBS = File.join(ENV["CI_SHIMS_ROOTFS"]?.presence || File.join(Path.home, "browser-rootfs"), "usr", "lib")
+STATIC_LIBS = File.join(OPTIONS["--root"]? || File.join(Path.home, "browser-rootfs"), "usr", "lib")
 
-if ARGV == ["programs"]
+if ARGS == ["programs"]
   puts [{name: RELEASED, source: "src/cli.cr", kinds: %w(cgi), architectures: ARCHITECTURES}].to_json
   exit 0
 end
@@ -236,17 +267,17 @@ end
 release_dir = nil.as(String?)
 # build-wasm: the same release plus app.wasm, the CGI as a WASI module, for
 # OCX's four-file import (patterns/stage-wasm.md).
-release_wasm = ARGV.first? == "build-wasm"
-if ARGV.first? == "build" || release_wasm
-  unless ARGV.size == 3
-    STDERR.puts "usage: crystal run ci.cr -- #{ARGV.first} OUT ARCH"
+release_wasm = ARGS.first? == "build-wasm"
+if ARGS.first? == "build" || release_wasm
+  unless ARGS.size == 3
+    STDERR.puts "usage: crystal run ci.cr -- #{ARGS.first} OUT ARCH"
     exit 2
   end
-  arch = ARGV[2]
+  arch = ARGS[2]
   host = `uname -m`.strip
   abort "unsupported architecture #{arch}; supported: #{ARCHITECTURES.join(", ")}" unless ARCHITECTURES.includes?(arch)
   abort "architecture #{arch} is not this host's #{host}" unless arch == host
-  release_dir = File.expand_path(ARGV[1])
+  release_dir = File.expand_path(ARGS[1])
   if File.exists?(release_dir) && !(Dir.exists?(release_dir) && Dir.empty?(release_dir))
     abort "#{release_dir} exists and is not an empty directory"
   end
@@ -256,7 +287,7 @@ end
 # A WebAssembly release runs the wasm32 specs too, the route spec among them:
 # every route answered by app.wasm as by the native CGI, byte for byte.
 with_wasm32 = release_wasm
-(release_dir ? [] of String : ARGV).each do |arg|
+(release_dir ? [] of String : ARGS).each do |arg|
   case arg
   when "--with-wasm32" then with_wasm32 = true
   else
@@ -309,9 +340,10 @@ end
 step!("shards build", "shards", ["build"])
 
 spec_flags = [] of String
-# CI_THREADS=N limits the spec build's codegen threads, its largest memory
+# --threads N limits the spec build's codegen threads, its largest memory
 # peak, on a host short of memory.
-if threads = ENV["CI_THREADS"]?.presence
+if threads = OPTIONS["--threads"]?
+  abort "--threads #{threads.inspect} is not a whole number above 0" unless threads.to_i?.try(&.> 0)
   spec_flags.concat(["--threads", threads])
 end
 

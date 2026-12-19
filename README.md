@@ -295,7 +295,7 @@ written for 1.18.2's behavior there, where `raise` traps. So please don't
 move one host to a newer Crystal on its own. A host whose own Crystal is
 newer runs Alpine's through
 [tools/browser-rootfs/ci_shims.cr](tools/browser-rootfs/ci_shims.cr)
-(`ci_shims link DIR`, then `DIR` first on `PATH`). The stage's pinned root
+(`ci_shims link DIR --root ROOT`, then `DIR` first on `PATH`). The stage's pinned root
 is [tools/wasm-root](tools/wasm-root/wasm_root.cr), and the Pages workflow
 pins 1.18.2. Moving to a newer Crystal means changing `CRYSTAL_VERSION` in
 `ci.cr`, the pinned root and the workflow together. A split once kept the

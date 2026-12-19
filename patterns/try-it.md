@@ -54,7 +54,7 @@ The run has no homes or secrets, writes only in its workspace and ends with its 
     "user": "stage-task",
     "command": [
       "/bin/sh", "-c",
-      "fossil clone $$server_url$$ $$workspace$$/clone.fossil && mkdir $$workspace$$/tree && fossil open $$workspace$$/clone.fossil $$checkin$$ --chdir $$workspace$$/tree --nosync && cd $$workspace$$/tree && crystal build tools/wasm-root/wasm_root.cr -o $$workspace$$/wasm_root && $$workspace$$/wasm_root make $$workspace$$/wasm-root && crystal build tools/try_it/try_it.cr -o $$workspace$$/try_it && crystal build tools/browser-rootfs/ci_shims.cr -o $$workspace$$/ci_shims && $$workspace$$/ci_shims link $$workspace$$/shims && nice -n 19 ionice -c3 crystal spec spec/try_it_blocks_spec.cr && nice -n 19 ionice -c3 $$workspace$$/try_it --only c-u-1"
+      "fossil clone $$server_url$$ $$workspace$$/clone.fossil && mkdir $$workspace$$/tree && fossil open $$workspace$$/clone.fossil $$checkin$$ --chdir $$workspace$$/tree --nosync && cd $$workspace$$/tree && crystal build tools/wasm-root/wasm_root.cr -o $$workspace$$/wasm_root && $$workspace$$/wasm_root make $$workspace$$/wasm-root && crystal build tools/try_it/try_it.cr -o $$workspace$$/try_it && crystal build tools/browser-rootfs/ci_shims.cr -o $$workspace$$/ci_shims && $$workspace$$/ci_shims link $$workspace$$/shims --root $$workspace$$/wasm-root && nice -n 19 ionice -c3 crystal spec spec/try_it_blocks_spec.cr && nice -n 19 ionice -c3 $$workspace$$/try_it --only c-u-1"
     ],
     "cwd": "$$workspace$$",
     "keep": {"stderr": "4K", "stdout": "4K", "stdout_when": "always"},
@@ -63,7 +63,6 @@ The run has no homes or secrets, writes only in its workspace and ends with its 
       "HOME": "$$workspace$$",
       "USER": "$$process_user$$",
       "PATH": "$$workspace$$/shims:/usr/local/bin:/usr/bin:/bin",
-      "CI_SHIMS_ROOTFS": "$$workspace$$/wasm-root",
       "TRY_IT_ROOT": "$$workspace$$/wasm-root",
       "TRY_IT_WORK": "$$workspace$$/try-it-work"
     }
