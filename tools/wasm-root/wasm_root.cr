@@ -11,7 +11,7 @@
 #   ./wasm_root make ROOT --reader        # the reader root, from
 #   ./wasm_root pin ROOT [ARCH] --reader  # toolchain-reader-ARCH.txt
 #   ./wasm_root make ROOT [--file-limit MiB]  # after make, name any file within
-#                           # HEADROOM_MIB of the patterns' file limit (256)
+#                           # HEADROOM_MIB of the patterns' file limit (320)
 #
 # The reader root (--reader) is the gate root plus READER: curl (the wasmer
 # installer that the blog's A.3 and the CI command's --with-wasmer run
@@ -148,8 +148,10 @@ module WasmRoot
 
   # The largest file a run may write, in MiB: it must match limits.file_size
   # in patterns/gate.md, patterns/stage-wasm.md and patterns/try-it.md
-  # (256M), which make a run that writes a bigger file fail.
-  FILE_LIMIT_MIB = 256
+  # (320M), which make a run that writes a bigger file fail. 320, not 256:
+  # the reader root's Chromium binary is 255.3 MiB on x86_64 (238.4 on
+  # aarch64), which 256 left 0.7 MiB from failing.
+  FILE_LIMIT_MIB = 320
   # How close to that limit a file may come before make warns.
   HEADROOM_MIB = 8
 

@@ -6,7 +6,7 @@ The run clones crystal-robots anonymously into its workspace and opens CHECKIN. 
 
 Then `crystal run ci.cr -- build-wasm $$workspace$$/release x86_64 --root $$workspace$$/wasm-root` (`--root` names the root whose static libraries the release links), niced: the whole of `crystal run ci.cr -- --with-wasm32` (shards, the API docs, the specs, the wasm32 specs among them, the format check, the example robots, the CLI smoke). The wasm32 specs include the route spec, which answers each of its listed requests, with saved robots off, both with `bin/crystal-robots-cgi.wasm` under node's WASI and with the native CGI handler, and refuses any difference, byte for byte. Only if all is green does it build the static `crystal-robots`, with the API docs embedded and linked against the root's static libraries, and check that it answers `usage: crystal-robots` with no arguments and an empty environment, as import checks it. It copies the gate's `bin/crystal-robots-cgi.wasm`, built with `--release`, into the release as `app.wasm`. It then builds the module a second time from a copy of the project files it reads, in a fresh directory with its own compiler cache and the same WASI sysroot, and refuses unless that build matches the staged `app.wasm` byte for byte. It writes `gate.txt` and `release.txt` (the SHA-256 of `crystal-robots`, `gate.txt` and `app.wasm`, by name) and refuses unless the folder it assembles holds exactly those four regular files; only then is that folder renamed to the workspace's `release/`. The run exits with the build's status. OCX sends the four files as unversioned files under `releases/$$run$$/`; on failure `release/` doesn't exist, so there are none to send.
 
-This pattern is for x86_64 builders. The run has no homes or secrets, writes only in its workspace and ends with its parent. Its temporary files go to the sandbox's own `/tmp`. It needs the network (the clone, shards, Alpine's files, and the WASI sysroot ci.cr downloads from GitHub and checks by SHA-256), `bwrap` with user namespaces (the root is entered with it), and, on the builder, `fossil` (the clone), `crystal` (only to build `wasm_root` and `ci_shims`, which then run the root's), `tar` and `ionice`.
+This pattern is for x86_64 builders. The run has no homes or secrets, writes only in its workspace and ends with its parent. Its files are limited to 320M (limits.file_size), the same as gate.md, whose reader root holds Chromium at 255.3 MiB on x86_64; this pattern's toolchain root has no browser, and `wasm_root make` checks the same 320M. Its temporary files go to the sandbox's own `/tmp`. It needs the network (the clone, shards, Alpine's files, and the WASI sysroot ci.cr downloads from GitHub and checks by SHA-256), `bwrap` with user namespaces (the root is entered with it), and, on the builder, `fossil` (the clone), `crystal` (only to build `wasm_root` and `ci_shims`, which then run the root's), `tar` and `ionice`.
 
 ```json
 {
@@ -44,7 +44,7 @@ This pattern is for x86_64 builders. The run has no homes or secrets, writes onl
     "wall": "2h",
     "cpu": 3600,
     "processes": 512,
-    "file_size": "256M"
+    "file_size": "320M"
   },
   "process": {
     "user": "stage-task",
