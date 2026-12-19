@@ -86,9 +86,17 @@ module CrystalRobots::Web
         return new({} of String => String) unless repository && !repository.empty?
         return new({} of String => String) unless File.exists?(repository)
         program = fossil_program
-        # Before the query, so the resolved path is the one Fossil opens.
+        # Fossil gets the resolved path, so a link switched mid-query can't
+        # make it open (and name) a file the redaction doesn't know.
+        resolved = begin
+          File.realpath(repository)
+        rescue e : File::Error
+          log.puts "crystal-robots: saved robots: #{e.message}"
+          return failed(page_text(e.message.to_s, layout(repository, program)))
+        end
         paths = layout(repository, program)
-        rows = fossil(program, ["sql", "--readonly", "-R", repository, QUERY])
+        paths[resolved] = "<repository>"
+        rows = fossil(program, ["sql", "--readonly", "-R", resolved, QUERY])
         return new(parse_rows(rows)) unless rows.is_a?(QueryError)
         log.puts "crystal-robots: saved robots: #{rows.message}"
         failed(page_text(rows.message, paths))
