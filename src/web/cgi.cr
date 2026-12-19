@@ -190,8 +190,25 @@ module CrystalRobots::Web
 
     # `path` as a folder only this user can use: made with mode 0700 if
     # absent, then checked to be a real folder (not a link), owned by this
-    # user, with mode 0700. Anything else is refused, not repaired.
+    # user, with mode 0700. Its parent is checked first, since the folder's
+    # own checks hold only if nobody else can rename or replace it there:
+    # the parent must belong to this user or root, and be sticky or
+    # writable by its owner alone. Anything else is refused, not repaired.
     def self.private_dir(path : String) : String | QueryError
+      uid = LibC.getuid.to_s
+      parent = File.dirname(path)
+      above = begin
+        File.info(parent, follow_symlinks: false)
+      rescue e : File::Error
+        return QueryError.new("Fossil's home folder #{path}: its parent: #{e.message}")
+      end
+      return QueryError.new("Fossil's home folder #{path}: its parent #{parent} is not a folder") unless above.directory?
+      unless above.owner_id == uid || above.owner_id == "0"
+        return QueryError.new("Fossil's home folder #{path}: its parent #{parent} belongs to user #{above.owner_id}, not #{uid} or root")
+      end
+      if above.permissions.value & 0o022 != 0 && !above.flags.sticky?
+        return QueryError.new("Fossil's home folder #{path}: its parent #{parent} has mode #{(above.permissions.value & 0o777).to_s(8)}, writable by others and not sticky")
+      end
       # No chmod after mkdir: a umask that clears bits gives a mode the
       # check below refuses, and nothing follows a path that could be
       # swapped between the two calls.
@@ -205,7 +222,6 @@ module CrystalRobots::Web
         return QueryError.new("Fossil's home folder #{path}: #{e.message}")
       end
       return QueryError.new("Fossil's home folder #{path} is not a folder") unless info.directory?
-      uid = LibC.getuid.to_s
       return QueryError.new("Fossil's home folder #{path} belongs to user #{info.owner_id}, not #{uid}") unless info.owner_id == uid
       mode = info.permissions.value & 0o777
       return QueryError.new("Fossil's home folder #{path} has mode #{mode.to_s(8)}, not 700") unless mode == 0o700
