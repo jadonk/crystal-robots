@@ -171,9 +171,16 @@ module WasmRoot
 
   # Every regular file under DIR with its size in bytes, walking folders one
   # by one (no glob, so the root's name can hold any characters) and never
-  # following a symlink.
+  # following a symlink. A folder it can't read is named and skipped: this
+  # scan only warns, so it never fails a make that succeeded.
   def self.each_file(dir : Path, &block : Path, Int64 ->) : Nil
-    Dir.each_child(dir) do |name|
+    children = begin
+      Dir.children(dir)
+    rescue error : File::Error
+      STDERR.puts "wasm_root: #{dir}: not scanned for the file limit (#{error.message})"
+      return
+    end
+    children.each do |name|
       path = dir / name
       info = File.info?(path, follow_symlinks: false) || next
       if info.directory?
