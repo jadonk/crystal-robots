@@ -948,6 +948,15 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     begin
       paths = CrystalRobots::Web::WikiRobots.layout(link, "fossil")
       CrystalRobots::Web::WikiRobots.page_text("not a valid repository: #{File.realpath(real)}", paths).should eq("not a valid repository: <repository>")
+      if Process.find_executable("fossil")
+        # Fossil names the file it was given: the resolved one, not the link.
+        File.write(real, "not a Fossil repository")
+        log = IO::Memory.new
+        robots = CrystalRobots::Web::WikiRobots.for_repository(link, log)
+        log.to_s.should contain("not a valid repository: #{File.realpath(real)}")
+        log.to_s.should_not contain(link)
+        robots.error.should eq("fossil sql: not a valid repository: <repository> (exit 1)")
+      end
     ensure
       File.delete(link)
       File.delete(real)
