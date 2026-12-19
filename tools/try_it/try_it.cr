@@ -122,7 +122,11 @@ module TryIt
     # the root, not at the host's file of that name.
     gone = wanted.reject { |path| File.info?(root / path, follow_symlinks: false) }.map { |path| (root / path).to_s }
     # wasmer 4.4.0 publishes a musl build only for x86_64 (its installer
-    # stops with "Your platform is not yet supported").
+    # stops with "Your platform is not yet supported"). Checks run on
+    # aarch64-1 and no x86_64 builder runs try_it today, so the 32 blocks
+    # needing wasmer go unchecked, not checked elsewhere. They teach a tool
+    # trunk has since replaced with node; neither a glibc aarch64 root nor a
+    # musl aarch64 wasmer built from source is planned (Dec 19, 2026).
     gone << "wasmer 4.4.0 has no linux-musl-#{ARCH} build" if needs.includes?("wasmer") && ARCH != "x86_64"
     gone
   end
