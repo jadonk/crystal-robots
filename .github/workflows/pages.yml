@@ -48,7 +48,7 @@ jobs:
           echo "CHROMIUM_BIN=$CHROMIUM_BIN" >> "$GITHUB_ENV"
           echo "Using browser: $CHROMIUM_BIN"
 
-      - run: crystal run ci.cr -- --with-wasm32
+      - run: crystal run ci.cr -- --with-wasm32 --github-annotations
 
       - uses: actions/upload-pages-artifact@v3
         with:
