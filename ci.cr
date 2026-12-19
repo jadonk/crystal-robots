@@ -87,10 +87,6 @@ begin
   end
 end
 
-# A spec/support/chromium.txt left by an earlier, killed run would pick the
-# browser for this one; the spec run below writes its own (see --chromium).
-File.delete?(File.join(CHECKOUT, "spec", "support", "chromium.txt"))
-
 def announce(name : String) : Nil
   puts
   puts "== #{name}"
@@ -281,6 +277,13 @@ if ARGS == ["programs"]
   puts [{name: RELEASED, source: "src/cli.cr", kinds: %w(cgi), architectures: ARCHITECTURES}].to_json
   exit 0
 end
+
+# A spec/support/chromium.txt left by an earlier, killed run would pick the
+# browser for this one; the spec run below writes its own (see --chromium).
+# After `programs`, which runs no specs and so must leave it alone. Two
+# gate runs in one checkout at once are not supported (they share bin/,
+# lib/ and site/ too).
+File.delete?(File.join(CHECKOUT, "spec", "support", "chromium.txt"))
 
 # `build OUT ARCH`: checked before the long gate, so a wrong call fails at once.
 release_dir = nil.as(String?)
