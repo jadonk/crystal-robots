@@ -152,6 +152,7 @@ try {
     const deadline = performance.now() + ms;
     let value = none;
     for (;;) {
+      if (performance.now() >= deadline) return value;
       let timer;
       const late = new Promise((resolve) => (timer = setTimeout(resolve, deadline - performance.now(), LATE)));
       const got = await Promise.race([evaluate(expression), late]);
@@ -194,8 +195,9 @@ try {
     const missing = await poll(lacking(id), (m) => m === null || m === "error", 10000, "an answer from the page");
     checks[id] = missing === null;
     if (missing !== null) {
-      const error = await evaluate(`document.querySelector('[data-diff="${id}"]').dataset.error || null`);
-      timeouts.push({ view: id, missing, error });
+      const entry = { view: id, missing, error: null };
+      timeouts.push(entry); // recorded first, so a stall below still names it
+      entry.error = await evaluate(`document.querySelector('[data-diff="${id}"]').dataset.error || null`);
     }
   }
   checks.noPageOverflow = await evaluate(`document.documentElement.scrollWidth <= innerWidth`);
