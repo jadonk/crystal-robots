@@ -843,6 +843,31 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     end
   end
 
+  it "refuses a home folder whose parent others can write without the sticky bit, and accepts a sticky one" do
+    parent = File.tempname("fossil-home", nil)
+    Dir.mkdir(parent)
+    begin
+      File.chmod(parent, 0o777)
+      home = File.join(parent, "home")
+      refusal = CrystalRobots::Web::WikiRobots.private_dir(home)
+      refusal.as(CrystalRobots::Web::WikiRobots::QueryError).message.should contain("has mode 777, writable by others and not sticky")
+      Dir.exists?(home).should be_false
+      File.chmod(parent, 0o775)
+      CrystalRobots::Web::WikiRobots.private_dir(home).as(CrystalRobots::Web::WikiRobots::QueryError).message.should contain("has mode 775, writable by others and not sticky")
+      linked = File.tempname("fossil-home-link", nil)
+      File.symlink(parent, linked)
+      begin
+        CrystalRobots::Web::WikiRobots.private_dir(File.join(linked, "home")).as(CrystalRobots::Web::WikiRobots::QueryError).message.should contain("its parent #{linked} is not a folder")
+      ensure
+        File.delete(linked)
+      end
+      File.chmod(parent, 0o1777)
+      CrystalRobots::Web::WikiRobots.private_dir(home).should eq(home)
+    ensure
+      FileUtils.rm_rf(parent)
+    end
+  end
+
   it "refuses a home folder it can't make, naming the folder" do
     missing = File.join(File.tempname("fossil-home", nil), "home")
     refusal = CrystalRobots::Web::WikiRobots.private_dir(missing)
