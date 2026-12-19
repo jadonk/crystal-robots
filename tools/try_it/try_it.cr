@@ -48,12 +48,6 @@
 # The gate's own root (wasm_root make without --reader) has no curl or
 # Chromium, so there those blocks report CAN'T RUN.
 #
-# node20 (9a342ee) downloads Node 20.18.1's x64 musl build from
-# unofficial-builds.nodejs.org, so it runs only on x86_64. That site has no
-# arm64 musl build of 20.18.1 (its first is 20.20.1); running the block on
-# aarch64 would take the page naming a version with builds for both, pinned
-# by SHA-256 per architecture. try_it does not check for this.
-#
 # Known limits (besides blocks.cr's): two runs of the same block at once
 # share WORK/ID and its log and spoil each other; run one try_it at a time.
 # Ctrl-C is not handled: it can leave a clone running (git runs in its own

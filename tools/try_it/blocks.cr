@@ -9,11 +9,10 @@
 #
 #   <div class="tryit" data-needs="browser long">
 #       What the block needs besides the default root (Alpine's Crystal
-#       1.18.2 and Node 24, no browser): browser (Chromium on PATH), node20
-#       (downloads Node 20.18 for musl x86-64), curl (the wasmer installer,
-#       run by A.3 and by the CI command's --with-wasmer, downloads with it;
-#       busybox wget lacks the options it uses), long (runs the CI command:
-#       a longer time limit). No attribute means none.
+#       1.18.2 and Node 24, no browser): browser (Chromium on PATH), curl (the
+#       wasmer installer, run by A.3 and by the CI command's --with-wasmer,
+#       downloads with it; busybox wget lacks the options it uses), long (runs
+#       the CI command: a longer time limit). No attribute means none.
 #
 #   <div class="tryit" data-after="c-a-3">
 #       The block continues from an earlier block's state, as a reader who
@@ -50,7 +49,7 @@
 #   first way the line's regex splits, not every way it could.
 
 module TryIt
-  NEEDS = %w[browser node20 curl long]
+  NEEDS = %w[browser curl long]
   ID    = /\A[a-z0-9-]+\z/
 
   # One piece of a shown output line: literal text, or a varying part.

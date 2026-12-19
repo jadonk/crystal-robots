@@ -1365,22 +1365,28 @@ first frame: [ [ '841.3', '570.1' ], [ '19.8', '297.4' ] ]</code></pre>
 <p class="commit-meta">Commit <a class="commit-link" href="https://github.com/jadonk/crystal-robots/commit/9a342ee9965a3e4f600ce2618bd6de9a544ad3be" data-subject="Pages deploy: mark site/*.js as ES modules so the playback spec runs on older Node">9a342ee</a></p>
 <p>The first deploy after that fix failed, and the reason is a nice example of how environments differ. The new test has Node load the site's JavaScript, which uses modern <code>import</code>/<code>export</code>. Recent Node versions detect that on their own; Node 20.18 and older assume the old module style and fail. A one-line <code>site/package.json</code> declaring the files as ES modules settles it for every version.</p>
 <div class="diff-view" data-diff="c-pages-deploy-mark-site-js-as-es-modules"><p>Selected change: <a href="https://github.com/jadonk/crystal-robots/commit/9a342ee9965a3e4f600ce2618bd6de9a544ad3be">See the whole change on GitHub</a>.</p></div>
-<div class="tryit" data-needs="node20" data-fails>
+<div class="tryit" data-fails>
 <p class="code-label">Try it</p>
-<p class="cmd-note">This step downloads Node 20.18.1 built for x86-64 Linux with musl, the C library Alpine Linux uses; these runs were made on Alpine.</p>
+<p class="cmd-note">This step downloads Node 20.20.1 built for Linux with musl, the C library Alpine Linux uses (these runs were made on Alpine), for your machine's processor, x86-64 or 64-bit ARM, and checks it against its published SHA-256 before unpacking it.</p>
 <pre><code>git checkout 9a342ee^
-wget -q https://unofficial-builds.nodejs.org/download/release/v20.18.1/node-v20.18.1-linux-x64-musl.tar.xz
-tar -xJf node-v20.18.1-linux-x64-musl.tar.xz
-node20=$PWD/node-v20.18.1-linux-x64-musl/bin
+case $(uname -m) in
+  x86_64) arch=x64 sum=4bad4693b685444ba37ef39f1c53154446535c2d0a91cfd0954ca8ca46a65ee0 ;;
+  aarch64) arch=arm64 sum=831c0c25a296f07af41e6c21e391a57bd54824ccf748c351a9c9be34bbcb531f ;;
+esac
+node=node-v20.20.1-linux-$arch-musl
+wget -q https://unofficial-builds.nodejs.org/download/release/v20.20.1/$node.tar.gz
+echo "$sum  $node.tar.gz" | sha256sum -c - &amp;&amp; tar -xzf $node.tar.gz
+node20=$PWD/$node/bin
 PATH=$node20:$PATH node --version
 PATH=$node20:$PATH crystal spec spec/battle_playback_spec.cr
 git checkout 9a342ee
 PATH=$node20:$PATH crystal spec spec/battle_playback_spec.cr
 node --version</code></pre>
 <p class="cmd-note">These two runs show the same spec before and after the one-line fix. <code>9a342ee^</code> means the commit just before <code>9a342ee</code>. The failure needs Node 20.18 or older: Node 20.19 and later, and 22.7 and later, work out on their own that the file is a module, so with this page's usual Node 24 both runs pass.</p>
-<p class="cmd-note">So the next three lines download Node 20.18.1 into the checkout and keep the path of its <code>bin</code> folder in <code>node20</code>. Writing <code>PATH=$node20:$PATH</code> in front of a command puts the old Node first on the PATH for that one command only, so the last line shows your usual Node is back. Look for the first run to fail on the import and the second to pass on the same old Node.</p>
+<p class="cmd-note">So the next lines pick the download for your processor, fetch Node 20.20.1 into the checkout, check its SHA-256 and unpack it, and keep the path of its <code>bin</code> folder in <code>node20</code>. Writing <code>PATH=$node20:$PATH</code> in front of a command puts the old Node first on the PATH for that one command only, so the last line shows your usual Node is back. Look for the first run to fail on the import and the second to pass on the same old Node.</p>
 <p class="code-label">What you'll see</p>
-<pre class="output"><code>v20.18.1
+<pre class="output"><code>node-v20.20.1-linux-<span class="vary">x64</span>-musl.tar.gz: OK
+v<span class="vary">20.20.1</span>
 F
 ...
        SyntaxError: Named export 'decodeFrames' not found. The requested module '../../site/battle-playback.js' is a CommonJS module, which may not support all module.exports as named exports.
