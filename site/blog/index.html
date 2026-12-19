@@ -661,7 +661,8 @@ bin/crystal-robots -i b7.cr</code></pre>
 <pre class="file" data-file="check_robots.cr"><code>%w[counter rabbit rook sniper target].each do |name|
   print "#{name}: "
   STDOUT.flush
-  Process.run("bin/crystal-robots", ["-k", "examples/#{name}.cr"], output: STDOUT, error: STDERR)
+  checked = Process.run("bin/crystal-robots", ["-k", "examples/#{name}.cr"], output: STDOUT, error: STDERR)
+  abort "#{name} has issues" unless checked.success?
 end</code></pre>
 <pre><code>git checkout 3f8858c
 crystal spec
@@ -801,8 +802,9 @@ Finished in <span class="vary">3.11 milliseconds</span>
 <p class="cmd-note">Save this as <code>repeat_spec.cr</code>:</p>
 <pre class="file" data-file="repeat_spec.cr"><code>5.times do
   output = IO::Memory.new
-  Process.run("crystal", ["spec", "spec/battle/match_spec.cr"], output: output, error: STDERR)
+  status = Process.run("crystal", ["spec", "spec/battle/match_spec.cr"], output: output, error: STDERR)
   puts output.to_s.lines.find(&amp;.includes?("examples"))
+  abort "the spec failed" unless status.success?
 end</code></pre>
 <pre><code>git checkout 7c63ba6
 crystal run repeat_spec.cr</code></pre>
@@ -1765,7 +1767,7 @@ crd_host.robot_new crd_host.robot_step crd_host.robot_error
 <p class="code-label">Try it</p>
 <p class="cmd-note">Save this as <code>no_node.cr</code>:</p>
 <pre class="file" data-file="no_node.cr"><code>folder = Path["no-node"].expand
-Dir.mkdir_p(folder)
+Dir.mkdir(folder) # stops here if no-node already exists
 ENV["PATH"].split(':').each do |dir|
   next unless Dir.exists?(dir)
   Dir.each_child(dir) do |name|
@@ -1787,7 +1789,7 @@ rm -r no-node
 CHROMIUM_BIN=/nonexistent crystal run ci.cr -- --with-wasm32
 CHROMIUM_BIN=/nonexistent crystal run ci.cr -- --with-wasmer</code></pre>
 <p class="cmd-note">The test that assumed Node is the editor gutter check: before this commit it ran whenever it found a browser, then tried to start <code>node</code>. To see that, you need a browser the spec can find (Chrome or Chromium, as in the landing step) and Node hidden.</p>
-<p class="cmd-note"><code>no_node.cr</code> makes a folder <code>no-node</code> in the checkout and fills it with links to every program on your PATH, the list of folders the shell searches for programs, except <code>node</code>. Then it checks the folder: <code>crystal</code> and the browser are still found, and <code>node</code> is not. (Use the name of your browser, such as <code>chromium</code> or <code>google-chrome</code>, in place of <code>chromium-browser</code>.) Writing <code>PATH=$PWD/no-node</code> in front of a command makes that folder its whole PATH. Look for the gutter check to fail with an error at the commit before (it tries to start <code>node</code>), to be pending after the fix, and to pass once Node is back.</p>
+<p class="cmd-note"><code>no_node.cr</code> makes a new folder <code>no-node</code> in the checkout (it stops if one is already there, so <code>rm -r no-node</code> later removes only what it made) and fills it with links to every program on your PATH, the list of folders the shell searches for programs, except <code>node</code>. Then it checks the folder: <code>crystal</code> and the browser are still found, and <code>node</code> is not. (Use the name of your browser, such as <code>chromium</code> or <code>google-chrome</code>, in place of <code>chromium-browser</code>.) Writing <code>PATH=$PWD/no-node</code> in front of a command makes that folder its whole PATH. Look for the gutter check to fail with an error at the commit before (it tries to start <code>node</code>), to be pending after the fix, and to pass once Node is back.</p>
 <p class="cmd-note">The gutter runs were made with Chromium 149, as in the landing step. <code>CHROMIUM_BIN=/nonexistent</code> in front of the two CI runs names a browser that doesn't exist, so every headless browser check in them is pending, as it was on this post's machine with no browser. Every browser spec at this commit reads <code>CHROMIUM_BIN</code> first.</p>
 <p class="code-label">What you'll see</p>
 <pre class="output"><code><span class="vary">...</span>/no-node/crystal

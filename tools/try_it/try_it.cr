@@ -222,7 +222,7 @@ module TryIt
   # INSIDE/files/K (see stage_files); their names are plain (FILE_NAME).
   def self.script(steps : Array(Block)) : String
     steps.each_with_index.join do |step, k|
-      copies = step.files.join { |name, _| "cp '#{INSIDE}/files/#{k}/#{name}' '#{name}'\n" }
+      copies = step.files.join { |name, _| "cp '#{INSIDE}/files/#{k}/#{name}' '#{name}' || exit 1\n" }
       "#{step.fails? ? "set +e +o pipefail" : "set -e -o pipefail"}\n#{copies}echo '#{marker(step)}'\n#{step.commands}\n"
     end
   end
