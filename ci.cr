@@ -194,13 +194,14 @@ def cgi_wasm_args(wasm32_libs : String) : Array(String)
    "--link-flags=-L#{File.join(wasm32_libs, "lib", "wasm32-wasi")}", "--release", "--no-debug"]
 end
 
-# Everything src/cgi_wasm.cr reads at compile time: the source, the example
-# robots and API docs its macros embed, and manifest.uuid. It requires no
-# shard, so lib/ stays out. A file
+# Everything src/cgi_wasm.cr reads at compile time but the API docs: the
+# source, the example robots its macros embed, and manifest.uuid. It requires
+# no shard, so lib/ stays out. The docs (docs-api) are not copied but built
+# again in the copy, so a stale or path-dependent docs-api can't pass. A file
 # missing here that the build does read fails the copy's build or gives a
 # different module, so the comparison below fails rather than passing on a
 # partial copy.
-CGI_WASM_INPUTS = %w[src examples docs-api manifest.uuid]
+CGI_WASM_INPUTS = %w[src examples manifest.uuid]
 
 # Builds the CGI module a second time, from a copy of its inputs in a fresh
 # directory with its own compiler cache, and refuses unless it matches
@@ -220,6 +221,8 @@ def reproduce_cgi_wasm(wasm32_libs : String, staged : String) : Nil
       abort "#{source} is missing: the reproduction needs it" unless File.exists?(source)
       FileUtils.cp_r(source, File.join(copy, name))
     end
+    exec!("build-docs in the copy", File.join(CHECKOUT, "bin", "crystal-robots"), ["build-docs"], chdir: copy,
+      env: {"CRYSTAL_CACHE_DIR" => File.join(scratch, "cache")})
     exec!("reproduce #{CGI_WASM}", wasm32_compiler, cgi_wasm_args(wasm32_libs), chdir: copy,
       env: {"CRYSTAL_CACHE_DIR" => File.join(scratch, "cache")})
     second = File.join(copy, CGI_WASM)

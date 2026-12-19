@@ -11,6 +11,8 @@
 #
 # `build-docs` must run before the final `shards build`, or the binary
 # ships without docs and the route says so.
+require "file_utils"
+
 module CrystalRobots::Web
   module Docs
     DIR = "docs-api"
@@ -101,13 +103,28 @@ module CrystalRobots::Web
     end
 
     # Run `crystal docs` for the prelude (the robot API) and the compiler,
-    # into DIR. Called by the `build-docs` subcommand.
+    # into DIR. Called by the `build-docs` subcommand, from the checkout.
+    #
+    # The pages must be the same from any checkout, since the binary (and
+    # app.wasm) embeds them. So DIR is emptied first (`crystal docs -o` never
+    # clears it, and a stale page would ship), and afterwards the checkout's
+    # absolute path, which macros using __DIR__ (CrystalRobots::CHECKIN, the
+    # examples list in CrystalRobots::Web, FILES above) write into the pages
+    # and the search index, is removed, leaving src/...-relative paths.
     def self.build(version : String) : Bool
+      FileUtils.rm_rf(DIR)
       args = ["docs", "-o", DIR, "--project-name", "crystal-robots", "--project-version", version,
               "--canonical-base-url", "/ext/crystal-robots/docs/",
               "src/prelude.cr", "src/crystal-robots.cr"]
       status = Process.run("crystal", args, output: STDOUT, error: STDERR)
-      status.success?
+      return false unless status.success?
+      checkout = Dir.current + "/"
+      Dir.glob("#{DIR}/**/*").each do |file|
+        next unless File.file?(file)
+        text = File.read(file)
+        File.write(file, text.gsub(checkout, "")) if text.includes?(checkout)
+      end
+      true
     end
   end
 end
