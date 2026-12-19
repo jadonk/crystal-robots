@@ -149,13 +149,11 @@ module CrystalRobots::Web
 
     private def self.fossil(args : Array(String)) : String | QueryError
       output = IO::Memory.new
-      # Fossil serves an ext CGI extension a minimal environment (the CGI
-      # variables only): no HOME, so `fossil sql` cannot locate its global
-      # config database and refuses to run at all. Give it one; the value
-      # doesn't matter for a --readonly query, only that it resolves.
+      home = fossil_home
+      return home if home.is_a?(QueryError)
       scrub = {"GATEWAY_INTERFACE" => nil, "PATH_INFO" => nil, "QUERY_STRING" => nil, "REQUEST_METHOD" => nil,
                "CONTENT_LENGTH" => nil, "SCRIPT_NAME" => nil, "HTTP_COOKIE" => nil,
-               "HOME" => ENV["HOME"]? || ENV["FOSSIL_HOME"]? || "/tmp"}
+               "FOSSIL_HOME" => home}
       status = begin
         Process.run(fossil_program, args, env: scrub, output: output, error: Process::Redirect::Close)
       rescue e
@@ -163,6 +161,51 @@ module CrystalRobots::Web
       end
       return QueryError.new("fossil #{args.first}: exit #{status}") unless status.success?
       output.to_s
+    end
+
+    # Fossil needs a writable configuration file even for a --readonly
+    # query, and serves an ext CGI only the CGI variables, with no HOME, so
+    # without one `fossil sql` refuses to run. The app gives it its own
+    # FOSSIL_HOME: a folder on the first tmpfs (in RAM, never on disk), private
+    # to this user, as ocx-console's fossil_home does. If it can't be made
+    # or isn't private, the read fails saying why (How we build §5), rather
+    # than falling back to another folder.
+    FOSSIL_HOME_NAME = "crystal-robots-fossil"
+    TMPFS_PLACES     = {"/dev/shm", "/run/shm", "/tmp"}
+
+    def self.fossil_home : String | QueryError
+      mounts = begin
+        File.read("/proc/mounts")
+      rescue e : File::Error
+        return QueryError.new("Fossil's home folder: can't read /proc/mounts: #{e.message}")
+      end
+      tmpfs = mounts.lines.compact_map do |line|
+        fields = line.split(' ')
+        fields[1]? if fields[2]? == "tmpfs"
+      end
+      place = TMPFS_PLACES.find { |dir| tmpfs.includes?(dir) }
+      return QueryError.new("Fossil's home folder: none of #{TMPFS_PLACES.join(", ")} is a tmpfs") unless place
+      private_dir(File.join(place, FOSSIL_HOME_NAME))
+    end
+
+    # `path` as a folder only this user can use: made with mode 0700 if
+    # absent, else checked to be a real folder (not a link), owned by this
+    # user, with mode 0700. Anything else is refused, not repaired.
+    def self.private_dir(path : String) : String | QueryError
+      begin
+        Dir.mkdir(path, 0o700)
+        File.chmod(path, 0o700) # the umask may have cleared bits mkdir asked for
+      rescue File::AlreadyExistsError
+      rescue e : File::Error
+        return QueryError.new("Fossil's home folder #{path}: #{e.message}")
+      end
+      info = File.info(path, follow_symlinks: false)
+      return QueryError.new("Fossil's home folder #{path} is not a folder") unless info.directory?
+      uid = LibC.getuid.to_s
+      return QueryError.new("Fossil's home folder #{path} belongs to user #{info.owner_id}, not #{uid}") unless info.owner_id == uid
+      mode = info.permissions.value & 0o777
+      return QueryError.new("Fossil's home folder #{path} has mode #{mode.to_s(8)}, not 700") unless mode == 0o700
+      path
     end
 
     # The fossil serving this request, by its full path. OCX's app page
