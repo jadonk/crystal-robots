@@ -70,6 +70,21 @@ async function cleanup() {
   server.close();
 }
 
+// What the check has gathered; the watchdog prints it if the check stalls.
+const checks = {};
+const errors = [];
+// Each wait that ran out or ended in data-error, naming what was missing.
+const timeouts = [];
+// One overall limit, generous, for any stall the polls don't bound: print what
+// was gathered, fail, and stop the browser.
+const watchdog = setTimeout(async () => {
+  timeouts.push({ whole: "check", missing: "finished in time" });
+  const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name);
+  console.log(JSON.stringify({ ok: false, failed, checks, errors, timeouts }));
+  await cleanup();
+  process.exit(1);
+}, 10 * 60 * 1000);
+
 try {
   cdpPort = await portReady;
 
@@ -111,7 +126,6 @@ try {
 
   await sendOn("Page.enable");
   await sendOn("Runtime.enable");
-  const errors = [];
   browserWs.addEventListener("message", (event) => {
     const msg = JSON.parse(event.data);
     if (msg.method === "Runtime.exceptionThrown") errors.push(msg.params.exceptionDetails.text);
@@ -135,22 +149,20 @@ try {
   // only the time left, and an answer after the deadline counts as none.
   const LATE = Symbol("late");
   async function poll(expression, done, ms, none) {
-    const deadline = Date.now() + ms;
+    const deadline = performance.now() + ms;
     let value = none;
     for (;;) {
       let timer;
-      const late = new Promise((resolve) => (timer = setTimeout(resolve, deadline - Date.now(), LATE)));
+      const late = new Promise((resolve) => (timer = setTimeout(resolve, deadline - performance.now(), LATE)));
       const got = await Promise.race([evaluate(expression), late]);
       clearTimeout(timer);
-      if (got === LATE || Date.now() > deadline) return value;
+      if (got === LATE || performance.now() > deadline) return value;
       value = got;
       if (done(value)) return value;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }
 
-  // Each wait that ran out or ended in data-error, naming what was missing.
-  const timeouts = [];
   await sendOn("Page.navigate", { url: `http://127.0.0.1:${port}/blog/index.html` });
   const pageReady = await poll(`document.readyState === "complete" && !!document.querySelector(".diff-view[data-diff]")`, Boolean, 30000, false);
   if (!pageReady) timeouts.push({ page: "blog/index.html", missing: "readyState complete with .diff-view elements" });
@@ -158,7 +170,7 @@ try {
   await sendOn("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: false });
   await evaluate(`document.documentElement.style.scrollBehavior = "auto"`);
   const ids = await evaluate(`Array.from(document.querySelectorAll('.diff-view[data-diff]')).map(x => x.dataset.diff)`);
-  const checks = { pageReady };
+  checks.pageReady = pageReady;
   // one view per commit section, however many chapters the page has
   const commits = await evaluate(`document.querySelectorAll("section.commit").length`);
   checks.allViewsPresent = ids.length > 0 && ids.length === commits;
@@ -205,7 +217,7 @@ try {
   }
   checks.keyboardToggle = toggle && await evaluate(`document.querySelector('.diff-toggle').getAttribute('aria-expanded') === 'true'`);
   checks.noConsoleErrors = errors.length === 0;
-  if (process.env.BLOG_SCREENSHOTS) {
+  if (process.env.BLOG_SCREENSHOTS && pageReady) {
     const outputDir = process.env.BLOG_SCREENSHOTS;
     await mkdir(outputDir, { recursive: true });
     for (const theme of ["light", "dark"]) {
@@ -226,5 +238,6 @@ try {
   console.log(JSON.stringify({ ok: !failed.length, failed, checks, errors, timeouts }));
   if (failed.length) process.exitCode = 1;
 } finally {
+  clearTimeout(watchdog);
   await cleanup();
 }
