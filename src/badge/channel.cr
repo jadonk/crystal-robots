@@ -22,7 +22,9 @@ module CrystalRobots::Badge
   # CRYSTAL_ROBOTS_COMMAND_PATH) are the one exception to the project's
   # no-environment-variable rule, kept because badge-launcher's wire contract
   # (docs/crystal-robots-wire-contract.md in github.com/just-kitting/badge-launcher)
-  # names them, until badge-launcher's side changes.
+  # names them, until badge-launcher's side changes. The contract also names
+  # the default folder, /tmp/crystal-robots: two small files, the status one
+  # rewritten 5 times a second, so memory (a tmpfs /tmp) is the right place.
   def self.state_dir : String
     ENV["CRYSTAL_ROBOTS_STATE_DIR"]? || "/tmp/crystal-robots"
   end
