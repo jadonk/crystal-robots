@@ -13,15 +13,16 @@
 #   ./wasm_root make ROOT [--file-limit MiB]  # after make, name any file within
 #                           # HEADROOM_MIB of the patterns' file limit (320)
 #
-# The reader root (--reader) is the gate root plus READER: curl (the wasmer
-# installer that the blog's A.3 and the CI command's --with-wasmer run
+# The reader root (--reader) is the toolchain root plus READER: curl (the
+# wasmer installer that the blog's A.3 and the CI command's --with-wasmer run
 # downloads with it) and Chromium with a font (the blog's headless browser
-# checks). tools/try_it runs the blog's Try it blocks in it; the gate never
-# builds in it, so the gate root and its pin lists stay as they are.
-# Its pin list is apk's own plan for PACKAGES + READER, not the gate list
-# with lines added: Chromium needs ICU's full data, so apk installs
-# icu-data-full where the gate root has icu-data-en (the full data is a
-# superset). Every other gate pin is in the reader list unchanged.
+# checks). patterns/gate.md runs the gate in it and tools/try_it runs the
+# blog's Try it blocks in it; releases build in the toolchain root
+# (patterns/stage-wasm.md), so that root and its pin lists stay as they are.
+# Its pin list is apk's own plan for PACKAGES + READER, not the toolchain
+# list with lines added: Chromium needs ICU's full data, so apk installs
+# icu-data-full where the toolchain root has icu-data-en (the full data is a
+# superset). Every other toolchain pin is in the reader list unchanged.
 #
 # The minirootfs is checked as a whole against MINIROOTFS_SHA256 before it
 # is extracted; its own packages are covered by that digest, not pinned one

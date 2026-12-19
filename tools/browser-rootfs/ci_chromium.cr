@@ -3,7 +3,8 @@
 # Chromium finds its helpers beside its own path, and Alpine's launcher
 # beside readlink -f $0, so neither can stand at the shim's path; this file
 # is what stands there instead. `ci_shims make` and `wasm_root make --reader`
-# both write it, so every root with Chromium has it.
+# both write it, so a root made by either has it (browser_rootfs make's
+# alone does not).
 module CiChromium
   PATH = "/usr/local/bin/ci-chromium"
   TEXT = "#!/bin/sh\nexec /usr/lib/chromium/chromium \"$@\"\n"

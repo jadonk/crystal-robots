@@ -109,7 +109,7 @@ module CiShims
       # Copies, not symlinks: bwrap covers a regular file, and each copy
       # finds its own directory as Process.executable_path. A name whose
       # program the root lacks gets no copy, so specs that look for it (the
-      # browser specs, in tools/wasm-root's gate root, which has no Chromium)
+      # browser specs, in tools/wasm-root's toolchain root, which has no Chromium)
       # are pending, not failing.
       NAMES.each do |n|
         File.delete(dir / n) if File.exists?(dir / n) || File.symlink?(dir / n)
