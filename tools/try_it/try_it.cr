@@ -5,7 +5,7 @@
 # (tools/try_it/blocks.cr describes the marks and the matching rules).
 #
 #   crystal run tools/try_it/try_it.cr -- --list
-#   crystal run tools/try_it/try_it.cr -- [--only ID]... [--keep]
+#   crystal run tools/try_it/try_it.cr -- [--only ID]... [--keep] [OPTIONS]
 #
 # Not part of ci.cr: a full run takes hours. spec/try_it_blocks_spec.cr, which
 # ci.cr runs, only checks that every block parses and its marks are well formed.
@@ -17,17 +17,18 @@
 # nice -n 19 and ionice -c3. The folder WORK/ID is removed afterwards (--keep
 # leaves it); the output stays in WORK/logs/ID.log.
 #
-#   TRY_IT_REPO          what to clone (default the GitHub repository the blog
-#                        links; on x86-1, /workspace/cr.git)
-#   TRY_IT_ROOT          root for blocks without browser (default
-#                        $HOME/wasm-root, tools/wasm-root's pinned Alpine root)
-#   TRY_IT_BROWSER_ROOT  root for data-needs="browser" (default
-#                        $HOME/browser-rootfs; it must also hold git, crystal,
-#                        shards and node, as `ci_shims make` installs)
-#   TRY_IT_WORK          where clones and logs go (default $HOME/try-it-work;
-#                        never /tmp, which may be RAM)
-#   TRY_IT_MINUTES       time limit per block (default 60)
-#   TRY_IT_LONG_MINUTES  time limit for data-needs="long" (default 480)
+# OPTIONS (settings are options, never environment variables):
+#   --repo URL            what to clone (default the GitHub repository the
+#                         blog links; on x86-1, /workspace/cr.git)
+#   --root DIR            root for blocks without browser (default
+#                         $HOME/wasm-root, tools/wasm-root's pinned Alpine root)
+#   --browser-root DIR    root for data-needs="browser" (default
+#                         $HOME/browser-rootfs; it must also hold git, crystal,
+#                         shards and node)
+#   --work DIR            where clones and logs go (default $HOME/try-it-work;
+#                         never /tmp, which may be RAM)
+#   --minutes N           time limit per block (default 60)
+#   --long-minutes N      time limit for data-needs="long" (default 480)
 #
 # A block whose root lacks what it needs is reported as CAN'T RUN, naming the
 # missing file, not as a failure. Exit status: 1 if a block failed, else 2 if
@@ -36,12 +37,12 @@
 # Every block runs in the reader root: the gate's pinned packages plus curl
 # (A.3, the blocks continuing from it, and the CI runs with --with-wasmer) and
 # Chromium (the browser blocks), pinned in tools/wasm-root/
-# toolchain-reader-ARCH.txt. Make it once and point both variables at it:
+# toolchain-reader-ARCH.txt. Make it once and point both root options at it:
 #
 #   crystal build tools/wasm-root/wasm_root.cr -o wasm_root
 #   ./wasm_root make $HOME/reader-root --reader
-#   TRY_IT_ROOT=$HOME/reader-root TRY_IT_BROWSER_ROOT=$HOME/reader-root \
-#     crystal run tools/try_it/try_it.cr -- --only ID
+#   crystal run tools/try_it/try_it.cr -- --only ID \
+#     --root $HOME/reader-root --browser-root $HOME/reader-root
 #
 # The gate's own root (wasm_root make without --reader) has no curl or
 # Chromium, so there those blocks report CAN'T RUN.
@@ -73,12 +74,19 @@ module TryIt
   # Where the block's folder appears inside the root (Alpine's empty /mnt).
   INSIDE = "/mnt"
 
-  def self.env(name : String, default : String) : String
-    (value = ENV[name]?) && !value.empty? ? value : default
-  end
-
   def self.home : String
     ENV["HOME"]? || abort("try_it: HOME is not set")
+  end
+
+  # The settings, from the command line (see OPTIONS in the header).
+  class Options
+    property repo = "https://github.com/jadonk/crystal-robots.git"
+    property root : Path = Path[TryIt.home] / "wasm-root"
+    property browser_root : Path = Path[TryIt.home] / "browser-rootfs"
+    property work : Path = Path[TryIt.home] / "try-it-work"
+    property minutes = 60
+    property long_minutes = 480
+    property? keep = false
   end
 
   # What STEPS need together: a block needs what the blocks it continues
@@ -87,12 +95,8 @@ module TryIt
     steps.flat_map(&.needs).uniq
   end
 
-  def self.root_for(needs : Array(String)) : Path
-    if needs.includes?("browser")
-      Path[env("TRY_IT_BROWSER_ROOT", "#{home}/browser-rootfs")].expand
-    else
-      Path[env("TRY_IT_ROOT", "#{home}/wasm-root")].expand
-    end
+  def self.root_for(needs : Array(String), options : Options) : Path
+    needs.includes?("browser") ? options.browser_root : options.root
   end
 
   # What ROOT lacks for NEEDS, as missing paths.
@@ -105,9 +109,8 @@ module TryIt
     wanted.reject { |path| File.info?(root / path, follow_symlinks: false) }.map { |path| (root / path).to_s }
   end
 
-  def self.limit(needs : Array(String)) : Time::Span
-    minutes = needs.includes?("long") ? env("TRY_IT_LONG_MINUTES", "480") : env("TRY_IT_MINUTES", "60")
-    (minutes.to_i? || abort("try_it: #{minutes.inspect} is not a number of minutes")).minutes
+  def self.limit(needs : Array(String), options : Options) : Time::Span
+    (needs.includes?("long") ? options.long_minutes : options.minutes).minutes
   end
 
   # Runs ARGV with these streams, killing it after LIMIT. The status, or nil
@@ -199,17 +202,18 @@ module TryIt
 
   # Runs STEPS (earlier blocks, then BLOCK) in one shell in a fresh clone;
   # nil when BLOCK's output matches and it exits as it should, else why not.
-  def self.run(block : Block, steps : Array(Block), work : Path, keep : Bool) : String?
+  def self.run(block : Block, steps : Array(Block), options : Options) : String?
     needs = needs(steps)
-    root = root_for(needs)
-    limit = limit(needs)
+    root = root_for(needs, options)
+    limit = limit(needs, options)
+    work = options.work
     dir = work / block.id
     FileUtils.rm_rf(dir)
     clone = dir / "crystal-robots"
     log_path = work / "logs" / "#{block.id}.log"
     begin
       FileUtils.mkdir_p([dir / "home", dir / "tmp", work / "logs"])
-      repo = env("TRY_IT_REPO", "https://github.com/jadonk/crystal-robots.git")
+      repo = options.repo
       git = run_limited(["git", "clone", "-q", repo, clone.to_s], 15.minutes, STDOUT, STDERR, group: true)
       return "git clone #{repo} #{git ? "failed" : "took over 15 minutes"}" unless git.try(&.success?)
       git = run_limited(["git", "-C", clone.to_s, "checkout", "-q", steps.first.commit], 5.minutes, STDOUT, STDERR, group: true)
@@ -241,21 +245,30 @@ module TryIt
       problem ||= "exited #{status.exit_code}; only a data-fails block may fail" unless block.fails? || status.success?
       "#{problem}\n  whole output: #{log_path}" if problem
     ensure
-      FileUtils.rm_rf(dir) unless keep
+      FileUtils.rm_rf(dir) unless options.keep?
     end
   end
 
   def self.main(args : Array(String)) : Int32
     only = [] of String
     list = false
-    keep = false
+    options = Options.new
+    usage = "usage: try_it [--only ID]... [--list] [--keep] [--repo URL] [--root DIR] [--browser-root DIR] [--work DIR] [--minutes N] [--long-minutes N]"
     i = 0
+    value = ->(name : String) { args[i += 1]? || abort("#{name} needs a value\n#{usage}") }
+    minutes = ->(name : String) { (v = value.call(name)).to_i?.try { |n| n if n > 0 } || abort("#{name} #{v.inspect} is not a whole number of minutes") }
     while i < args.size
       case args[i]
-      when "--only" then only << (args[i += 1]? || abort("--only needs a block ID (see --list)"))
-      when "--list" then list = true
-      when "--keep" then keep = true
-      else               abort("usage: try_it [--only ID]... [--list] [--keep]")
+      when "--only"         then only << value.call("--only")
+      when "--list"         then list = true
+      when "--keep"         then options.keep = true
+      when "--repo"         then options.repo = value.call("--repo")
+      when "--root"         then options.root = Path[value.call("--root")].expand
+      when "--browser-root" then options.browser_root = Path[value.call("--browser-root")].expand
+      when "--work"         then options.work = Path[value.call("--work")].expand
+      when "--minutes"      then options.minutes = minutes.call("--minutes")
+      when "--long-minutes" then options.long_minutes = minutes.call("--long-minutes")
+      else                       abort(usage)
       end
       i += 1
     end
@@ -284,20 +297,19 @@ module TryIt
 
     # Without setsid a clone timeout would leave git-remote-https running.
     abort "try_it: setsid is required (util-linux or busybox)" unless Process.find_executable("setsid")
-    work = Path[env("TRY_IT_WORK", "#{home}/try-it-work")].expand
     failed = 0
     unrunnable = 0
     chains.each do |block, steps|
       steps = steps.as(Array(Block))
       label = needs(steps).join(" ").presence || "none"
-      unless (gone = missing(root_for(needs(steps)), needs(steps))).empty?
+      unless (gone = missing(root_for(needs(steps), options), needs(steps))).empty?
         unrunnable += 1
         puts "CAN'T RUN #{block.id} (#{block.short}, needs #{label}): missing #{gone.join(", ")}"
         next
       end
       puts "#{block.id} (#{block.short}, needs #{label}): running"
       failure = nil.as(String?)
-      seconds = Time.measure { failure = run(block, steps, work, keep) }.total_seconds.round(1)
+      seconds = Time.measure { failure = run(block, steps, options) }.total_seconds.round(1)
       if failure
         failed += 1
         puts "FAIL #{block.id} (#{block.short}) after #{seconds} s\n  #{failure}"

@@ -6,7 +6,7 @@ The run clones crystal-robots anonymously into its workspace and opens CHECKIN. 
 
 It then runs two checks, both at `nice -n 19` and `ionice -c3` (so try_it's own host git clone is niced too):
 1. `crystal spec spec/try_it_blocks_spec.cr`, inside the root through the shim. It parses every block in `site/blog/index.html` and checks each names a commit, has commands, and marks its varying parts well; ci.cr runs the same spec in the full gate.
-2. `try_it --only c-u-1`: one cheap block run end to end. `try_it` clones the project from GitHub at the block's commit into `$$workspace$$/try-it-work`, runs the block's commands with `/bin/sh` inside the same pinned root (bwrap, read-only), and compares what they print with the page by the matching rules in `tools/try_it/blocks.cr`: output is normalized (terminal colour codes and GC warnings dropped, trailing spaces trimmed), lines before the first shown line are ignored (git's checkout chatter), `...` marks a cut, and only parts the page marks as varying may differ. It then removes the clone.
+2. `try_it --only c-u-1 --root $$workspace$$/wasm-root --work $$workspace$$/try-it-work`: one cheap block run end to end. try_it takes its settings as options, never from the environment. `try_it` clones the project from GitHub at the block's commit into `$$workspace$$/try-it-work`, runs the block's commands with `/bin/sh` inside the same pinned root (bwrap, read-only), and compares what they print with the page by the matching rules in `tools/try_it/blocks.cr`: output is normalized (terminal colour codes and GC warnings dropped, trailing spaces trimmed), lines before the first shown line are ignored (git's checkout chatter), `...` marks a cut, and only parts the page marks as varying may differ. It then removes the clone.
 
 The run exits non-zero if either fails: try_it exits 1 when a block's output differs and 2 when a block can't run for want of something the root lacks. A passing run's output ends with `PASS c-u-1 (aed79db) in SECONDS s` and `1 passed, 0 failed, 0 can't run here, of 1 blocks`.
 
@@ -54,7 +54,7 @@ The run has no homes or secrets, writes only in its workspace and ends with its 
     "user": "stage-task",
     "command": [
       "/bin/sh", "-c",
-      "fossil clone $$server_url$$ $$workspace$$/clone.fossil && mkdir $$workspace$$/tree && fossil open $$workspace$$/clone.fossil $$checkin$$ --chdir $$workspace$$/tree --nosync && cd $$workspace$$/tree && crystal build tools/wasm-root/wasm_root.cr -o $$workspace$$/wasm_root && $$workspace$$/wasm_root make $$workspace$$/wasm-root && crystal build tools/try_it/try_it.cr -o $$workspace$$/try_it && crystal build tools/browser-rootfs/ci_shims.cr -o $$workspace$$/ci_shims && $$workspace$$/ci_shims link $$workspace$$/shims && nice -n 19 ionice -c3 crystal spec spec/try_it_blocks_spec.cr && nice -n 19 ionice -c3 $$workspace$$/try_it --only c-u-1"
+      "fossil clone $$server_url$$ $$workspace$$/clone.fossil && mkdir $$workspace$$/tree && fossil open $$workspace$$/clone.fossil $$checkin$$ --chdir $$workspace$$/tree --nosync && cd $$workspace$$/tree && crystal build tools/wasm-root/wasm_root.cr -o $$workspace$$/wasm_root && $$workspace$$/wasm_root make $$workspace$$/wasm-root && crystal build tools/try_it/try_it.cr -o $$workspace$$/try_it && crystal build tools/browser-rootfs/ci_shims.cr -o $$workspace$$/ci_shims && $$workspace$$/ci_shims link $$workspace$$/shims && nice -n 19 ionice -c3 crystal spec spec/try_it_blocks_spec.cr && nice -n 19 ionice -c3 $$workspace$$/try_it --only c-u-1 --root $$workspace$$/wasm-root --work $$workspace$$/try-it-work"
     ],
     "cwd": "$$workspace$$",
     "keep": {"stderr": "4K", "stdout": "4K", "stdout_when": "always"},
@@ -63,9 +63,7 @@ The run has no homes or secrets, writes only in its workspace and ends with its 
       "HOME": "$$workspace$$",
       "USER": "$$process_user$$",
       "PATH": "$$workspace$$/shims:/usr/local/bin:/usr/bin:/bin",
-      "CI_SHIMS_ROOTFS": "$$workspace$$/wasm-root",
-      "TRY_IT_ROOT": "$$workspace$$/wasm-root",
-      "TRY_IT_WORK": "$$workspace$$/try-it-work"
+      "CI_SHIMS_ROOTFS": "$$workspace$$/wasm-root"
     }
   }
 }
