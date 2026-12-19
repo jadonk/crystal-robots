@@ -189,17 +189,21 @@ module CrystalRobots::Web
     end
 
     # `path` as a folder only this user can use: made with mode 0700 if
-    # absent, else checked to be a real folder (not a link), owned by this
+    # absent, then checked to be a real folder (not a link), owned by this
     # user, with mode 0700. Anything else is refused, not repaired.
     def self.private_dir(path : String) : String | QueryError
-      begin
-        Dir.mkdir(path, 0o700)
-        File.chmod(path, 0o700) # the umask may have cleared bits mkdir asked for
-      rescue File::AlreadyExistsError
+      # No chmod after mkdir: a umask that clears bits gives a mode the
+      # check below refuses, and nothing follows a path that could be
+      # swapped between the two calls.
+      info = begin
+        begin
+          Dir.mkdir(path, 0o700)
+        rescue File::AlreadyExistsError
+        end
+        File.info(path, follow_symlinks: false)
       rescue e : File::Error
         return QueryError.new("Fossil's home folder #{path}: #{e.message}")
       end
-      info = File.info(path, follow_symlinks: false)
       return QueryError.new("Fossil's home folder #{path} is not a folder") unless info.directory?
       uid = LibC.getuid.to_s
       return QueryError.new("Fossil's home folder #{path} belongs to user #{info.owner_id}, not #{uid}") unless info.owner_id == uid

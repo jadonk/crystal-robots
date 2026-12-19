@@ -831,6 +831,12 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     end
   end
 
+  it "refuses a home folder it can't make, naming the folder" do
+    missing = File.join(File.tempname("fossil-home", nil), "home")
+    refusal = CrystalRobots::Web::WikiRobots.private_dir(missing)
+    refusal.as(CrystalRobots::Web::WikiRobots::QueryError).message.should start_with("Fossil's home folder #{missing}: ")
+  end
+
   it "finds a tmpfs for fossil's home folder on this host" do
     CrystalRobots::Web::WikiRobots.fossil_home.should be_a(String)
   end
