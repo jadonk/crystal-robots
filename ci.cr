@@ -38,6 +38,11 @@
 #                          hosts whose crystal lacks it (default crystal)
 #   --github-annotations   report a failed crystal spec as GitHub Actions
 #                          annotations (.github/workflows/pages.yml passes it)
+#   --chromium PATH        the browser the headless specs use (a path or a name
+#                          on PATH), written to spec/support/chromium.txt for
+#                          the spec run. One that names nothing fails here,
+#                          at start. Without --chromium the specs look on
+#                          PATH, and go pending if no browser is found
 #
 # Every option value is checked here, before anything is built.
 #
@@ -64,7 +69,7 @@ begin
     if ARGV[arg_at] == "--github-annotations"
       OPTIONS["--github-annotations"] = "yes"
       arg_at += 1
-    elsif ARGV[arg_at].in?("--threads", "--root", "--crystal-wasm32")
+    elsif ARGV[arg_at].in?("--threads", "--root", "--crystal-wasm32", "--chromium")
       option_value = ARGV[arg_at + 1]?
       if option_value.nil? || option_value.empty? || option_value.starts_with?("--")
         STDERR.puts "#{ARGV[arg_at]} needs a value"
@@ -269,10 +274,32 @@ RELEASED      = "crystal-robots"
 # $HOME/browser-rootfs (browser_rootfs make-static, patterns/stage.md).
 STATIC_LIBS = File.join(OPTIONS["--root"]? || File.join(Path.home, "browser-rootfs"), "usr", "lib")
 
+# An explicit --chromium must name a browser that exists: asked for, it must
+# run, so it fails now rather than turning the specs pending. It is resolved
+# here, against the caller's directory or PATH, to the absolute path the
+# specs are given, since they run in CHECKOUT.
+if chromium = OPTIONS["--chromium"]?
+  found = if chromium.includes?('/')
+            path = File.expand_path(chromium)
+            path if File.file?(path) && File::Info.executable?(path)
+          else
+            Process.find_executable(chromium).try { |p| File.expand_path(p) }
+          end
+  abort "ci.cr: --chromium #{chromium}: no such browser" unless found
+  OPTIONS["--chromium"] = found
+end
+
 if ARGS == ["programs"]
   puts [{name: RELEASED, source: "src/cli.cr", kinds: %w(cgi), architectures: ARCHITECTURES}].to_json
   exit 0
 end
+
+# A spec/support/chromium.txt left by an earlier, killed run would pick the
+# browser for this one; the spec run below writes its own (see --chromium).
+# After `programs`, which runs no specs and so must leave it alone. Two
+# gate runs in one checkout at once are not supported (they share bin/,
+# lib/ and site/ too).
+File.delete?(File.join(CHECKOUT, "spec", "support", "chromium.txt"))
 
 # `build OUT ARCH`: checked before the long gate, so a wrong call fails at once.
 release_dir = nil.as(String?)
@@ -431,8 +458,19 @@ end
 announce("crystal spec #{spec_flags.join(" ")}")
 spec_output = IO::Memory.new
 spec_errors = IO::Memory.new
-spec_status = Process.run("crystal", ["spec"] + spec_flags, chdir: CHECKOUT,
-  output: IO::MultiWriter.new(STDOUT, spec_output), error: IO::MultiWriter.new(STDERR, spec_errors))
+# --chromium reaches the specs through spec/support/chromium.txt (see
+# spec_chromium in spec/spec_helper.cr), written for this run only.
+chromium_choice = File.join(CHECKOUT, "spec", "support", "chromium.txt")
+File.delete?(chromium_choice)
+if chromium = OPTIONS["--chromium"]?
+  File.write(chromium_choice, chromium + "\n")
+end
+spec_status = begin
+  Process.run("crystal", ["spec"] + spec_flags, chdir: CHECKOUT,
+    output: IO::MultiWriter.new(STDOUT, spec_output), error: IO::MultiWriter.new(STDERR, spec_errors))
+ensure
+  File.delete?(chromium_choice)
+end
 unless spec_status.success?
   github_annotations(spec_output.to_s, spec_errors.to_s) if OPTIONS.has_key?("--github-annotations")
   fail!("crystal spec", spec_status)

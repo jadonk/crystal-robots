@@ -18,6 +18,11 @@ module CrystalRobots::Badge
 
   # `CRYSTAL_ROBOTS_STATE_DIR`, or the individual path overrides, mirror
   # badge-launcher's `BADGESNAKE_STATE_DIR` convention.
+  # These three (CRYSTAL_ROBOTS_STATE_DIR, CRYSTAL_ROBOTS_STATUS_PATH and
+  # CRYSTAL_ROBOTS_COMMAND_PATH) are the one exception to the project's
+  # no-environment-variable rule, kept because badge-launcher's wire contract
+  # (docs/crystal-robots-wire-contract.md in github.com/just-kitting/badge-launcher)
+  # names them, until badge-launcher's side changes.
   def self.state_dir : String
     ENV["CRYSTAL_ROBOTS_STATE_DIR"]? || "/tmp/crystal-robots"
   end

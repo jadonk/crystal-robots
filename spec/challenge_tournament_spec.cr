@@ -1,14 +1,7 @@
 require "./spec_helper"
 require "json"
 
-CHALLENGE_CHROMIUM_BIN = if (configured_bin = ENV["CHROMIUM_BIN"]?) && !configured_bin.empty?
-                           Process.find_executable(configured_bin)
-                         else
-                           Process.find_executable("chromium") ||
-                             Process.find_executable("chromium-browser") ||
-                             Process.find_executable("google-chrome") ||
-                             Process.find_executable("google-chrome-stable")
-                         end
+CHALLENGE_CHROMIUM_BIN = spec_chromium
 
 describe "site tournament and challenge (headless)" do
   if bin = CHALLENGE_CHROMIUM_BIN
@@ -20,6 +13,6 @@ describe "site tournament and challenge (headless)" do
       JSON.parse(output.to_s)["ok"].as_bool.should be_true
     end
   else
-    pending "tournament and challenge headless check (no browser found via CHROMIUM_BIN or chromium, chromium-browser, google-chrome, google-chrome-stable)"
+    pending "tournament and challenge headless check (no browser found via ci.cr --chromium or chromium, chromium-browser, google-chrome, google-chrome-stable)"
   end
 end

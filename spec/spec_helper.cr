@@ -1,4 +1,29 @@
 require "spec"
+
+# The browser the headless specs use: the one ci.cr's --chromium wrote to
+# spec/support/chromium.txt for its spec run, found as a path or on PATH
+# (nil, so the specs are pending, when it can't be, as with /nonexistent);
+# else the first of chromium, chromium-browser, google-chrome and
+# google-chrome-stable on PATH. It is a file, not a spec option, because
+# Crystal's spec runner parses its options at `require "spec"`, before a
+# helper could add one. ci.cr deletes the file before and after its run; a
+# copy left by a killed run is announced on STDERR, once, so it isn't silent.
+SPEC_CHROMIUM = begin
+  choice = File.join(__DIR__, "support", "chromium.txt")
+  if File.exists?(choice)
+    named = File.read(choice).strip
+    found = Process.find_executable(named)
+    STDERR.puts "browser: #{found || "#{named} (not found)"}, from spec/support/chromium.txt (written by ci.cr --chromium; delete it to use the PATH lookup)"
+    found
+  else
+    %w[chromium chromium-browser google-chrome google-chrome-stable].compact_map { |name| Process.find_executable(name) }.first?
+  end
+end
+
+def spec_chromium : String?
+  SPEC_CHROMIUM
+end
+
 require "../src/crystal-robots"
 require "semantic_version"
 require "json"
