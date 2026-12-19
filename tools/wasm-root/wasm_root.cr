@@ -8,6 +8,18 @@
 #                           # in toolchain-x86_64.txt, each checked by SHA-256
 #   ./wasm_root pin ROOT    # ROOT absent: rewrites toolchain-x86_64.txt for
 #                           # PACKAGES, from what Alpine serves today
+#   ./wasm_root make ROOT --reader        # the reader root, from
+#   ./wasm_root pin ROOT [ARCH] --reader  # toolchain-reader-ARCH.txt
+#
+# The reader root (--reader) is the gate root plus READER: curl (the wasmer
+# installer that the blog's A.3 and the CI command's --with-wasmer run
+# downloads with it) and Chromium with a font (the blog's headless browser
+# checks). tools/try_it runs the blog's Try it blocks in it; the gate never
+# builds in it, so the gate root and its pin lists stay as they are.
+# Its pin list is apk's own plan for PACKAGES + READER, not the gate list
+# with lines added: Chromium needs ICU's full data, so apk installs
+# icu-data-full where the gate root has icu-data-en (the full data is a
+# superset). Every other gate pin is in the reader list unchanged.
 #
 # The minirootfs is checked as a whole against MINIROOTFS_SHA256 before it
 # is extracted; its own packages are covered by that digest, not pinned one
@@ -31,6 +43,13 @@ require "../browser-rootfs/rootfs"
 
 module WasmRoot
   PACKAGES = %w[crystal shards lld nodejs git yaml-dev openssl-dev] + BrowserRootfs::STATIC
+  # What the reader root adds to PACKAGES (see the header).
+  READER = %w[curl chromium font-dejavu]
+
+  def self.packages(reader : Bool) : Array(String)
+    reader ? PACKAGES + READER : PACKAGES
+  end
+
   # The architecture this program was built for. make builds a root it can
   # enter, so for this host.
   HOST = {{ flag?(:aarch64) ? "aarch64" : "x86_64" }}
@@ -43,8 +62,8 @@ module WasmRoot
   MIRROR       = "https://dl-cdn.alpinelinux.org/alpine/#{BrowserRootfs::ALPINE_BRANCH}"
   REPOSITORIES = %w[main community]
 
-  def self.pins_path(arch : String) : Path
-    Path[__DIR__] / "toolchain-#{arch}.txt"
+  def self.pins_path(arch : String, reader = false) : Path
+    Path[__DIR__] / (reader ? "toolchain-reader-#{arch}.txt" : "toolchain-#{arch}.txt")
   end
 
   def self.minirootfs_url(arch : String) : String
@@ -62,8 +81,8 @@ module WasmRoot
     end
   end
 
-  def self.pins(arch : String) : Array(Pin)
-    File.read_lines(pins_path(arch)).reject { |line| line.blank? || line.starts_with?('#') }.map do |line|
+  def self.pins(arch : String, reader = false) : Array(Pin)
+    File.read_lines(pins_path(arch, reader)).reject { |line| line.blank? || line.starts_with?('#') }.map do |line|
       sha256, path = line.split(2).map(&.strip)
       Pin.new(sha256, path, arch)
     end
@@ -88,9 +107,9 @@ module WasmRoot
     puts "seed: #{File.basename(url)} sha256 #{actual}, as pinned"
   end
 
-  def self.make(root : Path) : Nil
+  def self.make(root : Path, reader = false) : Nil
     seed(root)
-    pins = pins(HOST)
+    pins = pins(HOST, reader)
     inbox = root / "var/cache/pinned"
     FileUtils.mkdir_p(inbox)
     pins.each do |pin|
@@ -113,10 +132,14 @@ module WasmRoot
     FileUtils.rm_rf(inbox)
     # Every package the root promises, so a row dropped from the pin list fails here
     # rather than as a missing library at link time.
-    BrowserRootfs.run!(BrowserRootfs.enter(root, ["apk", "info", "-e"] + PACKAGES))
+    BrowserRootfs.run!(BrowserRootfs.enter(root, ["apk", "info", "-e"] + packages(reader)))
     BrowserRootfs.run!(BrowserRootfs.enter(root, ["crystal", "--version"]))
     BrowserRootfs.run!(BrowserRootfs.enter(root, ["wasm-ld", "--version"]))
     BrowserRootfs.run!(BrowserRootfs.enter(root, ["node", "--version"]))
+    if reader
+      BrowserRootfs.run!(BrowserRootfs.enter(root, ["curl", "--version"]))
+      BrowserRootfs.run!(BrowserRootfs.enter(root, ["chromium-browser", "--version"]))
+    end
     puts "wasm_root: #{pins.size} pinned packages in #{root}"
   end
 
@@ -126,7 +149,7 @@ module WasmRoot
   # extracted inside this host's root and this host's apk resolves against
   # it (--root, --arch), so nothing of the target's is run. The root is left
   # for inspection.
-  def self.pin(root : Path, arch : String = HOST) : Nil
+  def self.pin(root : Path, arch : String = HOST, reader = false) : Nil
     seed(root)
     apk = ["apk", "add", "--simulate", "--no-cache"]
     unless arch == HOST
@@ -134,7 +157,7 @@ module WasmRoot
       apk = ["apk", "--root", "/mnt/target", "--arch", arch, "add", "--simulate", "--no-cache"]
     end
     simulated = IO::Memory.new
-    argv = BrowserRootfs.enter(root, apk + PACKAGES)
+    argv = BrowserRootfs.enter(root, apk + packages(reader))
     status = Process.run(argv[0], argv[1..], output: simulated, error: STDERR)
     abort "apk add --simulate exited #{status.exit_code}" unless status.success?
     # Every step of apk's plan becomes a pin: what it installs, and what it
@@ -160,19 +183,21 @@ module WasmRoot
       abort "#{file} is in more than one repository: #{found.join(", ")}" if found.size > 1
       found.first
     end
-    header = "# wasm_root pin, Alpine #{BrowserRootfs::ALPINE_BRANCH} #{arch}: #{PACKAGES.join(" ")}"
-    path = pins_path(arch)
+    header = "# wasm_root pin#{reader ? " --reader" : ""}, Alpine #{BrowserRootfs::ALPINE_BRANCH} #{arch}: #{packages(reader).join(" ")}"
+    path = pins_path(arch, reader)
     File.write(path, ([header] + lines.sort_by { |line| line.split(2).last }).join("\n") + "\n")
     puts "wasm_root: #{lines.size} pins written to #{path}"
   end
 
-  USAGE = "usage: wasm_root make ROOT | pin ROOT [ARCH]"
+  USAGE = "usage: wasm_root make ROOT [--reader] | pin ROOT [ARCH] [--reader]"
 
   def self.main(args : Array(String)) : Int32
+    reader = args.includes?("--reader")
+    args = args - ["--reader"]
     root = args[1]? ? Path[args[1]].expand : abort(USAGE)
     case args.first?
-    when "make" then make(root)
-    when "pin"  then pin(root, args[2]? || HOST)
+    when "make" then make(root, reader)
+    when "pin"  then pin(root, args[2]? || HOST, reader)
     else             abort(USAGE)
     end
     0
