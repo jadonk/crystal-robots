@@ -117,9 +117,6 @@ try {
     if (msg.method === "Runtime.exceptionThrown") errors.push(msg.params.exceptionDetails.text);
     if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") errors.push("console.error");
   });
-  await sendOn("Page.navigate", { url: `http://127.0.0.1:${port}/blog/index.html` });
-  await new Promise((resolve) => setTimeout(resolve, 700));
-
   async function evaluate(expression) {
     const result = await sendOn("Runtime.evaluate", {
       expression,
@@ -132,18 +129,54 @@ try {
     return result.result.value;
   }
 
+  // Evaluates `expression` every 100 ms until `done(value)` or `ms` pass, and
+  // returns the last value: no fixed sleeps, so a loaded machine only waits
+  // longer.
+  async function poll(expression, done, ms) {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const value = await evaluate(expression);
+      if (done(value) || Date.now() >= deadline) return value;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+
+  // Each wait that ran out or ended in data-error, naming what was missing.
+  const timeouts = [];
+  await sendOn("Page.navigate", { url: `http://127.0.0.1:${port}/blog/index.html` });
+  const pageReady = await poll(`document.readyState === "complete" && !!document.querySelector(".diff-view[data-diff]")`, Boolean, 30000);
+  if (!pageReady) timeouts.push({ page: "blog/index.html", missing: "readyState complete with .diff-view elements" });
+
   await sendOn("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: false });
   await evaluate(`document.documentElement.style.scrollBehavior = "auto"`);
   const ids = await evaluate(`Array.from(document.querySelectorAll('.diff-view[data-diff]')).map(x => x.dataset.diff)`);
-  const checks = {};
+  const checks = { pageReady };
   // one view per commit section, however many chapters the page has
   const commits = await evaluate(`document.querySelectorAll("section.commit").length`);
   checks.allViewsPresent = ids.length > 0 && ids.length === commits;
+  // What a loaded view still lacks: null when complete, "error" when it set
+  // data-error. The catch-up view has a note and no excerpt; c-u-2 has no
+  // added lines.
+  const lacking = (id) => `(() => {
+    const v = document.querySelector('[data-diff="${id}"]');
+    if (v.dataset.error) return "error";
+    if (!v.querySelector(".diff-summary")) return "diff-summary";
+    if (v.dataset.diff === "c-catch-up-adopt-the-shipping-implementati") {
+      if (!v.querySelector(".diff-note")) return "diff-note";
+      return v.querySelector(".diff-excerpt") ? "no diff-excerpt (it has one)" : null;
+    }
+    if (!v.querySelector(".diff-files-heading")) return "diff-files-heading";
+    if (!v.querySelector(".diff-excerpt .diff-add") && v.dataset.diff !== "c-u-2") return "diff-add excerpt";
+    return null;
+  })()`;
   for (const id of ids) {
     await evaluate(`document.querySelector('[data-diff="${id}"]').scrollIntoView()`);
-    await new Promise((resolve) => setTimeout(resolve, 180));
-    const ok = await evaluate(`(() => { const v = document.querySelector('[data-diff="${id}"]'); return !!v.querySelector('.diff-summary') && (v.dataset.diff === 'c-catch-up-adopt-the-shipping-implementati' ? !!v.querySelector('.diff-note') && !v.querySelector('.diff-excerpt') : !!v.querySelector('.diff-files-heading') && (v.querySelector('.diff-excerpt .diff-add') || v.dataset.diff === 'c-u-2')) && !v.dataset.error })()`);
-    checks[id] = ok;
+    const missing = await poll(lacking(id), (m) => m === null || m === "error", 10000);
+    checks[id] = missing === null;
+    if (missing !== null) {
+      const error = await evaluate(`document.querySelector('[data-diff="${id}"]').dataset.error || null`);
+      timeouts.push({ view: id, missing, error });
+    }
   }
   checks.noPageOverflow = await evaluate(`document.documentElement.scrollWidth <= innerWidth`);
   checks.notesFit = await evaluate(`Array.from(document.querySelectorAll('.diff-excerpt')).every((box) => {
@@ -170,6 +203,7 @@ try {
         await sendOn("Emulation.setDeviceMetricsOverride", { width, height: 850, deviceScaleFactor: 1, mobile: false });
         for (const [name, selector] of [["primer", "#reading-crystal"], ["minimal-module", "#c-a-2 .diff-view"], ["checker", "#c-a-12 .diff-view"]]) {
           await evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ behavior: 'instant', block: 'start' })`);
+          // Only for the screenshot: let the scroll settle before capturing.
           await new Promise((resolve) => setTimeout(resolve, 250));
           const image = await sendOn("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
           await writeFile(`${outputDir}/${name}-${width}-${theme}.png`, Buffer.from(image.data, "base64"));
@@ -178,7 +212,7 @@ try {
     }
   }
   const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name);
-  console.log(JSON.stringify({ ok: !failed.length, failed, checks, errors }));
+  console.log(JSON.stringify({ ok: !failed.length, failed, checks, errors, timeouts }));
   if (failed.length) process.exitCode = 1;
 } finally {
   await cleanup();
