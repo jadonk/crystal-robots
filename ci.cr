@@ -194,13 +194,15 @@ def cgi_wasm_args(wasm32_libs : String) : Array(String)
    "--link-flags=-L#{File.join(wasm32_libs, "lib", "wasm32-wasi")}", "--release", "--no-debug"]
 end
 
-# Everything src/cgi_wasm.cr reads at compile time: the source, the example
-# robots and API docs its macros embed, and manifest.uuid. It requires no
-# shard, so lib/ stays out. A file
+# Everything src/cgi_wasm.cr reads at compile time but the API docs: the
+# source, the example robots its macros embed, and manifest.uuid; and
+# README.md, which crystal docs renders into the docs' index. It requires
+# no shard, so lib/ stays out. The docs (docs-api) are not copied but built
+# again in the copy, so a stale or path-dependent docs-api can't pass. A file
 # missing here that the build does read fails the copy's build or gives a
 # different module, so the comparison below fails rather than passing on a
 # partial copy.
-CGI_WASM_INPUTS = %w[src examples docs-api manifest.uuid]
+CGI_WASM_INPUTS = %w[src examples manifest.uuid README.md]
 
 # Builds the CGI module a second time, from a copy of its inputs in a fresh
 # directory with its own compiler cache, and refuses unless it matches
@@ -220,6 +222,8 @@ def reproduce_cgi_wasm(wasm32_libs : String, staged : String) : Nil
       abort "#{source} is missing: the reproduction needs it" unless File.exists?(source)
       FileUtils.cp_r(source, File.join(copy, name))
     end
+    exec!("build-docs in the copy", File.join(CHECKOUT, "bin", "crystal-robots"), ["build-docs"], chdir: copy,
+      env: {"CRYSTAL_CACHE_DIR" => File.join(scratch, "cache")})
     exec!("reproduce #{CGI_WASM}", wasm32_compiler, cgi_wasm_args(wasm32_libs), chdir: copy,
       env: {"CRYSTAL_CACHE_DIR" => File.join(scratch, "cache")})
     second = File.join(copy, CGI_WASM)
@@ -344,11 +348,6 @@ unless quiet.success?
   exec!("shards install", "shards", ["install"])
 end
 
-step!("bootstrap build", "shards", ["build"])
-
-step!("build-docs (before the final build, so the binary embeds them)",
-  "bin/crystal-robots", ["build-docs"])
-
 announce("check manifest.uuid")
 # Without it the shipped binary reports "unknown" for --version and
 # /version, which defeats comparing a deploy against trunk, so the release
@@ -362,6 +361,10 @@ announce("check manifest.uuid")
 # history is exported straight from Fossil, one commit per check-in, so
 # the git commit HEAD is on identifies the same revision manifest.uuid
 # would; use it there instead of failing outright.
+#
+# Before the bootstrap build, so every binary this run builds, including
+# the one that runs build-docs here and in the reproduction, carries the
+# same check-in in its version (and the docs' project version).
 manifest_path = File.join(CHECKOUT, "manifest.uuid")
 manifest_missing = -> { !File.exists?(manifest_path) || File.size(manifest_path) == 0 }
 if manifest_missing.call && Dir.exists?(File.join(CHECKOUT, ".git"))
@@ -374,6 +377,11 @@ if manifest_missing.call
   STDERR.puts "manifest.uuid is missing or empty; run 'fossil setting manifest on' and check out from Fossil so the release build carries a check-in"
   exit 1
 end
+
+step!("bootstrap build", "shards", ["build"])
+
+step!("build-docs (before the final build, so the binary embeds them)",
+  "bin/crystal-robots", ["build-docs"])
 
 step!("shards build", "shards", ["build"])
 

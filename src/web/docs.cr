@@ -11,6 +11,8 @@
 #
 # `build-docs` must run before the final `shards build`, or the binary
 # ships without docs and the route says so.
+require "file_utils"
+
 module CrystalRobots::Web
   module Docs
     DIR = "docs-api"
@@ -100,14 +102,51 @@ module CrystalRobots::Web
       {title, STYLE + "<div class=\"crystal-docs\">" + body + "</div>"}
     end
 
+    # The checkout's own folders that its absolute path is followed by in the
+    # generated pages (see build).
+    TOP_FOLDERS = %w[src examples docs-api]
+
     # Run `crystal docs` for the prelude (the robot API) and the compiler,
-    # into DIR. Called by the `build-docs` subcommand.
+    # into DIR. Called by the `build-docs` subcommand, from the checkout.
+    #
+    # The pages must be the same from any checkout, since the binary (and
+    # app.wasm) embeds them, and ci.cr's reproduction builds them again in a
+    # copy. So:
+    # - it refuses to run outside a crystal-robots checkout, then empties DIR
+    #   (`crystal docs -o` never clears it, and a stale page would ship); a
+    #   failed removal stops it;
+    # - --source-url-pattern is empty, so no page links to its source: crystal
+    #   docs would otherwise take a link pattern from a git checkout's origin
+    #   remote and a ref from `git rev-parse`, which a copy without .git lacks
+    #   (it reads README.md, and shard.yml only for a missing name or version);
+    # - afterwards the checkout's absolute path, which macros using __DIR__
+    #   (CrystalRobots::CHECKIN, the examples list in CrystalRobots::Web, FILES
+    #   above) write into the pages and the search index, is removed where it
+    #   is followed by one of the checkout's own folders (TOP_FOLDERS), leaving
+    #   src/...-relative paths.
+    # Assumed, not handled: the path appears only as-is (it needs no HTML or
+    # JSON escaping: no quotes, ampersands, angle brackets or backslashes),
+    # and has no spaces or shell metacharacters, which the macros' `find` and
+    # `ls` would split on anyway.
     def self.build(version : String) : Bool
+      unless File.file?("src/crystal-robots.cr")
+        abort "build-docs: #{Dir.current} is not a crystal-robots checkout (no src/crystal-robots.cr)"
+      end
+      FileUtils.rm_r(DIR) if File.exists?(DIR) || File.symlink?(DIR)
       args = ["docs", "-o", DIR, "--project-name", "crystal-robots", "--project-version", version,
-              "--canonical-base-url", "/ext/crystal-robots/docs/",
+              "--source-url-pattern=", "--canonical-base-url", "/ext/crystal-robots/docs/",
               "src/prelude.cr", "src/crystal-robots.cr"]
       status = Process.run("crystal", args, output: STDOUT, error: STDERR)
-      status.success?
+      return false unless status.success?
+      checkout = Dir.current + "/"
+      Dir.glob("#{DIR}/**/*").each do |file|
+        next unless File.file?(file)
+        text = File.read(file)
+        next unless text.includes?(checkout)
+        TOP_FOLDERS.each { |folder| text = text.gsub(checkout + folder + "/", folder + "/") }
+        File.write(file, text)
+      end
+      true
     end
   end
 end
