@@ -12,6 +12,17 @@
 # which is a step inside ci.cr under `--with-wasm32`, not a separate
 # workflow step.
 # Fossil trunk lands on the mirror's `dev` branch, not `main`.
+#
+# It builds with the toolchain the gate proves (patterns/gate.md): the pinned
+# reader root from tools/wasm-root (Alpine's Crystal 1.18.2, lld, node,
+# Chromium, each package checked by SHA-256), entered through ci_shims under
+# bwrap. install-crystal's Crystal only compiles those two helpers. If bwrap
+# can't make an unprivileged user namespace (Ubuntu 24.04's AppArmor can
+# forbid it: kernel.apparmor_restrict_unprivileged_userns), the build stops
+# there; nothing falls back to the runner's own toolchain.
+#
+# Only `main` and `dev` deploy; a manual run on any other branch builds and
+# stops before publishing.
 name: Deploy browser compiler to GitHub Pages
 
 on:
@@ -38,12 +49,27 @@ jobs:
         with:
           crystal: "1.18.2"
 
-      - run: sudo apt-get update && sudo apt-get install -y lld libyaml-dev
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap
 
-      # GitHub's runner image ships Google Chrome as a deb; chromium/chromium-browser
-      # on newer Ubuntu are snap launchers that do not start reliably in Actions,
-      # so the headless specs are given google-chrome by name.
-      - run: crystal run ci.cr -- --with-wasm32 --github-annotations --chromium google-chrome
+      - id: userns
+        name: Check that bwrap can make an unprivileged user namespace
+        run: bwrap --unshare-user --ro-bind / / true
+
+      - name: Explain the user namespace failure
+        if: failure() && steps.userns.outcome == 'failure'
+        run: echo "::error::bwrap could not make an unprivileged user namespace, so the pinned root can't be entered. On Ubuntu 24.04 the cause is AppArmor's restriction (kernel.apparmor_restrict_unprivileged_userns). Nothing falls back to the runner's toolchain."
+
+      - run: crystal build tools/wasm-root/wasm_root.cr -o ${{ runner.temp }}/wasm_root
+
+      - run: ${{ runner.temp }}/wasm_root make ${{ runner.temp }}/wasm-root --reader
+
+      - run: crystal build tools/browser-rootfs/ci_shims.cr -o ${{ runner.temp }}/ci_shims
+
+      - run: ${{ runner.temp }}/ci_shims link ${{ runner.temp }}/shims --root ${{ runner.temp }}/wasm-root
+
+      # With the shims first on PATH, ci.cr and everything it starts run in
+      # the reader root, whose chromium-browser the headless specs find.
+      - run: PATH=${{ runner.temp }}/shims:$PATH crystal run ci.cr -- --with-wasm32 --github-annotations
 
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -51,6 +77,7 @@ jobs:
 
   deploy:
     needs: build
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
