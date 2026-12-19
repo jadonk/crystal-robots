@@ -130,13 +130,21 @@ try {
   }
 
   // Evaluates `expression` every 100 ms until `done(value)` or `ms` pass, and
-  // returns the last value: no fixed sleeps, so a loaded machine only waits
-  // longer.
-  async function poll(expression, done, ms) {
+  // returns the last value that came back in time (`none` if none did): no
+  // fixed sleeps, so a loaded machine only waits longer. Each evaluate gets
+  // only the time left, and an answer after the deadline counts as none.
+  const LATE = Symbol("late");
+  async function poll(expression, done, ms, none) {
     const deadline = Date.now() + ms;
+    let value = none;
     for (;;) {
-      const value = await evaluate(expression);
-      if (done(value) || Date.now() >= deadline) return value;
+      let timer;
+      const late = new Promise((resolve) => (timer = setTimeout(resolve, deadline - Date.now(), LATE)));
+      const got = await Promise.race([evaluate(expression), late]);
+      clearTimeout(timer);
+      if (got === LATE || Date.now() > deadline) return value;
+      value = got;
+      if (done(value)) return value;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }
@@ -144,7 +152,7 @@ try {
   // Each wait that ran out or ended in data-error, naming what was missing.
   const timeouts = [];
   await sendOn("Page.navigate", { url: `http://127.0.0.1:${port}/blog/index.html` });
-  const pageReady = await poll(`document.readyState === "complete" && !!document.querySelector(".diff-view[data-diff]")`, Boolean, 30000);
+  const pageReady = await poll(`document.readyState === "complete" && !!document.querySelector(".diff-view[data-diff]")`, Boolean, 30000, false);
   if (!pageReady) timeouts.push({ page: "blog/index.html", missing: "readyState complete with .diff-view elements" });
 
   await sendOn("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -171,7 +179,7 @@ try {
   })()`;
   for (const id of ids) {
     await evaluate(`document.querySelector('[data-diff="${id}"]').scrollIntoView()`);
-    const missing = await poll(lacking(id), (m) => m === null || m === "error", 10000);
+    const missing = await poll(lacking(id), (m) => m === null || m === "error", 10000, "an answer from the page");
     checks[id] = missing === null;
     if (missing !== null) {
       const error = await evaluate(`document.querySelector('[data-diff="${id}"]').dataset.error || null`);
@@ -187,11 +195,14 @@ try {
     });
   })`);
   checks.codeFits = await evaluate(`Array.from(document.querySelectorAll('.diff-scroll')).every((box) => box.scrollWidth <= box.clientWidth + 1)`);
-  const toggle = await evaluate(`(() => { const b = document.querySelector('.diff-toggle'); b.focus(); return !!b })()`);
-  // CDP sends a real Enter key to the focused button.
-  await sendOn("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
-  await sendOn("Input.dispatchKeyEvent", { type: "char", text: "\r", unmodifiedText: "\r", key: "Enter", windowsVirtualKeyCode: 13 });
-  await sendOn("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  // No toggle (say, the page never loaded) is a failed check, not a crash.
+  const toggle = await evaluate(`(() => { const b = document.querySelector('.diff-toggle'); if (b) b.focus(); return !!b })()`);
+  if (toggle) {
+    // CDP sends a real Enter key to the focused button.
+    await sendOn("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+    await sendOn("Input.dispatchKeyEvent", { type: "char", text: "\r", unmodifiedText: "\r", key: "Enter", windowsVirtualKeyCode: 13 });
+    await sendOn("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  }
   checks.keyboardToggle = toggle && await evaluate(`document.querySelector('.diff-toggle').getAttribute('aria-expanded') === 'true'`);
   checks.noConsoleErrors = errors.length === 0;
   if (process.env.BLOG_SCREENSHOTS) {
