@@ -818,6 +818,13 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
       refusal = CrystalRobots::Web::WikiRobots.private_dir(open)
       refusal.should be_a(CrystalRobots::Web::WikiRobots::QueryError)
       refusal.as(CrystalRobots::Web::WikiRobots::QueryError).message.should contain("has mode 755, not 700")
+      # A mode below 0700, as a restrictive umask would leave a new folder:
+      # the same check, so it is refused too, never chmod'ed.
+      narrow = File.join(parent, "narrow")
+      Dir.mkdir(narrow)
+      File.chmod(narrow, 0o500)
+      CrystalRobots::Web::WikiRobots.private_dir(narrow).as(CrystalRobots::Web::WikiRobots::QueryError).message.should contain("has mode 500, not 700")
+      File.chmod(narrow, 0o700)
       link = File.join(parent, "link")
       inner = File.join(parent, "inner")
       Dir.mkdir(inner, 0o700)
