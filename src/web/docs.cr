@@ -36,6 +36,9 @@ module CrystalRobots::Web
           {% raise "docs-api has no embedded-files.txt (it predates build-docs writing one): delete docs-api, build, then run `bin/crystal-robots build-docs`" %}
         {% end %}
         {% files = file_exists?(root) ? read_file(root + "/embedded-files.txt").lines.reject(&.empty?) : [] of String %}
+        {% if file_exists?(root) && files.empty? %}
+          {% raise "docs-api/embedded-files.txt lists no pages: run `bin/crystal-robots build-docs` again" %}
+        {% end %}
         {% if files.empty? %}
           "" => "",
         {% else %}
@@ -158,7 +161,10 @@ module CrystalRobots::Web
         TOP_FOLDERS.each { |folder| text = text.gsub(checkout + folder + "/", folder + "/") }
         File.write(file, text)
       end
-      File.write(File.join(DIR, LIST), list(DIR).join("\n") + "\n")
+      # Written whole or not at all: a cut list would embed part of the docs.
+      partial = File.join(DIR, LIST + ".part")
+      File.write(partial, list(DIR).join("\n") + "\n")
+      File.rename(partial, File.join(DIR, LIST))
       true
     end
 
@@ -175,7 +181,7 @@ module CrystalRobots::Web
         info = File.info(path, follow_symlinks: false)
         if info.directory?
           names.concat(list(path, relative))
-        elsif info.file? && !{"search-index.js", "index.json", LIST}.includes?(name)
+        elsif info.file? && !{"search-index.js", "index.json", LIST, LIST + ".part"}.includes?(name)
           names << relative
         end
       end
