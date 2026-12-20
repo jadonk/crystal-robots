@@ -71,3 +71,22 @@ describe Wasm32Libs do
     Wasm32Libs::SHA256.should eq("d3e5cb2c4e9127856fa2fb8f69f88e76cf02554c20b3c426ddb1c7f4c426f641")
   end
 end
+
+describe "Wasm32Libs.install's unpack folder" do
+  it "is beside the libraries, not in the temporary folder, and is gone afterwards" do
+    with_dir do |dir|
+      archive, sum = fake_archive(dir)
+      fetch = ->(_url : String, to : String) { FileUtils.cp(archive, to); nil }
+      dest = File.join(dir, "libs")
+      saved = ENV["TMPDIR"]?
+      ENV["TMPDIR"] = File.join(dir, "no-such-folder") # where File.tempname would put it
+      begin
+        Wasm32Libs.install(dest, sha256: sum, fetch: fetch)
+      ensure
+        saved ? (ENV["TMPDIR"] = saved) : ENV.delete("TMPDIR")
+      end
+      Dir.exists?(File.join(dir, "no-such-folder")).should be_false
+      Dir.children(dest).sort.should eq(["include", "lib", Wasm32Libs::ASSET])
+    end
+  end
+end

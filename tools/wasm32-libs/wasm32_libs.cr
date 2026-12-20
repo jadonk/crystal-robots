@@ -69,7 +69,9 @@ module Wasm32Libs
     end
     actual = Digest::SHA256.hexdigest(File.read(archive).to_slice)
     raise "#{archive}: sha256 #{actual}, pinned #{sha256}; delete it to download the pinned file again" unless actual == sha256
-    tmp_dir = File.tempname("wasm32-wasi-libs")
+    # Unpacked beside the libraries, not under /tmp (memory, How we build §8),
+    # so the final moves are renames on one file system.
+    tmp_dir = File.tempname("unpack", nil, dir: dest)
     FileUtils.mkdir_p(tmp_dir)
     begin
       extracted = File.join(tmp_dir, "wasm32-wasi-sysroot")
