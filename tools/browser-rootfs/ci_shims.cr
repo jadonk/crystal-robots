@@ -5,8 +5,8 @@
 # ocx-console; this file is crystal-robots' own.
 #
 #   crystal build tools/browser-rootfs/ci_shims.cr -o ci_shims
-#   ./ci_shims make [ROOTFS]   # rootfs.cr's make, then apk add PACKAGES by name
-#   ./ci_shims link DIR [--root ROOTFS]
+#   ./ci_shims make ROOTFS     # rootfs.cr's make, then apk add PACKAGES by name
+#   ./ci_shims link DIR --root ROOTFS
 #                              # copies itself to DIR/node, DIR/wasm-ld,
 #                              # DIR/chromium-browser, DIR/crystal-wasm32 and
 #                              # DIR/crystal, for each program ROOTFS holds, and
@@ -16,7 +16,8 @@
 # With DIR/crystal first on PATH, ci.cr itself runs inside the root, and so
 # does everything it starts, so the root needs all of it (PACKAGES).
 #
-# ROOTFS defaults to $HOME/browser-rootfs. Settings are options, never
+# ROOTFS is always given: no default folder, nothing read from the
+# environment (How we build §6). Settings are options, never
 # environment variables, and options can't pass through the programs ci.cr
 # starts, so link bakes the root into DIR/ci_shims.root, beside the copies.
 #
@@ -52,10 +53,6 @@ module CiShims
   # The file beside the copies that names their root.
   ROOT_FILE = "ci_shims.root"
 
-  def self.default_rootfs : Path
-    Path[ENV["HOME"]] / "browser-rootfs"
-  end
-
   def self.shim(name : String, args : Array(String)) : Int32
     shim_dir = Path[Process.executable_path || abort("ci_shims: can't find my own path")].parent
     root_file = shim_dir / ROOT_FILE
@@ -80,7 +77,7 @@ module CiShims
   def self.main(args : Array(String)) : Int32
     name = File.basename(PROGRAM_NAME)
     return shim(name, args) if NAMES.includes?(name)
-    usage = "usage: ci_shims make [ROOTFS] | link DIR [--root ROOTFS] (then call DIR/node, DIR/wasm-ld, DIR/chromium-browser or DIR/crystal-wasm32)"
+    usage = "usage: ci_shims make ROOTFS | link DIR --root ROOTFS (then call DIR/node, DIR/wasm-ld, DIR/chromium-browser or DIR/crystal-wasm32)"
     # --root comes out of the arguments first, wherever it stands.
     root_option = nil
     if (at = args.index("--root"))
@@ -92,8 +89,8 @@ module CiShims
     abort(usage) if args.any?(&.starts_with?("--"))
     case args.first?
     when "make"
-      abort(usage) if root_option || args.size > 2
-      root = args[1]? ? Path[args[1]].expand : default_rootfs
+      abort(usage) unless root_option.nil? && args.size == 2 && !args[1].empty?
+      root = Path[args[1]].expand
       BrowserRootfs.make(root)
       BrowserRootfs.run!(BrowserRootfs.enter(root, ["apk", "add", "--no-cache"] + PACKAGES))
       CiChromium.write(root)
@@ -101,9 +98,9 @@ module CiShims
       BrowserRootfs.run!(BrowserRootfs.enter(root, ["wasm-ld", "--version"]))
       BrowserRootfs.run!(BrowserRootfs.enter(root, ["crystal", "--version"]))
     when "link"
-      abort(usage) unless args.size == 2
+      abort(usage) unless args.size == 2 && !args[1].empty?
       dir = Path[args[1]].expand
-      root = root_option || default_rootfs
+      root = root_option || abort("ci_shims link: --root ROOTFS is needed\n#{usage}")
       me = Process.executable_path || abort("ci_shims: can't find my own path")
       FileUtils.mkdir_p(dir)
       # Copies, not symlinks: bwrap covers a regular file, and each copy
