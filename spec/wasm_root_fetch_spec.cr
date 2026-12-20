@@ -1,0 +1,105 @@
+require "spec"
+require "socket"
+require "compress/gzip"
+require "../tools/wasm-root/fetch"
+
+# A local server answering each request with a canned reply chosen by its
+# path, written raw so a reply can lie about its length or close early.
+private REPLIES = {
+  "/whole"    => "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+  "/cut"      => "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nConnection: close\r\n\r\n123456789",
+  "/missing"  => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+  "/broken"   => "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 8\r\nConnection: close\r\n\r\nHTTP 404",
+  "/unsized"  => "HTTP/1.0 200 OK\r\nConnection: close\r\n\r\nno length here",
+  "/moved"    => "HTTP/1.1 302 Found\r\nLocation: /missing\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+  "/partial"  => "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-4/1000\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+  "/stale"    => "HTTP/1.1 304 Not Modified\r\nLocation: /missing\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+  "/gzip"     => "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+  "/moved-ok" => "HTTP/1.1 302 Found\r\nLocation: /whole\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+}
+
+private def with_server(&)
+  server = TCPServer.new("127.0.0.1", 0)
+  spawn do
+    while client = server.accept?
+      begin
+        path = client.gets.to_s.split(' ')[1]? || "/"
+        gzip_asked = false
+        while (line = client.gets) && !line.chomp.empty?
+          gzip_asked = true if line.downcase.starts_with?("accept-encoding:") && line.downcase.includes?("gzip")
+        end
+        # /gzip answers like a real server: gzipped, with the compressed
+        # length, when the client asks for gzip; else the plain bytes.
+        if path == "/gzip" && gzip_asked
+          packed = IO::Memory.new
+          Compress::Gzip::Writer.open(packed, &.print("hello"))
+          client << "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: #{packed.size}\r\nConnection: close\r\n\r\n"
+          client.write(packed.to_slice)
+        else
+          client << (REPLIES[path]? || REPLIES["/missing"])
+        end
+        client.flush
+      ensure
+        client.close
+      end
+    end
+  end
+  begin
+    yield "http://127.0.0.1:#{server.local_address.port}"
+  ensure
+    server.close
+  end
+end
+
+describe WasmRoot::Fetch do
+  it "returns a whole file" do
+    with_server { |base| WasmRoot::Fetch.get("#{base}/whole").not_nil!.to_a.should eq("hello".to_slice.to_a) }
+  end
+
+  it "refuses a body shorter than its Content-Length, so a cut-off download can't become a pin" do
+    with_server do |base|
+      error = expect_raises(WasmRoot::Fetch::Error) { WasmRoot::Fetch.get("#{base}/cut") }
+      error.message.should eq("got 9 of 1000 bytes")
+    end
+  end
+
+  it "takes a 404 as absent, by its status, even after a redirect" do
+    with_server do |base|
+      WasmRoot::Fetch.get("#{base}/missing").should be_nil
+      WasmRoot::Fetch.get("#{base}/moved").should be_nil
+      WasmRoot::Fetch.get("#{base}/moved-ok").not_nil!.size.should eq(5)
+    end
+  end
+
+  it "refuses any other status, whatever its body says" do
+    with_server do |base|
+      error = expect_raises(WasmRoot::Fetch::Error) { WasmRoot::Fetch.get("#{base}/broken") }
+      error.message.should eq("HTTP 500")
+    end
+  end
+
+  it "refuses a 206, a part of the file whose Content-Length matches the part" do
+    with_server do |base|
+      error = expect_raises(WasmRoot::Fetch::Error) { WasmRoot::Fetch.get("#{base}/partial") }
+      error.message.should eq("HTTP 206")
+    end
+  end
+
+  it "follows only real redirects: a 304 with a Location is an error, not a hop to a 404" do
+    with_server do |base|
+      error = expect_raises(WasmRoot::Fetch::Error) { WasmRoot::Fetch.get("#{base}/stale") }
+      error.message.should eq("HTTP 304")
+    end
+  end
+
+  it "doesn't ask for gzip, so the length check runs on the bytes as sent" do
+    with_server { |base| WasmRoot::Fetch.get("#{base}/gzip").not_nil!.to_a.should eq("hello".to_slice.to_a) }
+  end
+
+  it "refuses a reply without Content-Length" do
+    with_server do |base|
+      error = expect_raises(WasmRoot::Fetch::Error) { WasmRoot::Fetch.get("#{base}/unsized") }
+      error.message.not_nil!.should start_with("no Content-Length")
+    end
+  end
+end

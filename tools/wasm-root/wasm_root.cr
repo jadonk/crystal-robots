@@ -45,6 +45,7 @@
 
 require "../browser-rootfs/rootfs"
 require "../browser-rootfs/ci_chromium"
+require "./fetch"
 
 module WasmRoot
   PACKAGES = %w[crystal shards lld nodejs git yaml-dev openssl-dev] + BrowserRootfs::STATIC
@@ -205,6 +206,16 @@ module WasmRoot
   # extracted inside this host's root and this host's apk resolves against
   # it (--root, --arch), so nothing of the target's is run. The root is left
   # for inspection.
+  # A file's bytes, or nil when the mirror answers 404 (the file isn't in
+  # that repository). Anything else stops pin naming the URL and the error,
+  # so a failed or cut-off download can't pass for a missing package or
+  # become a pin (Fetch.get, fetch.cr).
+  def self.fetch_if_present(url : String) : Bytes?
+    Fetch.get(url)
+  rescue error
+    abort "wasm_root pin: #{url}: #{error.message}"
+  end
+
   def self.pin(root : Path, arch : String = HOST, reader = false) : Nil
     seed(root)
     apk = ["apk", "add", "--simulate", "--no-cache"]
@@ -232,7 +243,7 @@ module WasmRoot
       # The file must come from exactly one repository; the same name with
       # different bytes in two would leave the pin ambiguous.
       found = REPOSITORIES.compact_map do |repository|
-        bytes = BrowserRootfs.fetch("#{MIRROR}/#{repository}/#{arch}/#{file}") rescue nil
+        bytes = fetch_if_present("#{MIRROR}/#{repository}/#{arch}/#{file}")
         "#{Digest::SHA256.hexdigest(bytes)}  #{repository}/#{file}" if bytes
       end
       abort "#{file} is in neither #{REPOSITORIES.join(" nor ")} for #{arch}" if found.empty?
