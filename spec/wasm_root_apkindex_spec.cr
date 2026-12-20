@@ -57,6 +57,15 @@ describe WasmRoot::ApkIndex do
     error.message.should eq("APKINDEX: tiny-1.0-r2.apk is listed twice")
   end
 
+  it "refuses an entry with an empty repeated size, a missing size, or a size of 0" do
+    error = expect_raises(WasmRoot::ApkIndex::Error) { WasmRoot::ApkIndex.parse("P:tiny\nV:1\nS:5\nS:\n") }
+    error.message.should eq("APKINDEX: field S: given twice in one entry (5, )")
+    error = expect_raises(WasmRoot::ApkIndex::Error) { WasmRoot::ApkIndex.parse(INDEX + "\nP:tiny\nV:1.0-r2\n") }
+    error.message.not_nil!.should start_with("APKINDEX: an entry lacks P:, V: or S:")
+    error = expect_raises(WasmRoot::ApkIndex::Error) { WasmRoot::ApkIndex.parse("P:tiny\nV:1\nS:0\n") }
+    error.message.should eq("APKINDEX: tiny 1: S:0 is not a size")
+  end
+
   it "refuses, in pin's own download path, a reply that is whole by its framing but short by the index" do
     server = TCPServer.new("127.0.0.1", 0)
     spawn do

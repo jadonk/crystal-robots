@@ -19,17 +19,24 @@ module WasmRoot
       text.split(/\n\n+/).each do |block|
         fields = {} of Char => String
         block.each_line do |line|
-          next unless line.size > 2 && line[1] == ':'
+          next unless line.size >= 2 && line[1] == ':'
           key = line[0]
           # A field given twice could carry two sizes: refused, not overwritten.
           raise Error.new("APKINDEX: field #{key}: given twice in one entry (#{fields[key]}, #{line[2..]})") if fields.has_key?(key) && "PVS".includes?(key)
           fields[key] = line[2..]
         end
         name, version, size = fields['P']?, fields['V']?, fields['S']?
-        next unless name && version && size
+        next unless name || version || size
+        # An entry naming a package needs all three, each with a value.
+        unless name && version && size && !name.empty? && !version.empty? && !size.empty?
+          raise Error.new("APKINDEX: an entry lacks P:, V: or S: (P:#{name} V:#{version} S:#{size})")
+        end
         file = "#{name}-#{version}.apk"
         raise Error.new("APKINDEX: #{file} is listed twice") if sizes.has_key?(file)
-        sizes[file] = size.to_i64? || raise Error.new("APKINDEX: #{name} #{version}: S:#{size} is not a size")
+        bytes = size.to_i64?
+        # A package file is never empty: S:0 would let an empty download be pinned.
+        raise Error.new("APKINDEX: #{name} #{version}: S:#{size} is not a size") unless bytes && bytes > 0
+        sizes[file] = bytes
       end
       sizes
     end
