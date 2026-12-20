@@ -18,8 +18,10 @@ module WasmRoot
     # `url`'s bytes, following up to `redirects` redirects; nil when the
     # server answers 404 (the file isn't there). Raises Error for any other
     # status, for a response with no Content-Length (a cut-off download
-    # couldn't be told from a whole one), and for a body shorter or longer
-    # than its Content-Length. Network errors raise as Crystal raises them.
+    # couldn't be told from a whole one), and for a body shorter than its
+    # Content-Length. A longer body can't be seen: HTTP::Client hands over
+    # only Content-Length bytes (DEBT.md). Network errors raise as Crystal
+    # raises them.
     def self.get(url : String, redirects : Int32 = 5) : Bytes?
       uri = URI.parse(url)
       client = HTTP::Client.new(uri)
@@ -34,6 +36,15 @@ module WasmRoot
         return nil if response.status == HTTP::Status::NOT_FOUND
         # Exactly 200: a 206 is a part of the file, with a Content-Length to match.
         raise Error.new("HTTP #{response.status_code}") unless response.status == HTTP::Status::OK
+        # The bytes pinned must be the file's own: a Content-Encoding would
+        # make pin hash the encoded bytes (make's download decodes them), and
+        # Transfer-Encoding beside Content-Length is malformed framing.
+        if (encoding = response.headers["Content-Encoding"]?) && encoding.downcase != "identity"
+          raise Error.new("Content-Encoding #{encoding}: the bytes sent aren't the file's own")
+        end
+        if response.headers["Transfer-Encoding"]? && response.headers["Content-Length"]?
+          raise Error.new("both Transfer-Encoding and Content-Length")
+        end
         length = response.headers["Content-Length"]?.try(&.to_i64?)
         raise Error.new("no Content-Length, so a cut-off download can't be told from a whole one") unless length
         io = IO::Memory.new
