@@ -48,6 +48,7 @@ require "../browser-rootfs/rootfs"
 require "../browser-rootfs/ci_chromium"
 require "./fetch"
 require "./apkindex"
+require "./reuse"
 
 module WasmRoot
   PACKAGES = %w[crystal shards lld nodejs git yaml-dev openssl-dev] + BrowserRootfs::STATIC
@@ -249,13 +250,7 @@ module WasmRoot
     # package and what it needs, not the whole list again. Versions Alpine
     # has moved are new files, so they are fetched and show in the diff.
     path = pins_path(arch, reader)
-    kept = {} of String => String
-    if File.exists?(path)
-      File.read_lines(path).each do |line|
-        next if line.starts_with?('#') || line.strip.empty?
-        kept[line.split(2).last] = line
-      end
-    end
+    kept = Reuse.kept(File.exists?(path) ? File.read_lines(path) : [] of String)
     fetched = 0
     # Each repository's index, for the size of every file pin downloads
     # (ApkIndex, apkindex.cr): a cut or padded download is refused, not pinned.
@@ -276,11 +271,8 @@ module WasmRoot
              else
                abort "apk plans a step wasm_root can't pin: #{step.strip}"
              end
-      # Kept only where today's indexes put the file in exactly the
-      # repository its line names: a file that has moved, or whose name is in
-      # both, is fetched and checked as a new one.
-      listed = REPOSITORIES.select { |repository| indexes[repository].has_key?(file) }
-      if listed.size == 1 && (line = kept["#{listed.first}/#{file}"]?)
+      # Kept only as Reuse.line allows (reuse.cr); otherwise fetched as new.
+      if (line = Reuse.line(file, kept, indexes))
         next line
       end
       fetched += 1
