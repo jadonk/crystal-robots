@@ -139,12 +139,27 @@ end
 # root and the workflow together.
 CRYSTAL_VERSION = "1.18.2"
 
+# Stops the run unless `command --version` reports CRYSTAL_VERSION. When the
+# command can't start, or fails, it says so in the command's own words (its
+# stderr, or why it couldn't start) and its exit status, not as "not found"
+# (How we build §5).
 def check_crystal_version!(command : String) : Nil
   output = IO::Memory.new
-  status = Process.run(command, ["--version"], output: output, error: Process::Redirect::Close) rescue nil
+  error = IO::Memory.new
+  status = begin
+    Process.run(command, ["--version"], output: output, error: error)
+  rescue e : IO::Error | File::Error
+    STDERR.puts "ci.cr: can't run #{command} --version: #{e.message}"
+    exit 1
+  end
+  unless status.success?
+    said = error.to_s.strip
+    STDERR.puts "ci.cr: #{command} --version failed (exit #{status})#{said.empty? ? "" : ": #{said}"}"
+    exit 1
+  end
   found = output.to_s[/Crystal (\S+)/, 1]?
-  return if status.try(&.success?) && found == CRYSTAL_VERSION
-  STDERR.puts "#{command} is Crystal #{found || "(not found)"}, not #{CRYSTAL_VERSION}: every step runs one Crystal (see CRYSTAL_VERSION in ci.cr); put tools/browser-rootfs/ci_shims.cr's crystal shim first on PATH"
+  return if found == CRYSTAL_VERSION
+  STDERR.puts "#{command} is Crystal #{found || "(no version in its --version output)"}, not #{CRYSTAL_VERSION}: every step runs one Crystal (see CRYSTAL_VERSION in ci.cr); put tools/browser-rootfs/ci_shims.cr's crystal shim first on PATH"
   exit 1
 end
 
