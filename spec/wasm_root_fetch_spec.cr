@@ -1,5 +1,6 @@
 require "spec"
 require "socket"
+require "compress/gzip"
 require "../tools/wasm-root/fetch"
 
 # A local server answering each request with a canned reply chosen by its
@@ -13,6 +14,7 @@ private REPLIES = {
   "/moved"    => "HTTP/1.1 302 Found\r\nLocation: /missing\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
   "/partial"  => "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-4/1000\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
   "/stale"    => "HTTP/1.1 304 Not Modified\r\nLocation: /missing\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+  "/gzip"     => "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
   "/moved-ok" => "HTTP/1.1 302 Found\r\nLocation: /whole\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
 }
 
@@ -22,9 +24,20 @@ private def with_server(&)
     while client = server.accept?
       begin
         path = client.gets.to_s.split(' ')[1]? || "/"
+        gzip_asked = false
         while (line = client.gets) && !line.chomp.empty?
+          gzip_asked = true if line.downcase.starts_with?("accept-encoding:") && line.downcase.includes?("gzip")
         end
-        client << (REPLIES[path]? || REPLIES["/missing"])
+        # /gzip answers like a real server: gzipped, with the compressed
+        # length, when the client asks for gzip; else the plain bytes.
+        if path == "/gzip" && gzip_asked
+          packed = IO::Memory.new
+          Compress::Gzip::Writer.open(packed, &.print("hello"))
+          client << "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: #{packed.size}\r\nConnection: close\r\n\r\n"
+          client.write(packed.to_slice)
+        else
+          client << (REPLIES[path]? || REPLIES["/missing"])
+        end
         client.flush
       ensure
         client.close
@@ -77,6 +90,10 @@ describe WasmRoot::Fetch do
       error = expect_raises(WasmRoot::Fetch::Error) { WasmRoot::Fetch.get("#{base}/stale") }
       error.message.should eq("HTTP 304")
     end
+  end
+
+  it "doesn't ask for gzip, so the length check runs on the bytes as sent" do
+    with_server { |base| WasmRoot::Fetch.get("#{base}/gzip").not_nil!.to_a.should eq("hello".to_slice.to_a) }
   end
 
   it "refuses a reply without Content-Length" do

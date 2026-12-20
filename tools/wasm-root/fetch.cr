@@ -21,7 +21,13 @@ module WasmRoot
     # couldn't be told from a whole one), and for a body shorter or longer
     # than its Content-Length. Network errors raise as Crystal raises them.
     def self.get(url : String, redirects : Int32 = 5) : Bytes?
-      HTTP::Client.get(url) do |response|
+      uri = URI.parse(url)
+      client = HTTP::Client.new(uri)
+      # No Accept-Encoding: gzip. Crystal would decompress such a reply and drop
+      # its Content-Length, so the length check couldn't run; the bytes are
+      # taken as sent.
+      client.compress = false
+      client.get(uri.request_target) do |response|
         if FOLLOWED.includes?(response.status_code) && redirects > 0 && (to = response.headers["Location"]?)
           return get(URI.parse(url).resolve(to).to_s, redirects - 1)
         end
@@ -35,6 +41,8 @@ module WasmRoot
         raise Error.new("got #{io.size} of #{length} bytes") unless io.size == length
         io.to_slice
       end
+    ensure
+      client.try(&.close)
     end
   end
 end
