@@ -103,7 +103,9 @@ the simulation. Pikchr stays for the static, printable frame and the
 teaching view; it cannot animate.
 
 Interpreter and WASM agree by construction on: floored division, division
-by zero yielding 0 (as CROBOTS), logical `&&`/`||` yielding 0/1 (and, since
+by zero being a runtime error (as Crystal; like any runtime error the robot
+restarts, and is out after Battle::Robot::MAX_ERRORS; until December 20, 2026 it yielded
+0, as CROBOTS), logical `&&`/`||` yielding 0/1 (and, since
 December 20, 2026 (check-in f9bf47c7f990e2399a0df3821bd0ee10dbb7474bee204af2261e6f4a9e9ec9f5), stopping early as in Crystal; both sides before that), implicit function return being the last expression
 statement executed with loops resetting it to 0. Strings are rejected by
 the WASM emitter (`puts "text"`), which the examples never use.
@@ -169,7 +171,7 @@ acceptance test for the front end:
   with implicit last-expression return and explicit `return`.
 - Uppercase constants, `;`-separated statements on one line (`sniper.cr`).
 - Assignment and compound assignment: `=`, `+=`, `-=`, `%=`.
-- Arithmetic `+ - * // %` (`/` until December 2026, now refused: it gives a fraction in Crystal), comparison `== != < > <= >=`, logical `&& ||`,
+- Arithmetic `+ - * // %` (`/` until December 20, 2026, now refused: it gives a fraction in Crystal), comparison `== != < > <= >=`, logical `&& ||`,
   parentheses, unary minus.
 - `if / elsif / else / end`, `while ... end`, assignment inside a condition
   (`while (range = scan(a, r)) > 0`).
@@ -746,4 +748,4 @@ rows above are retagged accordingly. Phase 4 and 6 rows with open
    **Start round 1**, then keep clicking **Run next round →** until the
    trophy page names a champion; open a fight's replay link along the way.
 
-Since December 2026 the robot language follows Crystal's spellings where they differed: globals are written as `Globals.name` inside a def or block, division is `//`, and `&&`/`||` stop early; the old spellings are refused with a message naming the new one (src/compiler/parser.cr).
+Since December 20, 2026 the robot language follows Crystal's spellings where they differed: globals are written as `Globals.name` inside a def or block, division is `//`, and `&&`/`||` stop early; the old spellings are refused with a message naming the new one (src/compiler/parser.cr).

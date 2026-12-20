@@ -7,7 +7,8 @@
 # -(3 * Program#identifier_names index + kind + 1), kind 0 for "undefined
 # variable or function", 1 for "undefined variable" (a compound
 # assignment's left side) and 2 for a function of that name called with no
-# arguments that takes some, the interpreter's messages.
+# arguments that takes some, the interpreter's messages. Int32::MIN is a
+# division by zero (WASM_Emitter::DIVISION_BY_ZERO_CODE).
 module CrystalRobots::Compiler
   class WASM_Emitter
     # A frame per call depth (0 to MAX_CALL_DEPTH + 1, see base_g): 1024 slots, room for the
@@ -147,6 +148,18 @@ module CrystalRobots::Compiler
         frame_pointer + jump(@resume_main_pc) + const(2) + op(Opcodes::Return)
     end
 
+    # error_code for dividing by zero (see the header); the host shows the
+    # interpreter's message, Interpreter::DIVISION_BY_ZERO.
+    DIVISION_BY_ZERO_CODE = Int32::MIN
+
+    # `target`, but for / // % (and %=) first stops the robot, as Crystal
+    # does, when `divisor` is zero.
+    private def zero_check(opt : Type, divisor : Bytes, target : Int32) : Int32
+      return target unless {Type::FloorDivOperator, Type::DivOperator, Type::ModOperator}.includes?(opt)
+      block(divisor + op(Opcodes::I32_eqz) + op(Opcodes::If) + Bytes[BlockVoid] +
+            attempt_error(DIVISION_BY_ZERO_CODE) + op(Opcodes::End) + jump(target))
+    end
+
     private def identifier_id(name : String) : Int32
       @program.identifier_names.index(name) || raise Unsupported.new("no identifier #{name}")
     end
@@ -266,8 +279,9 @@ module CrystalRobots::Compiler
       when :mul, :add, :cmp, :eq
         left = ctx.temp
         right = ctx.temp
-        value = binary(@program.type(@program.arg(i, 1)), load_slot(left), load_slot(right))
-        calc = block(store_slot(dst, value) + jump(charge(cost.operator, after)))
+        opt = @program.type(@program.arg(i, 1))
+        value = binary(opt, load_slot(left), load_slot(right))
+        calc = zero_check(opt, load_slot(right), block(store_slot(dst, value) + jump(charge(cost.operator, after))))
         compile_expr(@program.arg(i, 0), left, compile_expr(@program.arg(i, 2), right, calc, ctx), ctx)
       when :assign
         name = @program.lexeme(@program.arg(i, 0))
@@ -282,9 +296,9 @@ module CrystalRobots::Compiler
               else                      Type::ModOperator
               end
         rhs = ctx.temp
-        calc = block(store_slot(dst, binary(opt, variable(name, ctx), load_slot(rhs))) +
-                     jump(charge(cost.fetch + cost.operator + cost.store,
-                       block(assign_code(name, load_slot(dst), ctx) + jump(after)))))
+        calc = zero_check(opt, load_slot(rhs), block(store_slot(dst, binary(opt, variable(name, ctx), load_slot(rhs))) +
+                                                     jump(charge(cost.fetch + cost.operator + cost.store,
+                                                       block(assign_code(name, load_slot(dst), ctx) + jump(after))))))
         set_check(name, ctx, 1, compile_expr(@program.arg(i, 2), rhs, calc, ctx))
       when :call0
         builtin_call(@program.lexeme(i), [] of Int32, dst, after)

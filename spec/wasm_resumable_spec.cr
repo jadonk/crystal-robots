@@ -8,9 +8,6 @@ private def install_compiled(field : CrystalRobots::Battle::Field) : Nil
     runner = WASMSpec.new(host: CrystalRobots::Battle::RobotHost.new(robot, field))
     instance = runner.load_wasm(emitter.to_wasm)
     step = instance.function("step").not_nil!
-    names = program.children(program.root).select { |s| program[s].rule == :def }.map do |s|
-      program.lexeme(program.children(program.arg(s, 0))[1])
-    end
     robot.external_step = -> : Tuple(Symbol, String?) do
       # Keep the runner (and its node process) alive for the match.
       runner.host
@@ -19,8 +16,8 @@ private def install_compiled(field : CrystalRobots::Battle::Field) : Nil
       when 1 then {:completed, nil}
       else
         code = instance.global("error_code").not_nil!.value.as(Int32)
-        name = names[code - 1]? || "unknown"
-        {:error, "call depth exceeded #{C::Interpreter::MAX_CALL_DEPTH} in #{name}"}
+        # the browser's own decoder (src/battle/step_robot.cr)
+        {:error, CrystalRobots::Battle.compiled_error(robot.source, code)}
       end
     end
   end
@@ -134,11 +131,43 @@ describe "resumable WASM" do
     compare_battles([{"loop", source}, {"idle", "main(\"idle\") do\n while true\n  sleep\n end\nend\n"}], 1_u64, 90_i64)
   end
 
-  it "returns zero for division and modulo by zero" do
-    source = "main(\"zero\") do\n puts 4 // 0\n puts 4 % 0\n puts (-2147483647 - 1) // -1\n puts (-2147483647 - 1) % -1\nend\n"
-    compare_battles([{"zero", source}, {"idle", "main(\"idle\") do\n while true\n  sleep\n end\nend\n"}], 1_u64, 90_i64)
+  # Dividing by zero is a runtime error, as in Crystal; like any runtime
+  # error in a fight, the robot's program starts again (CROBOTS), and after
+  # Battle::Robot::MAX_ERRORS errors the robot is out. Each operator separately, and
+  # the MIN // -1 pair, which wraps.
+  {
+    "// 0"      => "main(\"zero\") do\n puts 7\n puts 4 // 0\nend\n",
+    "% 0"       => "main(\"zero\") do\n puts 7\n puts 4 % 0\nend\n",
+    "%= 0"      => "main(\"zero\") do\n puts 7\n x = 4\n x %= 0\nend\n",
+    "MIN // -1" => "main(\"wrap\") do\n m = -2147483647 - 1\n q = m // -1\n r = m % -1\n puts q\n puts r\n sleep\nend\n",
+  }.each do |what, source|
+    it "matches the step runner on #{what}: output, cycles, restarts and error" do
+      entries = [{"zero", source}, {"idle", "main(\"idle\") do\n while true\n  sleep\n end\nend\n"}]
+      native = CrystalRobots::Battle::Field.new(entries, seed: 1_u64, limit: 3000_i64, max_frames: 80)
+      compiled = CrystalRobots::Battle::Field.new(entries, seed: 1_u64, limit: 3000_i64, max_frames: 80)
+      install_compiled(compiled)
+      a = native.robots.first
+      b = compiled.robots.first
+      a.start_stepwise
+      b.start_stepwise
+      300.times do
+        a.step!
+        b.step!
+        b.cycles.should eq a.cycles
+        b.restarts.should eq a.restarts
+        b.output.should eq a.output
+        b.error.should eq a.error
+      end
+      if what == "MIN // -1"
+        a.output.first(2).should eq ["-2147483648", "0"]
+        a.error.should be_nil
+      else
+        a.output.first.should eq "7"
+        a.output.should contain("runtime error: division by zero")
+        a.restarts.should be > 0
+      end
+    end
   end
-
   it "matches stepwise battles for every compilable bundled robot" do
     files = Dir.glob("examples/*.cr").sort + Dir.glob("robots/*.md").sort
     sources = files.compact_map do |file|

@@ -814,9 +814,12 @@ module CrystalRobots::Battle
       when Type::SubOperator then a &- b
       when Type::MulOperator then a &* b
       when Type::FloorDivOperator, Type::DivOperator
-        b == 0 ? 0 : (b == -1 ? 0 &- a : a // b)
+        # As Crystal: dividing by zero stops the robot.
+        return runtime_error(CrystalRobots::Compiler::Interpreter::DIVISION_BY_ZERO) if b == 0
+        b == -1 ? 0 &- a : a // b
       when Type::ModOperator
-        b == 0 || b == -1 ? 0 : a % b
+        return runtime_error(CrystalRobots::Compiler::Interpreter::DIVISION_BY_ZERO) if b == 0
+        b == -1 ? 0 : a % b
       when Type::EqOperator  then a == b ? 1 : 0
       when Type::NeOperator  then a != b ? 1 : 0
       when Type::LtOperator  then a < b ? 1 : 0
@@ -926,6 +929,24 @@ module CrystalRobots::Battle
 
   def self.function_name(source : String, index : Int32) : String?
     StepCode.for(source).function_names[index]?
+  end
+
+  # A compiled robot's error code (`error_code`, src/compiler/wasm_resumable.cr)
+  # as the interpreter's message. The browser and the specs both use this.
+  def self.compiled_error(source : String, code : Int32) : String
+    if code == Compiler::WASM_Emitter::DIVISION_BY_ZERO_CODE
+      Compiler::Interpreter::DIVISION_BY_ZERO
+    elsif code > 0
+      "call depth exceeded #{Compiler::Interpreter::MAX_CALL_DEPTH} in #{function_name(source, code - 1) || "unknown"}"
+    else
+      id, kind = (-code - 1).divmod(3)
+      name = identifier_name(source, id) || "unknown"
+      case kind
+      when 0 then "undefined variable or function #{name}"
+      when 1 then "undefined variable #{name}"
+      else        "#{name} expects #{function_arity(source, name)} arguments, got 0"
+      end
+    end
   end
 
   # A robot's source, parsed and checked once and shared by every match

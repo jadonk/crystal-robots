@@ -14,8 +14,9 @@ DIFFERENTIAL = {
   puts 7 % 3
   puts -7 % 3
   puts 7 % -3
-  puts 5 // 0
-  puts 5 % 0
+  m = -2147483647 - 1
+  puts m // -1
+  puts m % -1
   puts (3 > 2) && (2 > 3)
   puts (3 > 2) || (2 > 3)
   puts 1 - 2 - 3 * 4 < 5
@@ -91,6 +92,18 @@ DIFFERENTIAL = {
 }
 
 describe "WASM back end" do
+  it "stops a robot that divides by zero, as Crystal and the interpreter do" do
+    ["puts 7\nputs 5 // 0\nputs 8\n", "puts 7\nx = 5\nx %= 0\nputs 8\n"].each do |source|
+      CrystalRobots::Compiler::Interpreter.puts_clear
+      expect_raises(CrystalRobots::Compiler::Interpreter::RuntimeError, "division by zero") { CrystalRobots::Compiler.interpret(source) }
+      CrystalRobots::Compiler::Interpreter.puts_out.should eq "7"
+      # the ordinary web-assembly build traps there, after printing 7
+      w = WASMSpec.new(host: TraceHost.new)
+      expect_raises(Exception) { w.run(source) }
+      w.puts_out.should eq ["7"]
+    end
+  end
+
   it "compiles every example robot" do
     Dir.glob("examples/*.cr").sort.each do |file|
       bytes = CrystalRobots::Compiler.compile_to_wasm(File.read(file))
