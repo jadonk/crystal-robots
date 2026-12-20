@@ -148,8 +148,8 @@ module CrystalRobots::Web
       failed(page_text(result.message, paths))
     end
 
+    # The pages read, an entry for each artifact skipped (over
     # HOST_ARTIFACT_MAX), and "NAME (why)" for each page
-    # HOST_ARTIFACT_MAX, or no content), and "NAME (why)" for each page
     # that came back but couldn't be read; or why the read failed.
     def self.host_pages(call : Proc(String, Array(String), String?)) : {Hash(String, String), Array(String), Array(String)} | QueryError
       pages = {} of String => String
