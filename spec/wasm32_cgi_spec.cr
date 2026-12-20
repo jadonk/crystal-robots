@@ -119,7 +119,7 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
       "D 1\nW abc"                                => "no text after it",
       "D 1\nW\nx"                                 => "has no size",
       "W -0\nx\n"                                 => "size -0 isn't a size",
-      "W 1\né\n"                                  => "may cut a character",
+      "W 1\né\n"                                  => "its text doesn't end there",
       "W 1\n\xC3\n"                               => "its artifact isn't valid UTF-8",
       "D 1\nL robot/a\nZ 0\n"                     => "it has no W card",
       Base64.strict_encode(good.sub("good", "a")) => "came back as text that isn't hex",
@@ -135,8 +135,10 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
         {bad, report["trapped"].as_bool}.should eq({bad, false})
         page = report["stdout"].as_s
         {bad, page.starts_with?("Status: 200 OK\r\n")}.should eq({bad, true})
-        {bad, page.includes?("1 saved robot page couldn't be read: robot/a (")}.should eq({bad, true})
-        {bad, page.includes?(said)}.should eq({bad, true})
+        # the overview escapes the note for Markdown (inline: HTML entities)
+        shown = HTML.unescape(page)
+        {bad, shown.includes?("1 saved robot page couldn't be read: robot/a (")}.should eq({bad, true})
+        {bad, shown.includes?(said)}.should eq({bad, true})
       ensure
         file.delete
       end

@@ -779,15 +779,15 @@ module CrystalRobots::Web
       env["FOSSIL_CAPABILITIES"]? || ""
     end
 
-    # Setup and Admin imply everything; Developer expands to `eoih`, Reader
-    # to `oh`. Any one character of `needed` suffices.
+    # Fossil gives FOSSIL_CAPABILITIES as the login's effective set, its
+    # u (Reader) and v (Developer) inheritance already applied, so it's used
+    # as given: a literal u or v grants nothing more here, as it doesn't in
+    # Fossil's own pages. Setup and Admin imply everything. Any one character
+    # of `needed` suffices.
     def allowed?(needed : String) : Bool
       caps = capabilities
       return true if caps.includes?('s') || caps.includes?('a')
-      effective = caps
-      effective += "eoihj" if caps.includes?('v')
-      effective += "ohj" if caps.includes?('u')
-      needed.each_char.any? { |c| effective.includes?(c) }
+      needed.each_char.any? { |c| caps.includes?(c) }
     end
 
     def path : String

@@ -11,7 +11,8 @@
 // doesn't run the SQL it's given. It serves the rows in --robots FILE (a
 // JSON list of [hex name, hex artifact or null, size], as HOST_SQL's columns
 // come back; none by default), the way the app's
-// saved-robot query pages them: names after the first argument, in name
+// saved-robot query pages them: names after the first argument (a name in
+// hex), in name
 // order, as many as the SQL's LIMIT; with --query-error=TEXT it refuses every query with
 // {"error": TEXT}; with --query-reply=FILE it answers every query with that
 // file's bytes as they are. `reply` copies the last reply, as the real call does.
@@ -80,10 +81,9 @@ const consoleHost = {
       } else {
         const after = request.args[0] ?? "";
         // Fixture rows are as HOST_SQL's columns come back: the name in hex.
-        // Compare names as bytes, as SQLite does, not as JavaScript strings.
-        const key = (hex) => Buffer.from(hex, "hex");
-        const cursor = Buffer.from(after, "utf8");
-        const rows = robots.filter(([name]) => Buffer.compare(key(name), cursor) > 0).sort(([a], [b]) => Buffer.compare(key(a), key(b))).slice(0, Number(limit[1]));
+        // The cursor is a name in hex too (HOST_SQL: hex(name) > ?1), and
+        // uppercase hex sorts as the bytes do, as SQLite compares them.
+        const rows = robots.filter(([name]) => name.toUpperCase() > after).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, Number(limit[1]));
         reply = { rows };
       }
     }
