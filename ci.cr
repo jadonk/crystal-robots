@@ -148,7 +148,7 @@ def check_crystal_version!(command : String) : Nil
   error = IO::Memory.new
   status = begin
     Process.run(command, ["--version"], output: output, error: error)
-  rescue e : IO::Error | File::Error
+  rescue e : IO::Error | File::Error | RuntimeError # RuntimeError: fork itself failed
     STDERR.puts "ci.cr: can't run #{command} --version: #{e.message}"
     exit 1
   end
