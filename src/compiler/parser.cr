@@ -219,40 +219,55 @@ module CrystalRobots::Compiler
       check_globals(p)
     end
 
-    # Each `Globals.name` must name a global that a `global(name, …)` declares,
-    # and must not sit in a def with a parameter called `name`: the engines
-    # look a name up in the def first, so the parameter would be used.
+    # Each `Globals.name` must be a plain read or write of a global the program
+    # declares at its top level with `global(name, …)` (a declaration inside a
+    # def or block is a local in the web-assembly build). It may not:
+    # - be the name in a `global(…)`, a `def` or a call (none of those is the
+    #   global);
+    # - be written at the top level, where the interpreter makes an assignment
+    #   a constant: the global's value goes in its `global(name, value)`;
+    # - sit in a def, the innermost one around it, that has a parameter of the
+    #   same name: the engines look in the def first, so the parameter is used.
     def self.check_globals(p : Program) : Error?
       return nil if p.explicit_globals.empty?
-      declared = Set(String).new
-      p.ast.each_with_index { |n, i| declared << p.lexeme(p.children(i)[2]) if n.rule == :global }
+      parent = {} of Int32 => Int32
+      p.ast.each_with_index do |n, i|
+        next if n.level == 0
+        p.children(i).each { |k| parent[k] = i }
+      end
+      top = p.children(p.root)
+      declared = top.select { |s| p.node(s).rule == :global }.map { |s| p.lexeme(p.children(s)[2]) }.to_set
       p.explicit_globals.each do |ref|
         name = p.value(ref)
-        next if declared.includes?(name)
         line, col = p.line_col(p.node(ref).start - EXPLICIT.size)
-        return Error.new("Globals.#{name} names no global: declare it with global(#{name}, …)", line, col)
-      end
-      p.ast.each_with_index do |n, i|
-        next unless n.rule == :def
-        head = p.children(i)[0]
-        ids = p.children(head).select { |k| p.type(k) == Type::Identifier }
-        params = ids[1..].map { |k| p.lexeme(k) }.to_set
-        span = leaves(p, i).map { |k| p.node(k).start }
-        p.explicit_globals.each do |ref|
-          start = p.node(ref).start
-          name = p.value(ref)
-          next unless params.includes?(name) && start >= span.min && start <= span.max
-          line, col = p.line_col(start - EXPLICIT.size)
-          return Error.new("Globals.#{name}: def #{p.lexeme(ids[0])}'s parameter #{name} has the same name; rename the parameter", line, col)
+        up = parent[ref]?
+        where = up ? p.node(up).rule : :program
+        if {:global, :def_head}.includes?(where) || (where == :call && p.children(up.not_nil!)[0] == ref)
+          return Error.new("Globals.#{name} can only be read or assigned, not used as a #{where == :call ? "function" : where == :global ? "declaration's" : "def's"} name", line, col)
+        end
+        return Error.new("Globals.#{name} names no global: declare it at the top level with global(#{name}, …)", line, col) unless declared.includes?(name)
+        enclosing = nil
+        k = up
+        while k
+          if {:def, :main}.includes?(p.node(k).rule)
+            enclosing = k
+            break
+          end
+          k = parent[k]?
+        end
+        written = {:assign, :opassign}.includes?(where) && p.children(up.not_nil!)[0] == ref
+        if written && enclosing.nil?
+          return Error.new("Globals.#{name} is written at the top level: give the starting value in global(#{name}, …) instead", line, col)
+        end
+        if enclosing && p.node(enclosing).rule == :def
+          head = p.children(enclosing)[0]
+          ids = p.children(head).select { |c| p.type(c) == Type::Identifier }
+          if ids[1..].any? { |c| p.lexeme(c) == name }
+            return Error.new("Globals.#{name}: def #{p.lexeme(ids[0])}'s parameter #{name} has the same name; rename the parameter", line, col)
+          end
         end
       end
       nil
-    end
-
-    # The level 0 nodes under node `i`, in order.
-    private def self.leaves(p : Program, i : Int32) : Array(Int32)
-      return [i] if p.node(i).level == 0
-      p.children(i).flat_map { |k| leaves(p, k) }
     end
 
     # Pass 0. Returns the glyph string.

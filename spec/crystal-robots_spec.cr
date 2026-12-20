@@ -454,8 +454,10 @@ describe CrystalRobots do
             puts count
           end
           ROBOT
-        explicit = bare.gsub("count +=", "Globals.count +=").gsub("count = count", "Globals.count = count").gsub("count -=", "Globals.count -=")
-        explicit.should contain("Globals.count += n")
+        explicit = bare.gsub(/(?<![(\w.])count\b/, "Globals.count")
+        explicit.should contain("Globals.count = Globals.count * 2")
+        explicit.should contain("puts Globals.count")
+        explicit.should contain("global(count, 1)")
         steps = [bare, explicit].map do |src|
           C::Interpreter.puts_clear
           C.interpret(src)
@@ -469,14 +471,21 @@ describe CrystalRobots do
         C::Parser.lex(C::Program.new("Globals.count += 1")).should eq C::Parser.lex(C::Program.new("count += 1"))
       end
 
-      it "refuses Globals.name for a name no global declares, or that a parameter hides" do
-        expect_raises(C::Parser::Error, "Globals.speed names no global: declare it with global(speed, …) at 2:3") do
-          C::Parser.new("def f\n  Globals.speed = 1\nend\n")
+      it "refuses Globals.name anywhere but a read or write of a top-level global" do
+        {
+          "def f\n  Globals.speed = 1\nend\n"                                       => "Globals.speed names no global: declare it at the top level with global(speed, …) at 2:3",
+          "def unused\n  global(x, 0)\nend\nmain(\"T\") do\n  Globals.x = 5\nend\n" => "Globals.x names no global: declare it at the top level with global(x, …) at 5:3",
+          "global(Globals.speed, 0)\n"                                              => "Globals.speed can only be read or assigned, not used as a declaration's name at 1:8",
+          "global(x, 1)\ndef Globals.x\n  1\nend\n"                                 => "Globals.x can only be read or assigned, not used as a def's name at 2:5",
+          "global(x, 1)\ndef x\n  1\nend\nGlobals.x()\n"                            => "Globals.x can only be read or assigned, not used as a function name at 5:1",
+          "global(x, 1)\nGlobals.x = 2\n"                                           => "Globals.x is written at the top level: give the starting value in global(x, …) instead at 2:1",
+          "global(count, 0)\ndef f(count)\n  Globals.count = count\nend\n"          => "Globals.count: def f's parameter count has the same name; rename the parameter at 3:3",
+        }.each do |src, message|
+          expect_raises(C::Parser::Error, message) { C::Parser.new(src) }
         end
-        expect_raises(C::Parser::Error, "Globals.count: def f's parameter count has the same name; rename the parameter at 3:3") do
-          C::Parser.new("global(count, 0)\ndef f(count)\n  Globals.count = count\nend\n")
-        end
-        C::Parser.new("global(count, 0)\ndef f(n)\n  Globals.count = n\nend\ndef g(count)\n  count\nend\n").program.parsed?.should be_true
+        # A parameter of an enclosing def doesn't hide the global from an inner one.
+        C::Parser.new("global(x, 0)\ndef outer(x)\n  def inner\n    Globals.x = 1\n  end\nend\n").program.parsed?.should be_true
+        C::Parser.new("global(count, 0)\ndef f(n)\n  Globals.count = n\nend\nputs Globals.count\n").program.parsed?.should be_true
       end
       it "charges cycles like the CROBOTS virtual machine" do
         # x = 1 + 2 : fetch, fetch, operator, store, statement = 5
