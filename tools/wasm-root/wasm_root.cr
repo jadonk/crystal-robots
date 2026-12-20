@@ -46,6 +46,7 @@
 require "../browser-rootfs/rootfs"
 require "../browser-rootfs/ci_chromium"
 require "./fetch"
+require "./apkindex"
 
 module WasmRoot
   PACKAGES = %w[crystal shards lld nodejs git yaml-dev openssl-dev] + BrowserRootfs::STATIC
@@ -232,6 +233,17 @@ module WasmRoot
     # older there than the toolchain needs). Any other kind of step stops
     # here, named, rather than being left out of the list.
     steps = simulated.to_s.lines.select(&.matches?(/^\(\s*\d+\/\d+\) /))
+    # Each repository's index, for the size of every file pin downloads
+    # (ApkIndex, apkindex.cr): a cut or padded download is refused, not pinned.
+    indexes = REPOSITORIES.to_h do |repository|
+      url = "#{MIRROR}/#{repository}/#{arch}/APKINDEX.tar.gz"
+      sizes = begin
+        ApkIndex.load(url)
+      rescue error
+        abort "wasm_root pin: #{error.message}"
+      end
+      {repository, sizes}
+    end
     lines = steps.map do |step|
       file = if match = step.match(/\) Installing (\S+) \((\S+)\)/)
                "#{match[1]}-#{match[2]}.apk"
@@ -244,6 +256,13 @@ module WasmRoot
       # different bytes in two would leave the pin ambiguous.
       found = REPOSITORIES.compact_map do |repository|
         bytes = fetch_if_present("#{MIRROR}/#{repository}/#{arch}/#{file}")
+        if bytes
+          begin
+            ApkIndex.check(file, bytes, indexes[repository])
+          rescue error
+            abort "wasm_root pin: #{repository}/#{arch}/#{error.message}"
+          end
+        end
         "#{Digest::SHA256.hexdigest(bytes)}  #{repository}/#{file}" if bytes
       end
       abort "#{file} is in neither #{REPOSITORIES.join(" nor ")} for #{arch}" if found.empty?
