@@ -66,7 +66,15 @@ module CrystalRobots::Compiler
     # Single & and | aren't robot operators. They were once spellings of && and
     # ||, but in Crystal they work on bits (6 & 3 is 2), so a robot using them
     # would read differently as Crystal. Each names the operator to use.
-    SINGLE = {"&" => {"&&", "and"}, "|" => {"||", "or"}}
+    # `Globals.name` is the global `name`, written as Crystal needs it inside
+    # a def or a block: there a bare `name = …` makes a new local in Crystal
+    # (src/prelude.cr's `global` gives each global a Globals.name and
+    # Globals.name=). The lexer makes it the identifier `name`, so the engines
+    # read and write the global exactly as they do for a bare `name`;
+    # check_globals refuses one that names no global, or that a def's
+    # parameter of the same name would hide.
+    EXPLICIT = "Globals."
+    SINGLE   = {"&" => {"&&", "and"}, "|" => {"||", "or"}}
 
     LEXICAL = [
       {/\G#[^\n]*/, nil},
@@ -75,6 +83,7 @@ module CrystalRobots::Compiler
       {/\G"[^"]*"/, Type::String},
       {/\G[0-9]+/, Type::Number},
       {/\G(==|!=|<=|>=|&&|\|\||\+=|-=|\*=|%=|\/\/|[-+*\/%<>=&|^(),])/, Type::Invalid},
+      {/\GGlobals\.[A-Za-z_][A-Za-z0-9_]*/, Type::Identifier},
       {/\G[A-Za-z_][A-Za-z0-9_]*/, Type::Identifier},
     ]
 
@@ -207,7 +216,173 @@ module CrystalRobots::Compiler
         line, col = p.location(bad)
         return Error.new("Cannot reduce #{p.type(bad).glyph} (#{p.type(bad)}) in #{p}", line, col)
       end
+      check_globals(p)
+    end
+
+    # Each `Globals.name` must be a plain read or write of a global the program
+    # declares at its top level with `global(name, …)` (a declaration inside a
+    # def or block is a local in the web-assembly build). It may not:
+    # - be the name in a `global(…)`, a `def` or a call (none of those is the
+    #   global);
+    # - be written at the top level, where the interpreter makes an assignment
+    #   a constant: the global's value goes in its `global(name, value)`;
+    # - sit in a def, the innermost one around it, that has a parameter of the
+    #   same name: the engines look in the def first, so the parameter is used.
+    def self.check_globals(p : Program) : Error?
+      return nil if p.explicit_globals.empty?
+      parent = {} of Int32 => Int32
+      p.ast.each_with_index do |n, i|
+        next if n.level == 0
+        p.children(i).each { |k| parent[k] = i }
+      end
+      top = p.children(p.root)
+      # Each top-level global's name, with the text offset of its declaration:
+      # Globals.name must come after it, as the interpreter runs top-level
+      # statements in order (before it, the name could still be a function).
+      declared = {} of String => Int32
+      top.each do |s|
+        next unless p.node(s).rule == :global
+        # where the whole declaration ends, so its own starting value can't
+        # read it (that runs before the global exists)
+        declared[p.lexeme(p.children(s)[2])] ||= leaves(p, s).max_of { |k| p.node(k).start }
+      end
+      # A def with a global's name would make Globals.name a call somewhere the
+      # global isn't set yet, and a starting value that calls the robot's own
+      # functions can read a global before it exists; the engines disagree on
+      # both. So neither is allowed in a robot that uses Globals.name.
+      p.ast.each_with_index do |n, i|
+        if n.rule == :def
+          head = p.children(i)[0]
+          fn = p.children(head).find { |c| p.type(c) == Type::Identifier }
+          if fn && declared.has_key?(p.lexeme(fn)) && !p.explicit_globals.includes?(fn)
+            line, col = p.line_col(p.node(fn).start)
+            return Error.new("def #{p.lexeme(fn)} has the same name as the global #{p.lexeme(fn)}; rename one of them", line, col)
+          end
+        end
+      end
+      # Top-level lines run in order, and the engines disagree when a global is
+      # read before its line has run. So a global's starting value may use only
+      # numbers, builtins and globals declared before it; and no line before a
+      # global's declaration may call one of the robot's functions. (main's body
+      # runs after every top-level line, wherever main is written.)
+      functions = p.ast.each_index.select { |i| p.node(i).rule == :def }.map { |i|
+        head = p.children(i)[0]
+        p.lexeme(p.children(head).find { |c| p.type(c) == Type::Identifier }.not_nil!)
+      }.to_set
+      # Every global(…) at the top level: one inside a block or def is a global
+      # only in some of the engines (the web-assembly build refuses or makes it
+      # local), and could give a function's name a second meaning.
+      p.ast.each_with_index do |n, i|
+        next unless n.rule == :global && !top.includes?(i)
+        name_node = p.children(i)[2]
+        line, col = p.line_col(leaves(p, i).first.try { |k| p.node(k).start } || 0)
+        return Error.new("global(#{p.lexeme(name_node)}, …) is inside a block or def; declare every global at the top level", line, col)
+      end
+      # A name both a function and a top-level value is read as the value in
+      # some places and called in others; refuse it, so a function's name in a
+      # top-level line is always a call.
+      p.ast.each_with_index do |n, i|
+        next unless {:assign, :opassign}.includes?(n.rule)
+        target = p.children(i)[0]
+        next unless functions.includes?(p.lexeme(target)) && !p.explicit_globals.includes?(target)
+        line, col = p.line_col(p.node(target).start)
+        return Error.new("#{p.lexeme(target)} is both a function and a value; rename one of them", line, col)
+      end
+      last_global = top.select { |s| p.node(s).rule == :global }.max_of? { |s| leaves(p, s).first.try { |k| p.node(k).start } || 0 } || 0
+      seen = Set(String).new
+      top.each do |s|
+        rule = p.node(s).rule
+        first = leaves(p, s).first
+        if rule == :global
+          name = p.lexeme(p.children(s)[2])
+          value = p.children(s)[4]
+          if (bad = leaves(p, value).find { |k| p.type(k) == Type::Identifier && !seen.includes?(p.lexeme(k)) })
+            explicit = p.explicit_globals.includes?(bad)
+            line, col = p.line_col(p.node(bad).start - (explicit ? EXPLICIT.size : 0))
+            return Error.new("global #{name}'s starting value uses #{explicit ? EXPLICIT : ""}#{p.lexeme(bad)}; start it from numbers, builtins or globals declared above it", line, col)
+          end
+          seen << name
+        elsif !{:def, :main}.includes?(rule) && p.node(first).start < last_global
+          # a function's name here is a call: f(…) or a bare f (no value can
+          # share its name, above)
+          if (call = leaves(p, s).find { |k| p.type(k) == Type::Identifier && functions.includes?(p.lexeme(k)) && !p.explicit_globals.includes?(k) })
+            line, col = p.line_col(p.node(call).start)
+            return Error.new("this line calls #{p.lexeme(call)} before a global(…) line below it has run; put every global(…) line first", line, col)
+          end
+        end
+      end # A top-level `name = …` beside global(name, …) makes a constant the
+      # interpreter finds first, hiding the global from Globals.name.
+      # Every assignment outside a def or block, however nested (y = x = 7).
+      p.ast.each_with_index do |n, i|
+        next unless {:assign, :opassign}.includes?(n.rule)
+        k = parent[i]?
+        inside = false
+        while k
+          if {:def, :main}.includes?(p.node(k).rule)
+            inside = true
+            break
+          end
+          k = parent[k]?
+        end
+        next if inside
+        target = p.children(i)[0]
+        name = p.lexeme(target)
+        next unless declared.has_key?(name) && !p.explicit_globals.includes?(target)
+        line, col = p.line_col(p.node(target).start)
+        return Error.new("#{name} is a global: give its starting value in global(#{name}, …), not a top-level assignment", line, col)
+      end
+      # each def's name and parameters, worked out once
+      signature = {} of Int32 => {String, Set(String)}
+      p.explicit_globals.each do |ref|
+        name = p.value(ref)
+        # Only computed for an error: line_col scans the text before it.
+        at = p.node(ref).start - EXPLICIT.size
+        up = parent[ref]?
+        where = up ? p.node(up).rule : :program
+        if where == :def_head || ({:global, :call}.includes?(where) && p.children(up.not_nil!)[where == :global ? 2 : 0] == ref)
+          line, col = p.line_col(at)
+          return Error.new("Globals.#{name} can only be read or assigned, not used as a #{where == :call ? "function" : where == :global ? "declaration's" : "def's"} name", line, col)
+        end
+        enclosing = nil
+        k = up
+        while k
+          if {:def, :main}.includes?(p.node(k).rule)
+            enclosing = k
+            break
+          end
+          k = parent[k]?
+        end
+        # A top-level line runs where it stands, so the global's line must be
+        # above it; main and defs run later (a call before the global's line is
+        # refused above), so there the declaration may be anywhere at the top.
+        declared_at = declared[name]?
+        unless declared_at && (enclosing || declared_at < at)
+          line, col = p.line_col(at)
+          return Error.new("Globals.#{name} names no global: declare it at the top level with global(#{name}, …) before it is used", line, col)
+        end
+        written = {:assign, :opassign}.includes?(where) && p.children(up.not_nil!)[0] == ref
+        if written && enclosing.nil?
+          line, col = p.line_col(at)
+          return Error.new("Globals.#{name} is written at the top level, where the robot engines would set a separate value, not the global (Crystal sets the global); give the starting value in global(#{name}, …) instead", line, col)
+        end
+        if enclosing && p.node(enclosing).rule == :def
+          fn, params = signature[enclosing] ||= begin
+            ids = p.children(p.children(enclosing)[0]).select { |c| p.type(c) == Type::Identifier }
+            {p.lexeme(ids[0]), ids[1..].map { |c| p.lexeme(c) }.to_set}
+          end
+          if params.includes?(name)
+            line, col = p.line_col(at)
+            return Error.new("Globals.#{name}: #{name} is also a parameter of def #{fn}, and the robot engines would read the parameter, not the global (Crystal reads the global); rename the parameter", line, col)
+          end
+        end
+      end
       nil
+    end
+
+    # The level 0 nodes under node `i`, in order.
+    private def self.leaves(p : Program, i : Int32) : Array(Int32)
+      return [i] if p.node(i).level == 0
+      p.children(i).flat_map { |k| leaves(p, k) }
     end
 
     # Pass 0. Returns the glyph string.
@@ -238,6 +413,13 @@ module CrystalRobots::Compiler
               return Error.new("#{lexeme} isn't a robot operator: use #{instead[0]} for logical #{instead[1]} (in Crystal, #{lexeme} works on bits)", line, col)
             end
             t = OPERATORS[lexeme]
+          elsif t == Type::Identifier && lexeme.starts_with?(EXPLICIT)
+            idx = p.push(Type::Identifier, pos + EXPLICIT.size, lexeme.size - EXPLICIT.size, 0, :lex)
+            layer << idx
+            p.explicit_globals << idx
+            pos += lexeme.size
+            byte += lexeme.bytesize
+            break
           elsif t == Type::Identifier
             t = KEYWORDS.fetch(lexeme, Type::Identifier)
           end

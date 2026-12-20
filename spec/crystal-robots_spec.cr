@@ -441,6 +441,94 @@ describe CrystalRobots do
         C::Interpreter.puts_out.should eq "20\n8\n3"
       end
 
+      it "reads and writes Globals.name exactly as the bare name, in the same cycles" do
+        bare = <<-ROBOT
+          global(count, 1)
+          def tick(n)
+            count += n
+            count = count * 2
+          end
+          main("Test") do
+            tick(3)
+            count -= 1
+            puts count
+          end
+          ROBOT
+        explicit = bare.gsub(/(?<![(\w.])count\b/, "Globals.count")
+        explicit.should contain("Globals.count = Globals.count * 2")
+        explicit.should contain("puts Globals.count")
+        explicit.should contain("global(count, 1)")
+        steps = [bare, explicit].map do |src|
+          C::Interpreter.puts_clear
+          C.interpret(src)
+          out = C::Interpreter.puts_out
+          i = C::Interpreter.new(C::Parser.new(src).program, C::NullHost.new)
+          i.run
+          {out, i.steps}
+        end
+        steps[0][0].should eq "7"
+        steps[1].should eq steps[0]
+        C::Parser.lex(C::Program.new("Globals.count += 1")).should eq C::Parser.lex(C::Program.new("count += 1"))
+      end
+
+      it "refuses Globals.name anywhere but a read or write of a top-level global" do
+        {
+          "def f\n  Globals.speed = 1\nend\n"                                       => "Globals.speed names no global: declare it at the top level with global(speed, …) before it is used at 2:3",
+          "def unused\n  global(x, 0)\nend\nmain(\"T\") do\n  Globals.x = 5\nend\n" => "global(x, …) is inside a block or def; declare every global at the top level at 2:3",
+          "global(Globals.speed, 0)\n"                                              => "Globals.speed can only be read or assigned, not used as a declaration's name at 1:8",
+          "global(x, 1)\ndef Globals.x\n  1\nend\n"                                 => "Globals.x can only be read or assigned, not used as a def's name at 2:5",
+          "global(x, 1)\nGlobals.x()\n"                                             => "Globals.x can only be read or assigned, not used as a function name at 2:1",
+          "global(x, 1)\nGlobals.x = 2\n"                                           => "Globals.x is written at the top level, where the robot engines would set a separate value, not the global (Crystal sets the global); give the starting value in global(x, …) instead at 2:1",
+          "global(count, 0)\ndef f(count)\n  Globals.count = count\nend\n"          => "Globals.count: count is also a parameter of def f, and the robot engines would read the parameter, not the global (Crystal reads the global); rename the parameter at 3:3",
+        }.each do |src, message|
+          expect_raises(C::Parser::Error, message) { C::Parser.new(src) }
+        end
+        expect_raises(C::Parser::Error, "def x has the same name as the global x; rename one of them at 1:5") do
+          C::Parser.new("def x\n  7\nend\nputs Globals.x\nglobal(x, 1)\n")
+        end
+        expect_raises(C::Parser::Error, "Globals.x names no global: declare it at the top level with global(x, …) before it is used at 1:6") do
+          C::Parser.new("puts Globals.x\nglobal(x, 1)\n")
+        end
+        expect_raises(C::Parser::Error, "global x's starting value uses Globals.x; start it from numbers, builtins or globals declared above it at 1:11") do
+          C::Parser.new("global(x, Globals.x)\n")
+        end
+        expect_raises(C::Parser::Error, "x is a global: give its starting value in global(x, …), not a top-level assignment at 2:1") do
+          C::Parser.new("global(x, 1)\nx = 7\nputs Globals.x\n")
+        end
+        expect_raises(C::Parser::Error, "x is a global: give its starting value in global(x, …), not a top-level assignment at 1:5") do
+          C::Parser.new("y = x = 7\nglobal(x, 1)\nputs Globals.x\n")
+        end
+        expect_raises(C::Parser::Error, "def x has the same name as the global x; rename one of them at 1:5") do
+          C::Parser.new("def x\n  7\nend\nglobal(x, 1)\nputs Globals.x\n")
+        end
+        expect_raises(C::Parser::Error, "global x's starting value uses read_x; start it from numbers, builtins or globals declared above it at 1:11") do
+          C::Parser.new("global(x, read_x())\ndef read_x\n  Globals.x\nend\n")
+        end
+        expect_raises(C::Parser::Error, "global x's starting value uses read_x; start it from numbers, builtins or globals declared above it at 1:11") do
+          C::Parser.new("global(x, read_x)\ndef read_x\n  Globals.x\nend\n")
+        end
+        expect_raises(C::Parser::Error, "this line calls read_x before a global(…) line below it has run; put every global(…) line first at 1:6") do
+          C::Parser.new("puts read_x()\nglobal(x, 7)\ndef read_x\n  Globals.x\nend\n")
+        end
+        # main's body runs after every top-level line, wherever main is written.
+        C::Parser.new("main(\"T\") do\n  puts Globals.x\nend\nglobal(x, 7)\n").program.parsed?.should be_true
+        ["f = 3\nglobal(x, 7)\ndef f\n  Globals.x\nend\n", "f = 3\nputs f\nglobal(x, 7)\ndef f\n  Globals.x\nend\n"].each do |src|
+          expect_raises(C::Parser::Error, "f is both a function and a value; rename one of them at 1:1") { C::Parser.new(src) }
+        end
+        expect_raises(C::Parser::Error, "global(f, …) is inside a block or def; declare every global at the top level at 6:3") do
+          C::Parser.new("global(x, 7)\ndef f\n  Globals.x\nend\nif 1\n  global(f, 3)\nend\nputs f\n")
+        end
+        # Why a top-level write is refused: in the engines it sets a separate
+        # value, and the global keeps its starting value (Crystal would set it).
+        C::Interpreter.puts_clear
+        C.interpret("global(x, 1)\nx = 2\ndef show\n  puts x\nend\nmain(\"T\") do\n  show\n  puts x\nend\n")
+        C::Interpreter.puts_out.should eq "1\n1"
+        # A global's starting value may read another global.
+        C::Parser.new("global(x, 1)\nglobal(y, Globals.x)\n").program.parsed?.should be_true
+        # A parameter of an enclosing def doesn't hide the global from an inner one.
+        C::Parser.new("global(x, 0)\ndef outer(x)\n  def inner\n    Globals.x = 1\n  end\nend\n").program.parsed?.should be_true
+        C::Parser.new("global(count, 0)\ndef f(n)\n  Globals.count = n\nend\nputs Globals.count\n").program.parsed?.should be_true
+      end
       it "charges cycles like the CROBOTS virtual machine" do
         # x = 1 + 2 : fetch, fetch, operator, store, statement = 5
         p = C::Parser.new("x = 1 + 2").program
