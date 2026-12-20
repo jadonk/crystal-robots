@@ -115,7 +115,7 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
       {"rows" => (start...start + PAGE).map { |k| ["robot/r#{k.to_s.rjust(6, '0')}", artifact("robot/r#{k}", big)] }}.to_json.as(String?)
     end
     robots = CrystalRobots::Web::WikiRobots.from_host(stub, log: IO::Memory.new)
-    robots.error.should eq("the saved-robot query's replies passed 16 MiB, more than one request can hold")
+    robots.error.should eq("the saved-robot query's replies passed 8 MiB, more than one request can hold")
   end
 
   it "stops after HOST_PAGES_MAX full pages, saying so" do

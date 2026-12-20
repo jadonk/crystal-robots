@@ -100,9 +100,10 @@ module CrystalRobots::Web
     # Pages read at most, inside the host's 256 calls a request.
     HOST_PAGES_MAX = 200
     # Reply bytes read at most in one request. WebAssembly's allocator never
-    # frees, and a request may use 128 MiB in all; past this the read fails
-    # rather than the instance.
-    HOST_BYTES_MAX = 16 * 1024 * 1024
+    # frees, a request may use 128 MiB in all, and reading robots can take
+    # about nine times their reply's size (measured with pages of many small
+    # code fences); past this the read fails rather than the instance.
+    HOST_BYTES_MAX = 8 * 1024 * 1024
 
     # Reads the robots with `call` (HostQuery.call, or a spec's stand-in),
     # which gives the reply's JSON text, or nil when the host gave none. Any
@@ -110,8 +111,8 @@ module CrystalRobots::Web
     # overrun is the read's error, shown as the 500 page with the repository's
     # path taken out (page_text), its whole text on `log`, as a failed fossil
     # read is (How we build §5). Nothing here raises on a reply's shape: on
-    # wasm32 a raise traps. Text that isn't JSON at all still traps in
-    # JSON.parse, and the host then serves its error page.
+    # wasm32 a raise traps. A reply JSON.parse rejects (not JSON, or an
+    # integer past Int64) still traps there, and the host serves its error page.
     def self.from_host(call : Proc(String, Array(String), String?), repository : String? = nil, log : IO = STDERR) : WikiRobots
       result = host_pages(call)
       return new(result) unless result.is_a?(QueryError)

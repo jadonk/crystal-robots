@@ -115,18 +115,21 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
   end
 
   wasm32_it "stays within 128 MiB reading saved robots past the reply budget, and says so" do
-    big = "x" * 120_000
-    rows = (0...300).map { |k| ["robot/r#{k.to_s.rjust(3, '0')}", "D 1\nL robot/r#{k}\nW #{big.bytesize}\n#{big}\nZ 0\n"] }
-    file = File.tempfile("crd-robots", ".json")
-    begin
-      file.print(rows.to_json)
-      file.flush
-      report = wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"), ["--robots=#{file.path}"])
-      report["trapped"].as_bool.should be_false
-      report["memory_bytes"].as_i64.should be < 128_i64 * 1024 * 1024
-      report["stdout"].as_s.should contain("more than one request can hold")
-    ensure
-      file.delete
+    # plain text, and pages of many small code fences, which cost the most
+    # memory per byte to read (about nine times their size)
+    ["x" * 120_000, "```\nx\n```\n" * 12_000].each do |big|
+      rows = (0...300).map { |k| ["robot/r#{k.to_s.rjust(3, '0')}", "D 1\nL robot/r#{k}\nW #{big.bytesize}\n#{big}\nZ 0\n"] }
+      file = File.tempfile("crd-robots", ".json")
+      begin
+        file.print(rows.to_json)
+        file.flush
+        report = wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"), ["--robots=#{file.path}"])
+        report["trapped"].as_bool.should be_false
+        report["memory_bytes"].as_i64.should be < 128_i64 * 1024 * 1024
+        report["stdout"].as_s.should contain("more than one request can hold")
+      ensure
+        file.delete
+      end
     end
   end
 
