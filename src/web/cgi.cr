@@ -303,7 +303,8 @@ module CrystalRobots::Web
       return nil unless m
       return QueryError.new("its W card ends the artifact, with no text after it") if m[2].empty?
       return QueryError.new("its W card has no size") unless m[1].starts_with?(' ') && m[1].size > 1
-      size = m[1].lchop(' ').to_i?
+      # Decimal digits only: to_i? alone would take "-0" or "+5".
+      size = m[1].lchop(' ').matches?(/\A\d+\z/) ? m[1].lchop(' ').to_i? : nil
       return QueryError.new("its W card's size #{m[1].lchop(' ')} isn't a size") unless size
       return nil if size == 0
       start = artifact.char_index_to_byte_index(m.end(0).not_nil!)

@@ -127,6 +127,8 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
       %({"rows":[["robot/a","D 1\\nW abc",9]]})               => "robot/a: its W card ends the artifact, with no text after it",
       %({"rows":[["robot/a","D 1\\nW",9]]})                   => "robot/a: its W card ends the artifact, with no text after it",
       %({"rows":[["robot/a","D 1\\nW\\nx",9]]})               => "robot/a: its W card has no size",
+      %({"rows":[["robot/a","W -0\\nx\\n",9]]})               => "robot/a: its W card's size -0 isn't a size",
+      %({"rows":[["robot/a","W +1\\nx\\n",9]]})               => "robot/a: its W card's size +1 isn't a size",
       %({"rows":[["robot/a","W 1\\né\\n",9]]})                => "robot/a: its text isn't valid UTF-8 (its W size may cut a character)",
       %({"rows":[["robot/a",{"base64":"eA=="},1]]})           => %(the host's saved-robot reply has robot/a's artifact as {"base64":"eA=="}, not text),
       %({"rows":[["robot/a","W 9999999999999999999\\nx",9]]}) => "robot/a: its W card's size 9999999999999999999 isn't a size",

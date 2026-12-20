@@ -86,6 +86,7 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
       %({"rows":[["robot/a","x","big"]]})                     => "not a whole number",
       %({"rows":[["robot/a","D 1\\nW abc",9]]})               => "no text after it",
       %({"rows":[["robot/a","D 1\\nW\\nx",9]]})               => "has no size",
+      %({"rows":[["robot/a","W -0\\nx\\n",9]]})               => "size -0 isn't a size",
       %({"rows":[["robot/a","W 1\\né\\n",9]]})                => "isn't valid UTF-8",
       %({"rows":[["robot/a","W 9999999999999999999\\nx",9]]}) => "isn't a size",
       %({"rows":[["robot/a","W 2147483647\\nx",9]]})          => "says 2147483647 bytes, but 1 follow",
