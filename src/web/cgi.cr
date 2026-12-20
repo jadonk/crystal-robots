@@ -299,18 +299,21 @@ module CrystalRobots::Web
     # a QueryError when the card's byte count can't be read or runs past the
     # artifact. Never raises: on wasm32 a raise traps.
     def self.wiki_text(artifact : String) : String | QueryError | Nil
-      m = artifact.match(/^W ([^\n]*)(\n|\z)/m)
+      m = artifact.match(/^W([^\n]*)(\n|\z)/m)
       return nil unless m
       return QueryError.new("its W card ends the artifact, with no text after it") if m[2].empty?
-      size = m[1].to_i?
-      return QueryError.new("its W card's size #{m[1]} isn't a size") unless size
+      return QueryError.new("its W card has no size") unless m[1].starts_with?(' ') && m[1].size > 1
+      size = m[1].lchop(' ').to_i?
+      return QueryError.new("its W card's size #{m[1].lchop(' ')} isn't a size") unless size
       return nil if size == 0
       start = artifact.char_index_to_byte_index(m.end(0).not_nil!)
-      return QueryError.new("its W card's size #{m[1]} isn't a size") unless start
+      return QueryError.new("its W card's size #{m[1].lchop(' ')} isn't a size") unless start
       if size < 0 || size > artifact.bytesize - start
         return QueryError.new("its W card says #{size} bytes, but #{artifact.bytesize - start} follow")
       end
-      artifact.byte_slice(start, size)
+      text = artifact.byte_slice(start, size)
+      return QueryError.new("its text isn't valid UTF-8 (its W size may cut a character)") unless text.valid_encoding?
+      text
     end
 
     # The first paragraph of the page before its code block, for listings.
