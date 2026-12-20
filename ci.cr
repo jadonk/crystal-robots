@@ -227,12 +227,6 @@ def reproduce_cgi_wasm(wasm32_libs : String, staged : String) : Nil
   end
 end
 
-# Ported from scripts/install_wasm32_wasi_libs.sh: downloads the pinned
-# wasm-libs release (https://github.com/lbguilherme/wasm-libs), verifies
-# the extraction produced the expected layout, and installs lib/ and
-# include/ under `dest`. Pinned so a new upstream release cannot change
-# what CI links against silently.
-
 # OCX's release route ("What a project says it releases", as ocx-console's
 # ci.cr follows it): the program it releases, built static, as a CGI.
 ARCHITECTURES = %w(x86_64)
