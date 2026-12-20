@@ -120,7 +120,7 @@ module WasmRoot
     puts "seed: #{File.basename(url)} sha256 #{actual}, as pinned"
   end
 
-  # `url`'s whole body through Fetch (fetch.cr): one request, a 60-second
+  # `url`'s whole body through Fetch (fetch.cr): no automatic retries, a 60-second
   # silence limit, and the length checked, so a mirror that goes quiet or
   # cuts a file off fails the stage or gate run with a message instead of
   # hanging it. A 404 raises too: a pinned file must be there.
