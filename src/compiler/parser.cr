@@ -284,7 +284,12 @@ module CrystalRobots::Compiler
           end
           seen << name
         elsif !{:def, :main}.includes?(rule) && p.node(first).start < last_global
-          if (call = leaves(p, s).find { |k| p.type(k) == Type::Identifier && functions.includes?(p.lexeme(k)) && !p.explicit_globals.includes?(k) })
+          # a function's name used as a call: f(…), or a bare f read; not the
+          # target of an assignment, which only sets a constant
+          if (call = leaves(p, s).find { |k|
+               p.type(k) == Type::Identifier && functions.includes?(p.lexeme(k)) && !p.explicit_globals.includes?(k) &&
+               !((up = parent[k]?) && {:assign, :opassign}.includes?(p.node(up).rule) && p.children(up)[0] == k)
+             })
             line, col = p.line_col(p.node(call).start)
             return Error.new("this line calls #{p.lexeme(call)} before a global(…) line below it has run; put every global(…) line first", line, col)
           end
@@ -310,6 +315,8 @@ module CrystalRobots::Compiler
         line, col = p.line_col(p.node(target).start)
         return Error.new("#{name} is a global: give its starting value in global(#{name}, …), not a top-level assignment", line, col)
       end
+      # each def's name and parameters, worked out once
+      signature = {} of Int32 => {String, Set(String)}
       p.explicit_globals.each do |ref|
         name = p.value(ref)
         # Only computed for an error: line_col scans the text before it.
@@ -343,11 +350,13 @@ module CrystalRobots::Compiler
           return Error.new("Globals.#{name} is written at the top level: give the starting value in global(#{name}, …) instead", line, col)
         end
         if enclosing && p.node(enclosing).rule == :def
-          head = p.children(enclosing)[0]
-          ids = p.children(head).select { |c| p.type(c) == Type::Identifier }
-          if ids[1..].any? { |c| p.lexeme(c) == name }
+          fn, params = signature[enclosing] ||= begin
+            ids = p.children(p.children(enclosing)[0]).select { |c| p.type(c) == Type::Identifier }
+            {p.lexeme(ids[0]), ids[1..].map { |c| p.lexeme(c) }.to_set}
+          end
+          if params.includes?(name)
             line, col = p.line_col(at)
-            return Error.new("Globals.#{name}: def #{p.lexeme(ids[0])}'s parameter #{name} has the same name; rename the parameter", line, col)
+            return Error.new("Globals.#{name}: def #{fn}'s parameter #{name} has the same name; rename the parameter", line, col)
           end
         end
       end
