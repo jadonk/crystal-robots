@@ -2,6 +2,7 @@ require "./spec_helper"
 require "../src/crystal-robots"
 require "../src/web/cgi"
 require "json"
+require "base64"
 
 # The Fossil CGI built for wasm32 (`bin/crystal-robots-cgi.wasm`, from
 # `src/cgi_wasm.cr`) must answer its error cases with its own pages. Crystal
@@ -10,11 +11,11 @@ require "json"
 # response. `spec/support/wasm32_cgi_check.mjs` runs it as a WASI command,
 # a fresh instance per request with only the CGI variables as environment.
 {% if flag?(:crd_wasm32) %}
-  private def wasm32_cgi(env : Hash(String, String)) : JSON::Any
+  private def wasm32_cgi(env : Hash(String, String), host : Array(String) = [] of String) : JSON::Any
     body = File.tempfile("crd-wasm32-cgi-body")
     begin
       output = IO::Memory.new
-      args = ["spec/support/wasm32_cgi_check.mjs", "bin/crystal-robots-cgi.wasm", body.path] + env.map { |k, v| "#{k}=#{v}" }
+      args = ["spec/support/wasm32_cgi_check.mjs", "bin/crystal-robots-cgi.wasm", body.path] + host + env.map { |k, v| "#{k}=#{v}" }
       status = Process.run("node", args, output: output, error: Process::Redirect::Close)
       raise "CGI driver exited #{status.exit_code}" unless status.success?
       JSON.parse(output.to_s)
@@ -23,6 +24,12 @@ require "json"
     end
   end
 {% end %}
+
+# A row as HOST_SQL's columns come back from the host: the name and the
+# artifact in hex, and the artifact's size.
+private def wire_row(name : String, artifact : String) : Array(String | Int32)
+  [name.to_slice.hexstring.upcase, artifact.to_slice.hexstring.upcase, artifact.bytesize] of String | Int32
+end
 
 private def cgi_env(path : String, caps : String, query = "", repository : String? = nil) : Hash(String, String)
   env = {
@@ -52,13 +59,148 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
     page.should eq native.to_s
   end
 
-  wasm32_it "says saved robots are off, with the reason, instead of reading them" do
-    report = wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"))
+  wasm32_it "reads saved robots through the host's query call, as native reads them with fossil" do
+    text = "A saved robot, é.\n\n```crystal\n#{CrystalRobots::Web::EXAMPLES["target"]}\n```\n"
+    artifact = "D 2026-12-20T00:00:00\nL robot/mine\nU jkridner\nW #{text.bytesize}\n#{text}\nZ 0123456789abcdef0123456789abcdef\n"
+    rows = File.tempfile("crd-robots", ".json")
+    begin
+      rows.print([wire_row("robot/mine", artifact)].to_json)
+      rows.flush
+      env = cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots")
+      report = wasm32_cgi(env, ["--robots=#{rows.path}"])
+      report["trapped"].as_bool.should be_false
+      report["exit"].as_i.should eq 0
+      report["queries"].as_i.should eq 1
+      page = report["stdout"].as_s
+      page.should start_with "Status: 200 OK\r\n"
+      page.should contain "mine"
+      native = IO::Memory.new
+      cgi = CrystalRobots::Web::CGI.new(env, native, IO::Memory.new)
+      cgi.wiki = CrystalRobots::Web::WikiRobots.from_pages({"robot/mine" => text})
+      cgi.serve
+      page.should eq native.to_s
+    ensure
+      rows.delete
+    end
+  end
+
+  wasm32_it "fails the read with its 500 page on a reply it can't use, never a trap" do
+    {
+      "[]"                                                 => "isn't a JSON object",
+      %({"error":42})                                      => "refused the saved-robot query: 42",
+      %({"rows":[["726F626F742F61","x"]]})                 => "a row of 2 cells, not 3",
+      %({"rows":[["zz","x",1]]})                           => "a name that isn't hex",
+      %({"rows":[["726F626F742F61",{"base64":"eA=="},1]]}) => "not hex text",
+      %({"rows":[["726F626F742F61","x","big"]]})           => "not a whole number",
+    }.each do |reply, said|
+      file = File.tempfile("crd-reply", ".json")
+      begin
+        file.print(reply)
+        file.flush
+        report = wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"), ["--query-reply=#{file.path}"])
+        {reply, report["trapped"].as_bool}.should eq({reply, false})
+        page = report["stdout"].as_s
+        {reply, page.starts_with?("Status: 500 Internal Server Error\r\n")}.should eq({reply, true})
+        {reply, page.includes?(said)}.should eq({reply, true})
+      ensure
+        file.delete
+      end
+    end
+  end
+
+  # A page that comes back but can't be read is counted and named on the
+  # overview, never a trap and never dropped quietly; the others still load.
+  # One case is an artifact sent as base64, as Stone sends a BLOB (the old
+  # query's content() column): it must be counted, not read as no robot.
+  wasm32_it "counts and names each saved-robot page it couldn't read, on the overview" do
+    good = "D 1\nL robot/good\nW 6\nhello\n\nZ 0123456789abcdef0123456789abcdef\n"
+    {
+      "W 99\nabc"                                            => "says 99 bytes, but 3 follow",
+      "D 1\nW abc"                                           => "no text after it",
+      "D 1\nW\nx"                                            => "has no size",
+      "W -0\nx\n"                                            => "size -0 isn't a size",
+      "W 1\né\n"                                             => "its text doesn't end there",
+      "W 1\n\xC3\n"                                          => "its artifact isn't valid UTF-8",
+      "D 1\nL robot/a\nZ 0123456789abcdef0123456789abcdef\n" => "it has no W card",
+      Base64.strict_encode(good.sub("good", "a"))            => "came back as text that isn't hex",
+    }.each do |bad, said|
+      rows = [wire_row("robot/a", bad), wire_row("robot/good", good)]
+      # the base64 case is sent as Stone would send a BLOB: base64 text in place of hex
+      rows[0][1] = bad if bad.starts_with?("RCAx")
+      file = File.tempfile("crd-robots", ".json")
+      begin
+        file.print(rows.to_json)
+        file.flush
+        report = wasm32_cgi(cgi_env("/", "oij", repository: "crystal-robots"), ["--robots=#{file.path}"])
+        {bad, report["trapped"].as_bool}.should eq({bad, false})
+        page = report["stdout"].as_s
+        {bad, page.starts_with?("Status: 200 OK\r\n")}.should eq({bad, true})
+        # the overview escapes the note for Markdown (inline: HTML entities)
+        shown = HTML.unescape(page)
+        {bad, shown.includes?("1 saved robot page couldn't be read: robot/a (")}.should eq({bad, true})
+        {bad, shown.includes?(said)}.should eq({bad, true})
+      ensure
+        file.delete
+      end
+    end
+  end
+
+  # Text that isn't JSON at all still traps, in JSON.parse: the host then
+  # serves its error page (ollama docs/wasm-host.md, "Request and reply").
+  wasm32_it "traps on a host reply that isn't JSON at all (the host's error page answers)" do
+    file = File.tempfile("crd-reply", ".json")
+    begin
+      file.print("not json")
+      file.flush
+      wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"), ["--query-reply=#{file.path}"])["trapped"].as_bool.should be_true
+    ensure
+      file.delete
+    end
+  end
+
+  wasm32_it "stays within 128 MiB reading saved robots past the reply budget, and says so" do
+    # plain text, and pages of many small code fences, which cost the most
+    # memory per byte to read
+    ["x" * 120_000, "```\nx\n```\n" * 12_000].each do |big|
+      rows = (0...300).map { |k| wire_row("robot/r#{k.to_s.rjust(3, '0')}", "D 1\nL robot/r#{k}\nW #{big.bytesize}\n#{big}\nZ 0123456789abcdef0123456789abcdef\n") }
+      file = File.tempfile("crd-robots", ".json")
+      begin
+        file.print(rows.to_json)
+        file.flush
+        report = wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"), ["--robots=#{file.path}"])
+        report["trapped"].as_bool.should be_false
+        report["memory_bytes"].as_i64.should be < 128_i64 * 1024 * 1024
+        report["stdout"].as_s.should contain("more than one request can hold")
+      ensure
+        file.delete
+      end
+    end
+  end
+
+  # The costliest success: fence-heavy robots just under the reply budget,
+  # read and then listed (each source scanned for its code block).
+  wasm32_it "lists fence-heavy saved robots just under the reply budget within 128 MiB" do
+    big = "```\nx\n```\n" * 11_000
+    rows = (0...35).map { |k| wire_row("robot/r#{k.to_s.rjust(3, '0')}", "D 1\nL robot/r#{k}\nW #{big.bytesize}\n#{big}\nZ 0123456789abcdef0123456789abcdef\n") }
+    file = File.tempfile("crd-robots", ".json")
+    begin
+      file.print(rows.to_json)
+      file.flush
+      File.size(file.path).should be < CrystalRobots::Web::WikiRobots::HOST_BYTES_MAX
+      File.size(file.path).should be > CrystalRobots::Web::WikiRobots::HOST_BYTES_MAX * 8 // 10
+      report = wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"), ["--robots=#{file.path}"])
+      report["trapped"].as_bool.should be_false
+      report["stdout"].as_s.should start_with("Status: 200 OK\r\n")
+      report["memory_bytes"].as_i64.should be < 128_i64 * 1024 * 1024
+    ensure
+      file.delete
+    end
+  end
+  wasm32_it "shows the host's refusal of the query as the read's 500 page" do
+    report = wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"), ["--query-error=no such table: tag"])
     report["trapped"].as_bool.should be_false
     report["exit"].as_i.should eq 0
-    page = report["stdout"].as_s
-    page.should start_with "Status: 503 Service Unavailable\r\nContent-Type: text/plain\r\n\r\n"
-    page.should contain "Saved robots are off: this server runs crystal-robots as a WebAssembly app"
+    report["stdout"].as_s.should eq "Status: 500 Internal Server Error\r\nContent-Type: text/plain\r\n\r\n500 Internal Server Error: saved robots: the host refused the saved-robot query: no such table: tag\n"
   end
 
   wasm32_it "answers a source that decodes to invalid UTF-8 with the 400 page" do

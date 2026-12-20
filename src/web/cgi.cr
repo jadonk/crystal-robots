@@ -16,6 +16,7 @@ require "../battle/svg_replay"
 require "../tournament/tournament"
 require "./docs"
 require "./robot_api"
+require "./host_query"
 
 module CrystalRobots::Web
   # The example robots, embedded at compile time so the CGI needs no
@@ -53,7 +54,8 @@ module CrystalRobots::Web
     QUERY = "SELECT substr(tag.tagname, 6) || ' ' || hex(content(b.uuid)) " \
             "FROM tagxref JOIN tag USING(tagid) JOIN blob b ON b.rid = tagxref.rid " \
             "WHERE tag.tagname GLOB 'wiki-robot/*' " \
-            "AND tagxref.mtime = (SELECT max(mtime) FROM tagxref x WHERE x.tagid = tagxref.tagid)"
+            "AND tagxref.mtime = (SELECT max(mtime) FROM tagxref x WHERE x.tagid = tagxref.tagid) " \
+            "ORDER BY tag.tagname, b.rid DESC"
 
     # name (without prefix) => page text
     getter pages : Hash(String, String)
@@ -70,13 +72,194 @@ module CrystalRobots::Web
       new({} of String => String, off: reason)
     end
 
-    def initialize(@pages : Hash(String, String), @limit : Int32 = 20_000, @error : String? = nil, @off : String? = nil)
+    # Pages that came back but couldn't be read: "NAME (why)", shown as a
+    # note where saved robots are listed (unreadable_note), never dropped
+    # quietly (How we build §5).
+    getter unreadable : Array(String)
+
+    def initialize(@pages : Hash(String, String), @limit : Int32 = 20_000, @error : String? = nil, @off : String? = nil, @unreadable : Array(String) = [] of String)
       @names = @pages.keys.select { |n| n =~ NAME }.sort
+    end
+
+    # "N saved robot pages couldn't be read: …" naming up to five, or nil.
+    def unreadable_note : String?
+      return nil if @unreadable.empty?
+      count = @unreadable.size
+      shown = @unreadable.first(5).join("; ")
+      more = count > 5 ? "; and #{count - 5} more" : ""
+      "#{count} saved robot #{count == 1 ? "page" : "pages"} couldn't be read: #{shown}#{more}."
     end
 
     # For specs and other readers that already hold the pages.
     def self.from_pages(pages : Hash(String, String), limit : Int32 = 20_000) : WikiRobots
       new(pages.each_with_object({} of String => String) { |(page, text), h| h[page[PREFIX.size..]] = text if page.starts_with?(PREFIX) }, limit)
+    end
+
+    # The saved robots as the WebAssembly build reads them through its host
+    # (HostQuery): every robot/* wiki page's latest version, HOST_PAGE rows
+    # at a time, by name after the last name read. Each row is the name and
+    # the artifact in hex, and the artifact's size. Hex, because hosts
+    # reshape other cells: Stone gives a BLOB such as content() as base64
+    # text, turns a TEXT cell's bad bytes into U+FFFD, ends one at a NUL and
+    # splits rows at \x1E and \x1F (wasm-runtime, from Stone 0f5e534fc5);
+    # hex is plain ASCII everywhere. A phantom (size -1, no content) isn't
+    # listed; an artifact over HOST_ARTIFACT_MAX comes with no text, and the
+    # read logs that it skipped it (DEBT.md): HOST_PAGE full ones, at two hex
+    # digits a byte, stay well under the host's 16 MiB reply cap. Rows come in name order, newest artifact first, so a tie on the
+    # latest time is settled as natively (parse_rows): the first live (not
+    # deleted) row of a name wins, even across a page's end.
+    HOST_PAGE         =      16
+    HOST_ARTIFACT_MAX = 131_072
+    HOST_SQL          = "SELECT hex(substr(t.tagname, 6)) AS name_hex, " \
+                        "CASE WHEN b.size <= #{HOST_ARTIFACT_MAX} THEN hex(content(b.uuid)) END AS artifact_hex, b.size AS bytes " \
+                        "FROM tag t JOIN tagxref x ON x.tagid = t.tagid JOIN blob b ON b.rid = x.rid " \
+                        "WHERE t.tagname GLOB 'wiki-robot/*' " \
+                        "AND x.mtime = (SELECT max(y.mtime) FROM tagxref y WHERE y.tagid = x.tagid) " \
+                        "AND hex(substr(t.tagname, 6)) > ?1 " \
+                        "AND b.size >= 0 " \
+                        "ORDER BY substr(t.tagname, 6), b.rid DESC LIMIT #{HOST_PAGE}"
+    # Pages read at most, inside the host's 256 calls a request.
+    HOST_PAGES_MAX = 200
+    # Reply bytes read at most in one request. WebAssembly's allocator never
+    # frees, a request may use 128 MiB in all, and reading robots can take
+    # about nine times their reply's size (measured with pages of many small
+    # code fences); past this the read fails rather than the instance.
+    HOST_BYTES_MAX = 8 * 1024 * 1024
+
+    # Reads the robots with `call` (HostQuery.call, or a spec's stand-in),
+    # which gives the reply's JSON text, or nil when the host gave none. Any
+    # refusal, malformed reply, malformed W card, out-of-order page or budget
+    # overrun is the read's error, shown as the 500 page with the repository's
+    # path taken out (page_text), its whole text on `log`, as a failed fossil
+    # read is (How we build §5). Nothing here raises on a reply's shape: on
+    # wasm32 a raise traps. A reply JSON.parse rejects (not JSON, or an
+    # integer past Int64) still traps there, and the host serves its error page.
+    def self.from_host(call : Proc(String, Array(String), String?), repository : String? = nil, log : IO = STDERR) : WikiRobots
+      result = host_pages(call)
+      unless result.is_a?(QueryError)
+        pages, skipped, unreadable = result
+        log.puts "crystal-robots: saved robots: skipped #{skipped.join(", ")}" unless skipped.empty?
+        log.puts "crystal-robots: saved robots: couldn't read #{unreadable.join("; ")}" unless unreadable.empty?
+        return new(pages, unreadable: unreadable)
+      end
+      log.puts "crystal-robots: saved robots: #{result.message}"
+      paths = {} of String => String
+      add_repository(paths, repository) if repository && !repository.empty?
+      failed(page_text(result.message, paths))
+    end
+
+    # The pages read, an entry for each artifact skipped (over
+    # HOST_ARTIFACT_MAX), and "NAME (why)" for each page
+    # that came back but couldn't be read; or why the read failed.
+    def self.host_pages(call : Proc(String, Array(String), String?)) : {Hash(String, String), Array(String), Array(String)} | QueryError
+      pages = {} of String => String
+      skipped = [] of String
+      unreadable = [] of String
+      settled = Set(String).new
+      # The cursor is the last name in hex, as HOST_SQL compares it: plain
+      # ASCII even for a name that isn't UTF-8, in the same order as the bytes.
+      after = ""
+      after_hex = ""
+      read = 0
+      HOST_PAGES_MAX.times do
+        text = call.call(HOST_SQL, [after_hex]) || return QueryError.new("the host gave no reply to the saved-robot query")
+        read += text.bytesize
+        return QueryError.new("the saved-robot query's replies passed #{HOST_BYTES_MAX // 1048576} MiB, more than one request can hold") if read > HOST_BYTES_MAX
+        rows = host_rows(text)
+        return rows if rows.is_a?(QueryError)
+        previous = after
+        rows.each do |(name, artifact, bytes, _)|
+          # Each page's names are past the cursor and never go back.
+          unless name > after && name >= previous
+            return QueryError.new("the host's saved-robot query listed #{name.inspect} after #{previous.inspect}, out of order")
+          end
+          previous = name
+          next if settled.includes?(name) || !name.starts_with?(PREFIX)
+          unless name.valid_encoding?
+            unreadable << "#{name.scrub} (its name isn't UTF-8)"
+            settled << name
+            next
+          end
+          if artifact.is_a?(QueryError)
+            unreadable << "#{name} (#{artifact.message})"
+            settled << name
+            next
+          end
+          unless artifact
+            # Over HOST_ARTIFACT_MAX: HOST_SQL gives it no text. Logged.
+            entry = "#{name} (#{bytes} bytes, over #{HOST_ARTIFACT_MAX})"
+            skipped << entry unless skipped.includes?(entry)
+            settled << name # its newest version is skipped, not replaced by an older one
+            next
+          end
+          page = wiki_text(artifact)
+          if page.is_a?(QueryError)
+            # Its newest row can't be read: say so, and don't fall back to an
+            # older one, which would show a version the wiki doesn't.
+            unreadable << "#{name} (#{page.message})"
+            settled << name
+            next
+          end
+          next unless page # a deletion: an older live row of the name may follow
+          pages[name[PREFIX.size..]] = page
+          settled << name
+        end
+        return {pages, skipped, unreadable} if rows.size < HOST_PAGE
+        # A full page. If its last name has no live row yet, its next rows may
+        # be on the next page: start again just before that name.
+        last = rows.last
+        if settled.includes?(last[0]) || !last[0].starts_with?(PREFIX)
+          after, after_hex = last[0], last[3]
+        else
+          before = rows.reverse_each.find { |row| row[0] != last[0] }
+          return QueryError.new("can't page past #{last[0].scrub}: a whole page of its rows has no live version") unless before
+          after, after_hex = before[0], before[3]
+        end
+      end
+      QueryError.new("the saved-robot query needed more than #{HOST_PAGES_MAX} pages")
+    end
+
+    # A host reply's rows as {name, artifact or nil (SQL NULL), size, name in
+    # hex (the next page's cursor)}, or
+    # why it isn't one. Only non-raising accessors (as_h?, as_a?, as_s?,
+    # as_i64?) touch it.
+    def self.host_rows(text : String) : Array({String, String | QueryError | Nil, Int64, String}) | QueryError
+      reply = JSON.parse(text).as_h? || return QueryError.new("the host's reply to the saved-robot query isn't a JSON object")
+      if error = reply["error"]?
+        message = error.as_s? || error.as_h?.try(&.["message"]?).try(&.as_s?) || error.to_json
+        return QueryError.new("the host refused the saved-robot query: #{message}")
+      end
+      rows = reply["rows"]?.try(&.as_a?) || return QueryError.new("the host's reply to the saved-robot query has no rows")
+      rows.map do |row|
+        cells = row.as_a? || return QueryError.new("the host's saved-robot reply has a row that isn't a list")
+        return QueryError.new("the host's saved-robot reply has a row of #{cells.size} cells, not 3") unless cells.size == 3
+        name_hex = cells[0].as_s? || return QueryError.new("the host's saved-robot reply has a row with no name")
+        # Decoded as it is: a name that isn't UTF-8 is that page's problem
+        # (host_pages notes it), not the reply's.
+        name = name_hex.hexbytes?.try { |b| String.new(b) } || return QueryError.new("the host's saved-robot reply has a name that isn't hex: #{name_hex[0, 80].inspect}")
+        # A number, or text holding one: Stone gives every SQL cell as text.
+        bytes = cells[2].as_i64? || cells[2].as_s?.try(&.to_i64?) || return QueryError.new("the host's saved-robot reply has #{name}'s size as #{cells[2].to_json}, not a whole number")
+        artifact = cells[1]
+        # No text for a page over HOST_ARTIFACT_MAX is HOST_SQL's own choice:
+        # skipped, and logged. Under it, no text (SQLite's hex(NULL) is '')
+        # means the repository has lost the page's content: unreadable. An
+        # artifact that is really empty (size 0) is read, and counted unreadable.
+        if artifact.raw.nil? || (artifact.as_s? == "" && bytes > 0)
+          next {name, nil.as(String | QueryError | Nil), bytes, name_hex.upcase} if bytes > HOST_ARTIFACT_MAX
+          next {name, QueryError.new("the repository has no copy of it").as(String | QueryError | Nil), bytes, name_hex.upcase}
+        end
+        artifact_hex = artifact.as_s? || return QueryError.new("the host's saved-robot reply has #{name}'s artifact as #{artifact.to_json[0, 80]}, not hex text")
+        decoded = artifact_hex.hexbytes?
+        read = if !decoded
+                 QueryError.new("its artifact came back as text that isn't hex")
+               elsif decoded.size != bytes
+                 # cut short (or padded) on the way: don't read part of it
+                 QueryError.new("its artifact came back as #{decoded.size} bytes, not its #{bytes}")
+               else
+                 String.new(decoded)
+               end
+        {name, read.as(String | QueryError | Nil), bytes, name_hex.upcase}
+      end
     end
 
     # The deployed repository, if Fossil told us where it is.
@@ -85,10 +268,9 @@ module CrystalRobots::Web
     # page_text's version.
     def self.for_repository(repository : String?, log : IO = STDERR) : WikiRobots
       {% if flag?(:wasm32) %}
-        # No programs run here, and Process.run would trap. Under the WASM
-        # host API the read becomes its `query` call, not yet wired: until
-        # then saved robots are off, and the pages say so.
-        switched_off
+        # No programs run here, and Process.run would trap: the host's
+        # `query` call reads the robots (from_host, HostQuery).
+        from_host(->(sql : String, args : Array(String)) { HostQuery.call(sql, args) }, repository, log)
       {% else %}
         return new({} of String => String) unless repository && !repository.empty?
         return new({} of String => String) unless File.exists?(repository)
@@ -104,7 +286,11 @@ module CrystalRobots::Web
         paths = layout(repository, program)
         add_repository(paths, resolved)
         rows = fossil(program, ["sql", "--readonly", "-R", resolved, QUERY])
-        return new(parse_rows(rows)) unless rows.is_a?(QueryError)
+        unless rows.is_a?(QueryError)
+          pages, unreadable = parse_rows(rows)
+          log.puts "crystal-robots: saved robots: couldn't read #{unreadable.join("; ")}" unless unreadable.empty?
+          return new(pages, unreadable: unreadable)
+        end
         log.puts "crystal-robots: saved robots: #{rows.message}"
         failed(page_text(rows.message, paths))
       {% end %}
@@ -152,28 +338,75 @@ module CrystalRobots::Web
     # Each row is "<name> <hex>"; the name (a wiki page name after the
     # `robot/` prefix) may itself contain spaces, but the hex payload never
     # does, so the row splits at the LAST space, not the first.
-    def self.parse_rows(output : String) : Hash(String, String)
+    # Rows come by name, newest artifact first (QUERY's ORDER BY), so a tie on
+    # the latest time keeps the first live (not deleted) row of a name, as
+    # from_host does. A row that can't be read is noted, as from_host notes it.
+    def self.parse_rows(output : String) : {Hash(String, String), Array(String)}
       pages = {} of String => String
+      unreadable = [] of String
+      settled = Set(String).new
       output.each_line do |line|
-        row = line.strip
+        # chomp, not strip: an empty artifact leaves the row ending in the
+        # space that separates it from the name.
+        row = line.chomp
         row = row[1..-2] if row.starts_with?('\'') && row.ends_with?('\'')
         name, _, hex = row.rpartition(' ')
-        next if name.empty? || hex.empty?
-        text = wiki_text(String.new(hex.hexbytes))
-        pages[name[PREFIX.size..]] = text if text && name.starts_with?(PREFIX)
+        next if name.empty? || !name.starts_with?(PREFIX) || settled.includes?(name)
+        unless name.valid_encoding?
+          unreadable << "#{name.scrub} (its name isn't UTF-8)"
+          settled << name
+          next
+        end
+        # An empty artifact decodes to "" and is counted (it has no W card).
+        bytes = hex.hexbytes?
+        text = bytes ? wiki_text(String.new(bytes)) : QueryError.new("its artifact came back as text that isn't hex")
+        if text.is_a?(QueryError)
+          # As from_host: noted, and no fall back to an older row.
+          unreadable << "#{name} (#{text.message})"
+          settled << name
+        elsif text
+          pages[name[PREFIX.size..]] = text
+          settled << name
+        end
       end
-      pages
+      {pages, unreadable}
     end
 
     # The page text inside a wiki artifact: the W card's payload. A deleted
     # page has an empty payload and is not a robot.
-    def self.wiki_text(artifact : String) : String?
-      m = artifact.match(/^W (\d+)\n/m)
-      return nil unless m
-      size = m[1].to_i
+    # Nil for an empty W card (a deleted page); a QueryError when there's no
+    # W card, or
+    # a QueryError when the card's byte count can't be read or runs past the
+    # artifact. Never raises: on wasm32 a raise traps.
+    def self.wiki_text(artifact : String) : String | QueryError | Nil
+      # First, as a regex on text that isn't UTF-8 raises (and traps on wasm32).
+      return QueryError.new("its artifact isn't valid UTF-8") unless artifact.valid_encoding?
+      m = artifact.match(/^W([^\n]*)(\n|\z)/m)
+      return QueryError.new("it has no W card") unless m
+      return QueryError.new("its W card ends the artifact, with no text after it") if m[2].empty?
+      return QueryError.new("its W card has no size") unless m[1].starts_with?(' ') && m[1].size > 1
+      # Decimal digits only: to_i? alone would take "-0" or "+5".
+      size = m[1].lchop(' ').matches?(/\A\d+\z/) ? m[1].lchop(' ').to_i? : nil
+      return QueryError.new("its W card's size #{m[1].lchop(' ')} isn't a size") unless size
+      start = artifact.char_index_to_byte_index(m.end(0).not_nil!)
+      return QueryError.new("its W card's size #{m[1].lchop(' ')} isn't a size") unless start
+      if size < 0 || size > artifact.bytesize - start
+        return QueryError.new("its W card says #{size} bytes, but #{artifact.bytesize - start} follow")
+      end
+      # Fossil ends the payload with a newline: anything else there means
+      # the size is wrong, including a W 0 that has text after it.
+      # After that newline the artifact ends, or only its Z card follows:
+      # one line of 'Z' and its 32-digit hex checksum (W is the last card
+      # before Z).
+      rest = start + size + 1
+      unless size < artifact.bytesize - start && artifact.byte_at(start + size) == '\n'.ord &&
+             (rest == artifact.bytesize || artifact.byte_slice(rest).matches?(/\AZ [0-9a-f]{32}\n?\z/))
+        return QueryError.new("its W card says #{size} bytes, but its text doesn't end there")
+      end
       return nil if size == 0
-      start = m.end(0).not_nil!
-      artifact.byte_slice(artifact.char_index_to_byte_index(start).not_nil!, size)
+      text = artifact.byte_slice(start, size)
+      return QueryError.new("its text isn't valid UTF-8 (its W size may cut a character)") unless text.valid_encoding?
+      text
     end
 
     # The first paragraph of the page before its code block, for listings.
@@ -864,10 +1097,14 @@ module CrystalRobots::Web
         end
         if wiki_visible?
           md << "\n## Saved robots\n\n"
+          if (note = wiki.unreadable_note)
+            md << inline(note) << "\n\n"
+          end
           if (off = wiki.off)
             md << saved_off_note(off) << "\n"
           elsif wiki.names.empty?
-            md << "None yet. Create a wiki page named `robot/<name>` whose Markdown holds exactly one code block, and it appears here and in the battle picker.\n"
+            md << (wiki.unreadable.empty? ? "None yet. " : "None could be read. ")
+            md << "Create a wiki page named `robot/<name>` whose Markdown holds exactly one code block, and it appears here and in the battle picker.\n"
           else
             md << "Wiki pages named `robot/<name>` whose one code block is the robot. "
             md << "Add your own the same way, or [write one from a template](/wikiedit?name=#{URI.encode_www_form(WikiRobots::PREFIX + "mine")}).\n\n"
@@ -1010,6 +1247,9 @@ module CrystalRobots::Web
           checked = picked.empty? && {"counter", "rabbit"}.includes?(name) ? " checked" : ""
           md << "<label><input type=\"checkbox\" name=\"r\" value=\"#{name}\"#{checked}> #{name}</label> "
           md << "<a href=\"#{form_base}/examples/#{name}\">view</a><br>\n"
+        end
+        if wiki_visible? && (note = wiki.unreadable_note)
+          md << "<p>" << HTML.escape(note) << "</p>\n"
         end
         if wiki_visible? && (off = wiki.off)
           md << "<p>" << HTML.escape(saved_off_note(off)) << "</p>\n"
@@ -1172,6 +1412,9 @@ module CrystalRobots::Web
         md << "<form method=\"get\" action=\"#{form_base}/tournament\">\n"
         md << "<p>Built-in examples:</p>\n"
         all_examples.each { |name| md << big_checkbox("r", name, picked.includes?(name)) }
+        if wiki_visible? && (note = wiki.unreadable_note)
+          md << "<p>" << HTML.escape(note) << "</p>\n"
+        end
         if wiki_visible? && (off = wiki.off)
           md << "<p>" << HTML.escape(saved_off_note(off)) << "</p>\n"
         elsif wiki_visible? && !all_saved.empty?

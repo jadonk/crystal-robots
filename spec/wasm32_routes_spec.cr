@@ -5,8 +5,9 @@ require "json"
 
 # Every route of the Fossil CGI, run as a WebAssembly app
 # (bin/crystal-robots-cgi.wasm under node's WASI, a fresh instance per
-# request, as the WASM host API runs one) with saved robots off, must give
-# the same page as the native CGI in the same state, within the host's
+# request, as the WASM host API runs one) with one saved robot, "mine",
+# served by the harness's stand-in console_host query, must give the same
+# page as the native CGI reading the same robot, within the host's
 # limits: 128 MiB of memory and 60 seconds per request. Each route prints a
 # table row (status, time including the instance's start, peak memory) for
 # the run's evidence.
@@ -35,11 +36,16 @@ private def route_env(path : String, query : String, caps : String, user : Strin
   env
 end
 
-# The native page with saved robots off, as the WebAssembly build has them.
+# The saved robot both sides see: a wiki page's text, and the artifact the
+# stand-in host serves for it (the W card's byte count, then the text).
+private SAVED_TEXT     = "A saved robot, é.\n\n```crystal\n#{CrystalRobots::Web::EXAMPLES["target"]}\n```\n"
+private SAVED_ARTIFACT = "D 2026-12-20T00:00:00\nL robot/mine\nU u\nW #{SAVED_TEXT.bytesize}\n#{SAVED_TEXT}\nZ 0123456789abcdef0123456789abcdef\n"
+
+# The native page reading that saved robot.
 private def native_page(env : Hash(String, String), body : String? = nil) : String
   page = IO::Memory.new
   cgi = CrystalRobots::Web::CGI.new(env, page, IO::Memory.new(body || ""))
-  cgi.wiki = CrystalRobots::Web::WikiRobots.switched_off
+  cgi.wiki = CrystalRobots::Web::WikiRobots.from_pages({"robot/mine" => SAVED_TEXT})
   cgi.serve
   page.to_s
 end
@@ -76,8 +82,6 @@ private def limit_body : String
   body
 end
 
-private OFF_ROUTES = {"battle asking for a saved robot", "tournament asking for a saved robot", "saved robot page", "saved robots list"}
-
 private ROUTES = [
   {"overview", "", "", "oij", "u", nil},
   {"overview, signed out", "", "", "oh", "nobody", nil},
@@ -105,7 +109,7 @@ private ROUTES = [
   {"saved robots list", "wiki-robots.json", "", "oij", "u", nil},
 ] of Route
 
-describe "Fossil CGI routes (wasm32-unknown-wasi, saved robots off)" do
+describe "Fossil CGI routes (wasm32-unknown-wasi, one saved robot through the host)" do
   routes = ROUTES.map { |(what, path, query, caps, user, body)| {what, "/" + path, query, caps, user, body} }
   {% if flag?(:crd_wasm32) %}
     names = %w[counter rabbit rook sniper target test]
@@ -130,13 +134,16 @@ describe "Fossil CGI routes (wasm32-unknown-wasi, saved robots off)" do
   wasm32_it "serves every route as native does, within 128 MiB and 60 s" do
     {% if flag?(:crd_wasm32) %}
       puts "\n| Route | Status | Same as native | Time | Peak memory |\n| --- | --- | --- | --- | --- |"
+      robots_file = File.tempfile("crd-robots", ".json")
+      robots_file.print([["robot/mine".to_slice.hexstring.upcase, SAVED_ARTIFACT.to_slice.hexstring.upcase, SAVED_ARTIFACT.bytesize]].to_json)
+      robots_file.flush
       routes.each do |(what, path, query, caps, user, body)|
         env = route_env(path, query, caps, user, body)
         body_file = File.tempfile("crd-route")
         body_file.print(body || "")
         body_file.flush
         # a guest that hangs is cut off past the limit instead of stalling the run
-        args = ["70", "node", "spec/support/wasm32_cgi_check.mjs", "bin/crystal-robots-cgi.wasm", body_file.path] + env.map { |k, v| "#{k}=#{v}" }
+        args = ["70", "node", "spec/support/wasm32_cgi_check.mjs", "bin/crystal-robots-cgi.wasm", body_file.path, "--robots=#{robots_file.path}"] + env.map { |k, v| "#{k}=#{v}" }
         output = IO::Memory.new
         # Time.monotonic, not Time.instant: the Pages workflow runs Crystal 1.18.2,
         # which has no Time.instant (it came in 1.19, as x86-1's host runs)
@@ -156,9 +163,9 @@ describe "Fossil CGI routes (wasm32-unknown-wasi, saved robots off)" do
         {what, same}.should eq({what, true})
         {what, memory < ROUTE_MEMORY_MAX}.should eq({what, true})
         {what, seconds < ROUTE_TIME_MAX}.should eq({what, true})
-        # pages that would list saved robots say they are off, and why
-        if {"overview", "battle form", "tournament form"}.includes?(what)
-          {what, page.includes?("Saved robots are off: ")}.should eq({what, true})
+        # pages that list saved robots list "mine", read through the host
+        if {"overview", "battle form", "tournament form", "saved robots list"}.includes?(what)
+          {what, page.includes?("mine")}.should eq({what, true})
         end
         # pool stages finished their fights, not a budget refusal
         if what.includes?("pools at the cycle budget")
@@ -172,12 +179,12 @@ describe "Fossil CGI routes (wasm32-unknown-wasi, saved robots off)" do
           {what, body.not_nil!.bytesize, source.size}.should eq({what, CrystalRobots::Web::CGI::BODY_LIMIT, CrystalRobots::Web::CGI::SOURCE_LIMIT})
           {what, page.starts_with?("Status: 200 OK\r\n") && page.includes?("Checks passed")}.should eq({what, true})
         end
-        # requests that need saved robots get a 503 with the reason
-        if OFF_ROUTES.includes?(what)
-          {what, page.starts_with?("Status: 503 Service Unavailable\r\n")}.should eq({what, true})
-          {what, page.includes?(CrystalRobots::Web::WikiRobots::OFF_REASON)}.should eq({what, true})
+        # the saved robot's own page and a battle with it are served, not refused
+        if {"saved robot page", "battle asking for a saved robot"}.includes?(what)
+          {what, page.starts_with?("Status: 200 OK\r\n")}.should eq({what, true})
         end
       end
+      robots_file.delete
     {% end %}
   end
 end
