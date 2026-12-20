@@ -1,0 +1,6 @@
+counter
+rabbit
+rook
+sniper
+target
+test

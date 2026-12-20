@@ -19,12 +19,19 @@ require "./robot_api"
 
 module CrystalRobots::Web
   # The example robots, embedded at compile time so the CGI needs no
-  # filesystem access. The list is whatever `examples/*.cr` holds when the
-  # binary is built, in name order.
+  # filesystem access: those named in examples/robots.txt, one per line, in
+  # file-name order (as `ls examples/*.cr` gave), read with read_file, so no
+  # command runs at compile time (How we build §6). An empty list stops the
+  # build. spec/examples_list_spec.cr checks the list and EXAMPLES against
+  # the examples/*.cr files (§2).
   EXAMPLES = {% begin %}
     {
-      {% for file in `ls #{__DIR__}/../../examples/*.cr`.split.sort %}
-        {{ file.split("/").last.gsub(/\.cr$/, "") }} => {{ read_file(file) }},
+      {% names = read_file("#{__DIR__}/../../examples/robots.txt").lines.reject(&.empty?) %}
+      {% if names.empty? %}
+        {% raise "examples/robots.txt lists no robots: list each examples/*.cr there, one name per line" %}
+      {% end %}
+      {% for name in names %}
+        {{ name }} => {{ read_file("#{__DIR__}/../../examples/" + name + ".cr") }},
       {% end %}
     }
   {% end %}
