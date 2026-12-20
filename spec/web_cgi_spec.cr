@@ -893,6 +893,89 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     CrystalRobots::Web::WikiRobots.page_text(at_edge, {path => "<repository>"}).should eq("e" * (quote - 20) + "<repository>")
   end
 
+  it "logs at most one line, naming any fossil it falls back to" do
+    # What this machine gives depends on where the specs run: a fossil
+    # ancestor found cleanly (a Fossil hook) logs nothing; otherwise one line
+    # names the fossil returned. fossil_note's example pins each wording.
+    log = IO::Memory.new
+    chosen = CrystalRobots::Web::WikiRobots.fossil_program(log)
+    lines = log.to_s.lines
+    if lines.empty?
+      File.basename(chosen).should eq("fossil")
+    else
+      lines.size.should eq(1)
+      lines.first.should start_with("crystal-robots: saved robots: ")
+      lines.first.should contain(chosen)
+    end
+  end
+
+  it "finds a fossil ancestor past one it can't read, and reports a read that stops the walk" do
+    readlink = ->(path : String) do
+      case path
+      when "/proc/100/exe" then raise File::AccessDeniedError.new("Permission denied", file: path)
+      when "/proc/50/exe"  then "/usr/bin/fossil"
+      else                      "/bin/sh"
+      end
+    end
+    stat = ->(path : String) do
+      case path
+      when "/proc/100/stat" then "100 (crystal-robots) S 50 1 1"
+      when "/proc/7/stat"   then raise File::AccessDeniedError.new("Permission denied", file: path)
+      else                       "1 (init) S 0 0 0"
+      end
+    end
+    found, unread, _ = CrystalRobots::Web::WikiRobots.ancestor_fossil("100", readlink, stat)
+    found.should eq("/usr/bin/fossil")
+    unread.size.should eq(1)
+    unread.first.should start_with("/proc/100/exe: ")
+    # A stat that can't be read ends the walk, and says so.
+    found, unread, _ = CrystalRobots::Web::WikiRobots.ancestor_fossil("7", readlink, stat)
+    found.should be_nil
+    unread.size.should eq(1)
+    unread.first.should start_with("/proc/7/stat: ")
+    # A process that exits mid-read raises IO::Error, not File::Error: also
+    # recorded, with its message.
+    gone = ->(_path : String) { raise IO::Error.new("No such process"); "" }
+    found, unread, _ = CrystalRobots::Web::WikiRobots.ancestor_fossil("100", readlink, gone)
+    found.should be_nil
+    unread.should eq(["/proc/100/exe: Permission denied", "/proc/100/stat: No such process"])
+  end
+
+  it "notices a running fossil whose file was deleted or replaced, and says its path may be gone or another version" do
+    readlink = ->(path : String) { path == "/proc/100/exe" ? "/usr/bin/fossil (deleted)" : "/bin/sh" }
+    stat = ->(_path : String) { "1 (init) S 0 0 0" }
+    found, unread, replaced = CrystalRobots::Web::WikiRobots.ancestor_fossil("100", readlink, stat)
+    {found, unread, replaced}.should eq({"/usr/bin/fossil", [] of String, true})
+    chosen, note = CrystalRobots::Web::WikiRobots.fossil_note(found, unread, true, replaced) { {"unused", "unused"} }
+    chosen.should eq("/usr/bin/fossil")
+    note.should eq("crystal-robots: saved robots: the running fossil's file was deleted or replaced since it started; using /usr/bin/fossil, which may now be missing or a different version")
+    # A path holding a line break still gives one line.
+    _, note = CrystalRobots::Web::WikiRobots.fossil_note("/opt/build\n42/fossil", [] of String, true, true) { {"unused", "unused"} }
+    note.not_nil!.lines.size.should eq(1)
+    note.not_nil!.should contain("/opt/build\\n42/fossil")
+    # Not replaced: found cleanly, nothing to say.
+    readlink = ->(path : String) { path == "/proc/100/exe" ? "/usr/bin/fossil" : "/bin/sh" }
+    found, unread, replaced = CrystalRobots::Web::WikiRobots.ancestor_fossil("100", readlink, stat)
+    replaced.should be_false
+    CrystalRobots::Web::WikiRobots.fossil_note(found, unread, true, replaced) { {"unused", "unused"} }.should eq({"/usr/bin/fossil", nil})
+  end
+
+  it "logs nothing for a cleanly found ancestor fossil, and says exactly what happened otherwise" do
+    fallback = {"/usr/bin/fossil", "from PATH"}
+    note = ->(found : String?, unread : Array(String), walked : Bool) do
+      CrystalRobots::Web::WikiRobots.fossil_note(found, unread, walked) { fallback }
+    end
+    note.call("/opt/fossil", [] of String, true).should eq({"/opt/fossil", nil})
+    note.call("/opt/fossil", ["/proc/9/exe: denied"], true).should eq(
+      {"/opt/fossil", "crystal-robots: saved robots: using ancestor /opt/fossil (couldn't read /proc/9/exe: denied)"})
+    note.call(nil, [] of String, true).should eq(
+      {"/usr/bin/fossil", "crystal-robots: saved robots: no fossil among the ancestors searched (the nearest 8, short of PID 1); using /usr/bin/fossil (from PATH)"})
+    note.call(nil, ["/proc/7/stat: denied"], true).should eq(
+      {"/usr/bin/fossil", "crystal-robots: saved robots: no fossil found among the ancestors that could be read (couldn't read /proc/7/stat: denied); using /usr/bin/fossil (from PATH)"})
+    note.call(nil, [] of String, false).should eq(
+      {"/usr/bin/fossil", "crystal-robots: saved robots: no ancestor lookup on this system; using /usr/bin/fossil (from PATH)"})
+  end
+
   it "refuses a home folder it can't make, naming the folder" do
     missing = File.join(File.tempname("fossil-home", nil), "home")
     refusal = CrystalRobots::Web::WikiRobots.private_dir(missing)
@@ -915,7 +998,7 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
       error.should_not contain(file.path)
       robots.names.should be_empty
       # The log has the whole text, path and all.
-      log.to_s.should start_with("crystal-robots: saved robots: fossil sql: ")
+      log.to_s.lines.count(&.starts_with?("crystal-robots: saved robots: fossil sql: ")).should eq(1)
       if Process.find_executable("fossil")
         # Fossil ran and refused: its own words, with the path as <repository>.
         error.should eq("fossil sql: not a valid repository: <repository> (exit 1)")

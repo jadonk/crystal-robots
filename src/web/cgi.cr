@@ -85,7 +85,7 @@ module CrystalRobots::Web
       {% else %}
         return new({} of String => String) unless repository && !repository.empty?
         return new({} of String => String) unless File.exists?(repository)
-        program = fossil_program
+        program = fossil_program(log)
         # Fossil gets the resolved path, so a link switched mid-query can't
         # make it open (and name) a file the redaction doesn't know.
         resolved = begin
@@ -298,23 +298,99 @@ module CrystalRobots::Web
       path
     end
 
+    # The nearest of up to 8 ancestors, from `pid` up, whose program is
+    # fossil, by /proc/PID/exe; and what couldn't be read on the way
+    # ("/proc/PID/exe: REASON"), so a failed read isn't reported as "no
+    # fossil" with its cause lost. `readlink` and `read` are File.readlink and
+    # File.read, given so specs can stage a failure.
+    def self.ancestor_fossil(pid : String, readlink : Proc(String, String), read : Proc(String, String)) : {String?, Array(String), Bool}
+      unread = [] of String
+      8.times do
+        break if pid == "0" || pid == "1"
+        link = ""
+        exe = begin
+          link = readlink.call("/proc/#{pid}/exe")
+          link.rchop(" (deleted)")
+        rescue e : IO::Error # File::Error is one; a process gone mid-read raises IO::Error
+          unread << "/proc/#{pid}/exe: #{e.message}"
+          ""
+        end
+        # " (deleted)": the running fossil's file was deleted or replaced
+        # since it started (an upgrade), so its path may be gone or another version.
+        return {exe, unread, link.ends_with?(" (deleted)")} if File.basename(exe) == "fossil"
+        parent = begin
+          read.call("/proc/#{pid}/stat").split(") ").last.split(' ')[1]?
+        rescue e : IO::Error # File::Error is one; a process gone mid-read raises IO::Error
+          unread << "/proc/#{pid}/stat: #{e.message}"
+          nil
+        end
+        break unless parent
+        pid = parent
+      end
+      {nil, unread, false}
+    end
+
     # The fossil serving this request, by its full path. OCX's app page
     # gives the program no PATH, so `fossil` alone may not be found. The
     # nearest ancestor process that is fossil (the parent under Fossil's
     # /ext; under OCX's app page, ocx2-cgi's parent), as ocx-console finds
-    # it; else PATH's, else a usual place.
-    def self.fossil_program : String
+    # it; else PATH's, else a usual place. A fallback says so in one line on
+    # `log` (stderr: meant for the server's log), naming the fossil it chose
+    # and how, so the read is never quietly served by another fossil (How we
+    # build §5).
+    def self.fossil_program(log : IO = STDERR) : String
+      found = nil.as(String?)
+      unread = [] of String
+      walked = false
+      replaced = false
       {% if flag?(:linux) %}
-        pid = LibC.getppid.to_s
-        8.times do
-          break if pid == "0" || pid == "1"
-          exe = (File.readlink("/proc/#{pid}/exe") rescue "").rchop(" (deleted)")
-          return exe if File.basename(exe) == "fossil"
-          pid = (File.read("/proc/#{pid}/stat").split(") ").last.split(' ')[1]? rescue nil) || break
-        end
+        found, unread, replaced = ancestor_fossil(LibC.getppid.to_s,
+          ->(path : String) { File.readlink(path) }, ->(path : String) { File.read(path) })
+        walked = true
       {% end %}
-      Process.find_executable("fossil") ||
-        {"/usr/local/bin/fossil", "/usr/bin/fossil"}.find { |f| File::Info.executable?(f) } || "fossil"
+      chosen, note = fossil_note(found, unread, walked, replaced) do
+        if on_path = Process.find_executable("fossil")
+          {on_path, "from PATH"}
+        elsif usual = {"/usr/local/bin/fossil", "/usr/bin/fossil"}.find { |f| File::Info.executable?(f) }
+          {usual, "a usual place"}
+        else
+          {"fossil", "the bare name; none found"}
+        end
+      end
+      log.puts note if note
+      chosen
+    end
+
+    # The fossil to run and the line to log for it, or nil when there's
+    # nothing to say: an ancestor fossil found with every read on the way
+    # done. Otherwise the line says what happened, without claiming more:
+    # found, but its file deleted or replaced since it started; found after reads that failed; no ancestor lookup on this system; no
+    # fossil among the ancestors; or none found among those that could be
+    # read. The block gives the fallback and how it was found.
+    def self.fossil_note(found : String?, unread : Array(String), walked : Bool, replaced : Bool = false, & : -> {String, String}) : {String, String?}
+      failed = unread.empty? ? "" : " (couldn't read #{unread.join(", ")})"
+      if found
+        if replaced
+          return {found, one_line("crystal-robots: saved robots: the running fossil's file was deleted or replaced since it started; using #{found}, which may now be missing or a different version#{failed}")}
+        end
+        return {found, nil} if unread.empty?
+        return {found, one_line("crystal-robots: saved robots: using ancestor #{found}#{failed}")}
+      end
+      chosen, how = yield
+      why = if !walked
+              "no ancestor lookup on this system"
+            elsif unread.empty?
+              "no fossil among the ancestors searched (the nearest 8, short of PID 1)"
+            else
+              "no fossil found among the ancestors that could be read#{failed}"
+            end
+      {chosen, one_line("crystal-robots: saved robots: #{why}; using #{chosen} (#{how})")}
+    end
+
+    # `text` with line breaks written as \\n and \\r, so a path that holds one
+    # can't split the one log line.
+    def self.one_line(text : String) : String
+      text.gsub('\\', "\\\\").gsub('\n', "\\n").gsub('\r', "\\r")
     end
   end
 
