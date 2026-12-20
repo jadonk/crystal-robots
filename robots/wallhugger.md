@@ -5,8 +5,6 @@ middle as it goes. Like the `rook` example it only ever travels along the
 axes, and like every CROBOTS robot it has to slow below half speed before a
 turn will take, so it brakes at each corner.
 
-*On December 20, 2026 its wall test changed from `while at_wall == 0` to `until at_wall`, which means the same in a fight and when read as Crystal; that changed its fights. [Before and after](https://ollama.openbeagle.org/crystal-robots/doc/trunk/docs/AND-OR-FIGHTS.md#wallhuggers-wall-test).*
-
 ```crystal
 # wallhugger
 # perimeter runner: east, north, west, south, scanning inward
