@@ -1293,6 +1293,7 @@ module CrystalRobots::Web
         md << "# Battle: #{field.robots.map { |r| inline(r.name) }.join(" vs ")}\n\n"
         md << "[Pick again](#{link_base}/battle) · seed #{seed} · limit #{limit} · #{field.cycles} cycles run · "
         md << "replay at #{cps} cycles per second (#{seconds} s), looping\n\n"
+        md << SHORT_CUT_NOTE << "\n\n"
         md << svg_animation(field, cps) << "\n\n"
         md << "## Frame #{frame + 1} of #{last + 1} (cycle #{f.cycle})\n\n"
         nav = [] of String
@@ -1357,7 +1358,7 @@ module CrystalRobots::Web
         md << "# Series: #{entries.map { |(n, _)| inline(n) }.join(" vs ")}\n\n"
         md << "[Pick again](#{link_base}/battle) · #{matches} matches · seeds #{seed} to #{seed + (matches - 1)} · limit #{limit} cycles each"
         md << " · #{trimmed} more dropped to keep the series under #{SERIES_CYCLE_MAX} cycles; lower the limit for more matches" if trimmed > 0
-        md << "\n\n"
+        md << "\n\n" << SHORT_CUT_NOTE << "\n\n"
         md << "## Score\n\n| Robot | Wins | Ties |\n| --- | --- | --- |\n"
         entries.each_with_index { |(n, _), i| md << "| #{inline(n)} | #{wins[i]} | #{ties[i]} |\n" }
         md << "\n## Matches\n\n| # | Seed | Cycles | Outcome | Damage | |\n| --- | --- | --- | --- | --- | --- |\n"

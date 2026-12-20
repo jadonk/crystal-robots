@@ -141,108 +141,113 @@ A fight saved before the change (a battle or tournament link) may replay differe
 
 ## wallhugger's wall test
 
-In the same change, wallhugger's `while at_wall == 0` became `until at_wall`. at_wall's answer is a comparison: in a fight that's 0 or 1, but in Crystal it's true or false, and `false == 0` is never true, so compiled as Crystal wallhugger skipped its scanning loop. `until at_wall` means the same in both. It also does one comparison fewer on each pass of the loop, which shifts wallhugger's timing, so its fights change too. Measured with the build after the change, wallhugger before and after the rewrite, seeds 1 to 20:
+In the same change, wallhugger's `while at_wall == 0` became `until at_wall`. at_wall's answer is a comparison: in a fight that's 0 or 1, but in Crystal it's true or false, and `false == 0` is never true, so compiled as Crystal wallhugger skipped its scanning loop. `until at_wall` means the same in both, but does one comparison fewer on each pass, so wallhugger's timing shifts. wallhugger also uses `&&` itself. These are its whole change: the old wallhugger with the build before the change, against the new wallhugger with the build after, seeds 1 to 20 (the other robots as they are in each build):
 
-- wallhugger vs counter: 18 of 20 change, 2 with a different result
+- wallhugger vs counter: 20 of 20 change, 2 with a different result
 - wallhugger vs rabbit: 20 of 20 change, 0 with a different result
-- wallhugger vs rook: 18 of 20 change, 9 with a different result
-- wallhugger vs sniper: 20 of 20 change, 1 with a different result
-- wallhugger vs counter vs rook vs sniper: 19 of 20 change, 14 with a different result
+- wallhugger vs rook: 20 of 20 change, 13 with a different result
+- wallhugger vs sniper: 20 of 20 change, 2 with a different result
+- wallhugger vs counter vs rook vs sniper: 20 of 20 change, 14 with a different result
 
 | Line-up | Seed | Before | After |
 | --- | --- | --- | --- |
-| wallhugger, counter | 1 | 12180 cycles, survivor counter: damage=5% | 22275 cycles, survivor counter: damage=45% |
-| wallhugger, counter | 3 | 14595 cycles, survivor counter: damage=0% | 14505 cycles, survivor counter: damage=0% |
-| wallhugger, counter | 4 | 21810 cycles, survivor counter: damage=22% | 17895 cycles, survivor counter: damage=22% |
-| wallhugger, counter | 6 | 10995 cycles, survivor counter: damage=3% | 24090 cycles, survivor counter: damage=31% |
-| wallhugger, counter | 7 | 19020 cycles, survivor counter: damage=0% | 27840 cycles, survivor counter: damage=74% |
-| wallhugger, counter | 8 | 16335 cycles, survivor counter: damage=27% | 14580 cycles, survivor wallhugger: damage=8% |
-| wallhugger, counter | 9 | 35685 cycles, survivor wallhugger: damage=30% | 17835 cycles, survivor counter: damage=8% |
-| wallhugger, counter | 10 | 16620 cycles, survivor counter: damage=11% | 25140 cycles, survivor counter: damage=30% |
-| wallhugger, counter | 11 | 19920 cycles, survivor counter: damage=64% | 25935 cycles, survivor counter: damage=33% |
-| wallhugger, counter | 12 | 17865 cycles, survivor counter: damage=11% | 16935 cycles, survivor counter: damage=3% |
-| wallhugger, counter | 13 | 16260 cycles, survivor counter: damage=3% | 15015 cycles, survivor counter: damage=0% |
-| wallhugger, counter | 14 | 15615 cycles, survivor counter: damage=9% | 21720 cycles, survivor counter: damage=33% |
-| wallhugger, counter | 15 | 27735 cycles, survivor counter: damage=44% | 32685 cycles, survivor counter: damage=96% |
-| wallhugger, counter | 16 | 23355 cycles, survivor counter: damage=37% | 23370 cycles, survivor counter: damage=37% |
-| wallhugger, counter | 17 | 8580 cycles, survivor counter: damage=13% | 23760 cycles, survivor counter: damage=65% |
-| wallhugger, counter | 18 | 17205 cycles, survivor counter: damage=3% | 17115 cycles, survivor counter: damage=3% |
-| wallhugger, counter | 19 | 19815 cycles, survivor counter: damage=55% | 21735 cycles, survivor counter: damage=51% |
-| wallhugger, counter | 20 | 17535 cycles, survivor counter: damage=29% | 24990 cycles, survivor counter: damage=69% |
-| wallhugger, rabbit | 1 | 24240 cycles, survivor wallhugger: damage=16% | 65490 cycles, survivor wallhugger: damage=16% |
-| wallhugger, rabbit | 2 | 30330 cycles, survivor wallhugger: damage=10% | 54930 cycles, survivor wallhugger: damage=26% |
-| wallhugger, rabbit | 3 | 92325 cycles, survivor wallhugger: damage=14% | 93870 cycles, survivor wallhugger: damage=6% |
-| wallhugger, rabbit | 4 | 30525 cycles, survivor wallhugger: damage=10% | 76590 cycles, survivor wallhugger: damage=6% |
-| wallhugger, rabbit | 5 | 23265 cycles, survivor wallhugger: damage=4% | 10845 cycles, survivor wallhugger: damage=4% |
-| wallhugger, rabbit | 6 | 34275 cycles, survivor wallhugger: damage=4% | 18900 cycles, survivor wallhugger: damage=6% |
-| wallhugger, rabbit | 7 | 51285 cycles, survivor wallhugger: damage=4% | 51135 cycles, survivor wallhugger: damage=4% |
-| wallhugger, rabbit | 8 | 21105 cycles, survivor wallhugger: damage=8% | 43755 cycles, survivor wallhugger: damage=12% |
-| wallhugger, rabbit | 9 | 25635 cycles, survivor wallhugger: damage=6% | 21510 cycles, survivor wallhugger: damage=4% |
-| wallhugger, rabbit | 10 | 24210 cycles, survivor wallhugger: damage=4% | 23805 cycles, survivor wallhugger: damage=4% |
-| wallhugger, rabbit | 11 | 28830 cycles, survivor wallhugger: damage=8% | 12495 cycles, survivor wallhugger: damage=10% |
-| wallhugger, rabbit | 12 | 27915 cycles, survivor wallhugger: damage=12% | 60885 cycles, survivor wallhugger: damage=6% |
-| wallhugger, rabbit | 13 | 69105 cycles, survivor wallhugger: damage=6% | 39540 cycles, survivor wallhugger: damage=16% |
-| wallhugger, rabbit | 14 | 14700 cycles, survivor wallhugger: damage=4% | 14595 cycles, survivor wallhugger: damage=4% |
-| wallhugger, rabbit | 15 | 46860 cycles, survivor wallhugger: damage=4% | 48750 cycles, survivor wallhugger: damage=4% |
-| wallhugger, rabbit | 16 | 33165 cycles, survivor wallhugger: damage=8% | 44235 cycles, survivor wallhugger: damage=14% |
-| wallhugger, rabbit | 17 | 38730 cycles, survivor wallhugger: damage=4% | 38700 cycles, survivor wallhugger: damage=4% |
-| wallhugger, rabbit | 18 | 49500 cycles, survivor wallhugger: damage=4% | 49890 cycles, survivor wallhugger: damage=4% |
-| wallhugger, rabbit | 19 | 69405 cycles, survivor wallhugger: damage=6% | 69180 cycles, survivor wallhugger: damage=6% |
-| wallhugger, rabbit | 20 | 22440 cycles, survivor wallhugger: damage=16% | 25860 cycles, survivor wallhugger: damage=8% |
-| wallhugger, rook | 1 | 11910 cycles, survivor rook: damage=85% | 11880 cycles, survivor rook: damage=82% |
-| wallhugger, rook | 3 | 18360 cycles, survivor rook: damage=98% | 13530 cycles, survivor rook: damage=99% |
-| wallhugger, rook | 4 | 14355 cycles, survivor wallhugger: damage=10% | 20745 cycles, survivor wallhugger: damage=73% |
-| wallhugger, rook | 5 | 22875 cycles, survivor wallhugger: damage=14% | 26700 cycles, survivor rook: damage=40% |
-| wallhugger, rook | 6 | 17025 cycles, survivor rook: damage=19% | 15345 cycles, survivor wallhugger: damage=91% |
-| wallhugger, rook | 7 | 21945 cycles, survivor wallhugger: damage=19% | 24120 cycles, survivor wallhugger: damage=73% |
-| wallhugger, rook | 8 | 18075 cycles, survivor wallhugger: damage=85% | 17535 cycles, survivor wallhugger: damage=70% |
-| wallhugger, rook | 9 | 34185 cycles, survivor rook: damage=82% | 16350 cycles, survivor wallhugger: damage=73% |
-| wallhugger, rook | 10 | 28575 cycles, survivor rook: damage=33% | 25620 cycles, survivor wallhugger: damage=21% |
-| wallhugger, rook | 12 | 21825 cycles, survivor rook: damage=16% | 22365 cycles, survivor wallhugger: damage=62% |
-| wallhugger, rook | 13 | 28950 cycles, survivor rook: damage=35% | 25065 cycles, survivor rook: damage=48% |
-| wallhugger, rook | 14 | 28770 cycles, survivor wallhugger: damage=36% | 20565 cycles, survivor rook: damage=25% |
-| wallhugger, rook | 15 | 26715 cycles, survivor rook: damage=75% | 24450 cycles, survivor wallhugger: damage=29% |
-| wallhugger, rook | 16 | 19785 cycles, survivor wallhugger: damage=12% | 31275 cycles, survivor wallhugger: damage=20% |
-| wallhugger, rook | 17 | 7200 cycles, survivor wallhugger: damage=94% | 7035 cycles, survivor wallhugger: damage=89% |
-| wallhugger, rook | 18 | 10470 cycles, survivor wallhugger: damage=99% | 10305 cycles, survivor wallhugger: damage=94% |
-| wallhugger, rook | 19 | 28620 cycles, survivor wallhugger: damage=40% | 8715 cycles, mutual destruction |
-| wallhugger, rook | 20 | 8205 cycles, survivor rook: damage=83% | 14790 cycles, survivor wallhugger: damage=53% |
-| wallhugger, sniper | 1 | 67275 cycles, survivor wallhugger: damage=28% | 45990 cycles, survivor wallhugger: damage=37% |
-| wallhugger, sniper | 2 | 96675 cycles, survivor wallhugger: damage=23% | 60465 cycles, survivor wallhugger: damage=32% |
-| wallhugger, sniper | 3 | 114405 cycles, survivor wallhugger: damage=7% | 114255 cycles, survivor wallhugger: damage=7% |
-| wallhugger, sniper | 4 | 44985 cycles, survivor wallhugger: damage=23% | 49305 cycles, survivor wallhugger: damage=44% |
-| wallhugger, sniper | 5 | 9315 cycles, survivor sniper: damage=0% | 9315 cycles, survivor sniper: damage=5% |
-| wallhugger, sniper | 6 | 44295 cycles, survivor wallhugger: damage=22% | 42210 cycles, survivor wallhugger: damage=26% |
-| wallhugger, sniper | 7 | 107355 cycles, survivor wallhugger: damage=10% | 99330 cycles, survivor wallhugger: damage=7% |
-| wallhugger, sniper | 8 | 26115 cycles, survivor sniper: damage=42% | 82710 cycles, survivor wallhugger: damage=51% |
-| wallhugger, sniper | 9 | 51690 cycles, survivor wallhugger: damage=28% | 62535 cycles, survivor wallhugger: damage=27% |
-| wallhugger, sniper | 10 | 34710 cycles, survivor sniper: damage=18% | 34440 cycles, survivor sniper: damage=18% |
-| wallhugger, sniper | 11 | 52185 cycles, survivor wallhugger: damage=30% | 67005 cycles, survivor wallhugger: damage=26% |
-| wallhugger, sniper | 12 | 59295 cycles, survivor wallhugger: damage=24% | 63255 cycles, survivor wallhugger: damage=24% |
-| wallhugger, sniper | 13 | 24060 cycles, survivor wallhugger: damage=9% | 59550 cycles, survivor wallhugger: damage=26% |
-| wallhugger, sniper | 14 | 62535 cycles, survivor wallhugger: damage=22% | 62295 cycles, survivor wallhugger: damage=28% |
-| wallhugger, sniper | 15 | 102945 cycles, survivor wallhugger: damage=22% | 102855 cycles, survivor wallhugger: damage=21% |
-| wallhugger, sniper | 16 | 40335 cycles, survivor wallhugger: damage=28% | 55395 cycles, survivor wallhugger: damage=30% |
-| wallhugger, sniper | 17 | 46485 cycles, survivor wallhugger: damage=20% | 40845 cycles, survivor wallhugger: damage=38% |
-| wallhugger, sniper | 18 | 130185 cycles, survivor wallhugger: damage=12% | 122400 cycles, survivor wallhugger: damage=18% |
-| wallhugger, sniper | 19 | 142395 cycles, survivor wallhugger: damage=27% | 142230 cycles, survivor wallhugger: damage=25% |
-| wallhugger, sniper | 20 | 51225 cycles, survivor wallhugger: damage=25% | 61140 cycles, survivor wallhugger: damage=31% |
-| wallhugger, counter, rook, sniper | 1 | 84075 cycles, survivor wallhugger: damage=38% | 87120 cycles, survivor counter: damage=80% |
-| wallhugger, counter, rook, sniper | 2 | 79050 cycles, survivor counter: damage=77% | 59235 cycles, survivor counter: damage=88% |
-| wallhugger, counter, rook, sniper | 3 | 33555 cycles, survivor sniper: damage=46% | 56745 cycles, survivor wallhugger: damage=44% |
-| wallhugger, counter, rook, sniper | 4 | 120450 cycles, survivor wallhugger: damage=93% | 58710 cycles, survivor sniper: damage=80% |
-| wallhugger, counter, rook, sniper | 5 | 34680 cycles, survivor sniper: damage=47% | 49890 cycles, survivor rook: damage=88% |
-| wallhugger, counter, rook, sniper | 6 | 27735 cycles, survivor sniper: damage=35% | 73755 cycles, survivor counter: damage=48% |
-| wallhugger, counter, rook, sniper | 7 | 58215 cycles, survivor sniper: damage=55% | 28080 cycles, survivor counter: damage=35% |
-| wallhugger, counter, rook, sniper | 8 | 86295 cycles, survivor counter: damage=64% | 46770 cycles, survivor sniper: damage=45% |
-| wallhugger, counter, rook, sniper | 9 | 49680 cycles, survivor sniper: damage=60% | 61605 cycles, survivor wallhugger: damage=29% |
-| wallhugger, counter, rook, sniper | 10 | 23595 cycles, survivor sniper: damage=35% | 32145 cycles, survivor wallhugger: damage=44% |
-| wallhugger, counter, rook, sniper | 11 | 86700 cycles, survivor sniper: damage=87% | 35430 cycles, survivor wallhugger: damage=46% |
-| wallhugger, counter, rook, sniper | 12 | 47985 cycles, mutual destruction | 48735 cycles, survivor wallhugger: damage=42% |
-| wallhugger, counter, rook, sniper | 14 | 36690 cycles, survivor counter: damage=36% | 112755 cycles, survivor wallhugger: damage=27% |
-| wallhugger, counter, rook, sniper | 15 | 43800 cycles, survivor sniper: damage=70% | 32475 cycles, survivor sniper: damage=66% |
-| wallhugger, counter, rook, sniper | 16 | 43020 cycles, survivor sniper: damage=35% | 40380 cycles, survivor counter: damage=77% |
-| wallhugger, counter, rook, sniper | 17 | 65460 cycles, survivor wallhugger: damage=44% | 51975 cycles, survivor wallhugger: damage=32% |
-| wallhugger, counter, rook, sniper | 18 | 26325 cycles, survivor sniper: damage=61% | 26025 cycles, survivor sniper: damage=63% |
-| wallhugger, counter, rook, sniper | 19 | 135225 cycles, survivor wallhugger: damage=52% | 84165 cycles, survivor sniper: damage=88% |
-| wallhugger, counter, rook, sniper | 20 | 49710 cycles, survivor sniper: damage=54% | 30165 cycles, survivor sniper: damage=67% |
+| wallhugger, counter | 1 | 28560 cycles, survivor counter: damage=36% | 22275 cycles, survivor counter: damage=45% |
+| wallhugger, counter | 2 | 23955 cycles, survivor counter: damage=25% | 13875 cycles, survivor counter: damage=0% |
+| wallhugger, counter | 3 | 24360 cycles, survivor counter: damage=23% | 14505 cycles, survivor counter: damage=0% |
+| wallhugger, counter | 4 | 20670 cycles, survivor counter: damage=21% | 17895 cycles, survivor counter: damage=22% |
+| wallhugger, counter | 5 | 25035 cycles, survivor counter: damage=17% | 19845 cycles, survivor counter: damage=0% |
+| wallhugger, counter | 6 | 14505 cycles, survivor counter: damage=0% | 24090 cycles, survivor counter: damage=31% |
+| wallhugger, counter | 7 | 24360 cycles, survivor counter: damage=14% | 27840 cycles, survivor counter: damage=74% |
+| wallhugger, counter | 8 | 18480 cycles, survivor counter: damage=30% | 14580 cycles, survivor wallhugger: damage=8% |
+| wallhugger, counter | 9 | 22335 cycles, survivor counter: damage=69% | 17835 cycles, survivor counter: damage=8% |
+| wallhugger, counter | 10 | 16650 cycles, survivor counter: damage=13% | 25140 cycles, survivor counter: damage=30% |
+| wallhugger, counter | 11 | 12990 cycles, survivor wallhugger: damage=4% | 25935 cycles, survivor counter: damage=33% |
+| wallhugger, counter | 12 | 21540 cycles, survivor counter: damage=37% | 16935 cycles, survivor counter: damage=3% |
+| wallhugger, counter | 13 | 16200 cycles, survivor counter: damage=3% | 15015 cycles, survivor counter: damage=0% |
+| wallhugger, counter | 14 | 17640 cycles, survivor counter: damage=33% | 21720 cycles, survivor counter: damage=33% |
+| wallhugger, counter | 15 | 14700 cycles, survivor counter: damage=27% | 32685 cycles, survivor counter: damage=96% |
+| wallhugger, counter | 16 | 13575 cycles, survivor counter: damage=11% | 23370 cycles, survivor counter: damage=37% |
+| wallhugger, counter | 17 | 11160 cycles, survivor counter: damage=8% | 23760 cycles, survivor counter: damage=65% |
+| wallhugger, counter | 18 | 17220 cycles, survivor counter: damage=0% | 17115 cycles, survivor counter: damage=3% |
+| wallhugger, counter | 19 | 16995 cycles, survivor counter: damage=0% | 21735 cycles, survivor counter: damage=51% |
+| wallhugger, counter | 20 | 7185 cycles, survivor counter: damage=8% | 24990 cycles, survivor counter: damage=69% |
+| wallhugger, rabbit | 1 | 53460 cycles, survivor wallhugger: damage=6% | 65490 cycles, survivor wallhugger: damage=16% |
+| wallhugger, rabbit | 2 | 17055 cycles, survivor wallhugger: damage=8% | 54930 cycles, survivor wallhugger: damage=26% |
+| wallhugger, rabbit | 3 | 11700 cycles, survivor wallhugger: damage=4% | 93870 cycles, survivor wallhugger: damage=6% |
+| wallhugger, rabbit | 4 | 31185 cycles, survivor wallhugger: damage=4% | 76590 cycles, survivor wallhugger: damage=6% |
+| wallhugger, rabbit | 5 | 27645 cycles, survivor wallhugger: damage=12% | 10845 cycles, survivor wallhugger: damage=4% |
+| wallhugger, rabbit | 6 | 46095 cycles, survivor wallhugger: damage=12% | 18900 cycles, survivor wallhugger: damage=6% |
+| wallhugger, rabbit | 7 | 22965 cycles, survivor wallhugger: damage=12% | 51135 cycles, survivor wallhugger: damage=4% |
+| wallhugger, rabbit | 8 | 43440 cycles, survivor wallhugger: damage=8% | 43755 cycles, survivor wallhugger: damage=12% |
+| wallhugger, rabbit | 9 | 21450 cycles, survivor wallhugger: damage=4% | 21510 cycles, survivor wallhugger: damage=4% |
+| wallhugger, rabbit | 10 | 76620 cycles, survivor wallhugger: damage=6% | 23805 cycles, survivor wallhugger: damage=4% |
+| wallhugger, rabbit | 11 | 13530 cycles, survivor wallhugger: damage=10% | 12495 cycles, survivor wallhugger: damage=10% |
+| wallhugger, rabbit | 12 | 47280 cycles, survivor wallhugger: damage=24% | 60885 cycles, survivor wallhugger: damage=6% |
+| wallhugger, rabbit | 13 | 69570 cycles, survivor wallhugger: damage=6% | 39540 cycles, survivor wallhugger: damage=16% |
+| wallhugger, rabbit | 14 | 23295 cycles, survivor wallhugger: damage=12% | 14595 cycles, survivor wallhugger: damage=4% |
+| wallhugger, rabbit | 15 | 23730 cycles, survivor wallhugger: damage=4% | 48750 cycles, survivor wallhugger: damage=4% |
+| wallhugger, rabbit | 16 | 85905 cycles, survivor wallhugger: damage=14% | 44235 cycles, survivor wallhugger: damage=14% |
+| wallhugger, rabbit | 17 | 21195 cycles, survivor wallhugger: damage=8% | 38700 cycles, survivor wallhugger: damage=4% |
+| wallhugger, rabbit | 18 | 75615 cycles, survivor wallhugger: damage=4% | 49890 cycles, survivor wallhugger: damage=4% |
+| wallhugger, rabbit | 19 | 68760 cycles, survivor wallhugger: damage=6% | 69180 cycles, survivor wallhugger: damage=6% |
+| wallhugger, rabbit | 20 | 20145 cycles, survivor wallhugger: damage=6% | 25860 cycles, survivor wallhugger: damage=8% |
+| wallhugger, rook | 1 | 28755 cycles, survivor rook: damage=24% | 11880 cycles, survivor rook: damage=82% |
+| wallhugger, rook | 2 | 15930 cycles, survivor rook: damage=68% | 7320 cycles, survivor rook: damage=98% |
+| wallhugger, rook | 3 | 15240 cycles, mutual destruction | 13530 cycles, survivor rook: damage=99% |
+| wallhugger, rook | 4 | 14430 cycles, survivor rook: damage=13% | 20745 cycles, survivor wallhugger: damage=73% |
+| wallhugger, rook | 5 | 20895 cycles, survivor wallhugger: damage=68% | 26700 cycles, survivor rook: damage=40% |
+| wallhugger, rook | 6 | 12240 cycles, survivor rook: damage=18% | 15345 cycles, survivor wallhugger: damage=91% |
+| wallhugger, rook | 7 | 20925 cycles, survivor rook: damage=10% | 24120 cycles, survivor wallhugger: damage=73% |
+| wallhugger, rook | 8 | 19185 cycles, survivor rook: damage=11% | 17535 cycles, survivor wallhugger: damage=70% |
+| wallhugger, rook | 9 | 19275 cycles, survivor wallhugger: damage=89% | 16350 cycles, survivor wallhugger: damage=73% |
+| wallhugger, rook | 10 | 9360 cycles, survivor rook: damage=96% | 25620 cycles, survivor wallhugger: damage=21% |
+| wallhugger, rook | 11 | 8550 cycles, survivor rook: damage=83% | 6690 cycles, survivor rook: damage=96% |
+| wallhugger, rook | 12 | 21045 cycles, survivor rook: damage=29% | 22365 cycles, survivor wallhugger: damage=62% |
+| wallhugger, rook | 13 | 29025 cycles, survivor rook: damage=27% | 25065 cycles, survivor rook: damage=48% |
+| wallhugger, rook | 14 | 15015 cycles, survivor rook: damage=53% | 20565 cycles, survivor rook: damage=25% |
+| wallhugger, rook | 15 | 9630 cycles, survivor rook: damage=96% | 24450 cycles, survivor wallhugger: damage=29% |
+| wallhugger, rook | 16 | 22035 cycles, survivor wallhugger: damage=72% | 31275 cycles, survivor wallhugger: damage=20% |
+| wallhugger, rook | 17 | 14505 cycles, survivor rook: damage=26% | 7035 cycles, survivor wallhugger: damage=89% |
+| wallhugger, rook | 18 | 13635 cycles, survivor rook: damage=16% | 10305 cycles, survivor wallhugger: damage=94% |
+| wallhugger, rook | 19 | 12735 cycles, survivor rook: damage=92% | 8715 cycles, mutual destruction |
+| wallhugger, rook | 20 | 3990 cycles, survivor rook: damage=95% | 14790 cycles, survivor wallhugger: damage=53% |
+| wallhugger, sniper | 1 | 70920 cycles, survivor wallhugger: damage=7% | 45990 cycles, survivor wallhugger: damage=37% |
+| wallhugger, sniper | 2 | 98535 cycles, survivor wallhugger: damage=26% | 60465 cycles, survivor wallhugger: damage=32% |
+| wallhugger, sniper | 3 | 70350 cycles, survivor wallhugger: damage=18% | 114255 cycles, survivor wallhugger: damage=7% |
+| wallhugger, sniper | 4 | 83235 cycles, survivor wallhugger: damage=32% | 49305 cycles, survivor wallhugger: damage=44% |
+| wallhugger, sniper | 5 | 116415 cycles, survivor wallhugger: damage=27% | 9315 cycles, survivor sniper: damage=5% |
+| wallhugger, sniper | 6 | 59490 cycles, survivor wallhugger: damage=22% | 42210 cycles, survivor wallhugger: damage=26% |
+| wallhugger, sniper | 7 | 52545 cycles, survivor wallhugger: damage=46% | 99330 cycles, survivor wallhugger: damage=7% |
+| wallhugger, sniper | 8 | 36345 cycles, survivor wallhugger: damage=29% | 82710 cycles, survivor wallhugger: damage=51% |
+| wallhugger, sniper | 9 | 67425 cycles, survivor wallhugger: damage=30% | 62535 cycles, survivor wallhugger: damage=27% |
+| wallhugger, sniper | 10 | 158595 cycles, survivor wallhugger: damage=23% | 34440 cycles, survivor sniper: damage=18% |
+| wallhugger, sniper | 11 | 52530 cycles, survivor wallhugger: damage=32% | 67005 cycles, survivor wallhugger: damage=26% |
+| wallhugger, sniper | 12 | 96015 cycles, survivor wallhugger: damage=26% | 63255 cycles, survivor wallhugger: damage=24% |
+| wallhugger, sniper | 13 | 98640 cycles, survivor wallhugger: damage=21% | 59550 cycles, survivor wallhugger: damage=26% |
+| wallhugger, sniper | 14 | 93255 cycles, survivor wallhugger: damage=48% | 62295 cycles, survivor wallhugger: damage=28% |
+| wallhugger, sniper | 15 | 59550 cycles, survivor wallhugger: damage=32% | 102855 cycles, survivor wallhugger: damage=21% |
+| wallhugger, sniper | 16 | 139230 cycles, survivor wallhugger: damage=15% | 55395 cycles, survivor wallhugger: damage=30% |
+| wallhugger, sniper | 17 | 53145 cycles, survivor wallhugger: damage=26% | 40845 cycles, survivor wallhugger: damage=38% |
+| wallhugger, sniper | 18 | 36435 cycles, survivor wallhugger: damage=33% | 122400 cycles, survivor wallhugger: damage=18% |
+| wallhugger, sniper | 19 | 43035 cycles, survivor wallhugger: damage=9% | 142230 cycles, survivor wallhugger: damage=25% |
+| wallhugger, sniper | 20 | 152490 cycles, survivor wallhugger: damage=18% | 61140 cycles, survivor wallhugger: damage=31% |
+| wallhugger, counter, rook, sniper | 1 | 41925 cycles, survivor sniper: damage=24% | 87120 cycles, survivor counter: damage=80% |
+| wallhugger, counter, rook, sniper | 2 | 31815 cycles, survivor sniper: damage=57% | 59235 cycles, survivor counter: damage=88% |
+| wallhugger, counter, rook, sniper | 3 | 58440 cycles, survivor wallhugger: damage=60% | 56745 cycles, survivor wallhugger: damage=44% |
+| wallhugger, counter, rook, sniper | 4 | 65655 cycles, survivor sniper: damage=88% | 58710 cycles, survivor sniper: damage=80% |
+| wallhugger, counter, rook, sniper | 5 | 60150 cycles, survivor counter: damage=87% | 49890 cycles, survivor rook: damage=88% |
+| wallhugger, counter, rook, sniper | 6 | 51495 cycles, survivor sniper: damage=93% | 73755 cycles, survivor counter: damage=48% |
+| wallhugger, counter, rook, sniper | 7 | 49185 cycles, survivor counter: damage=36% | 28080 cycles, survivor counter: damage=35% |
+| wallhugger, counter, rook, sniper | 8 | 119310 cycles, survivor wallhugger: damage=71% | 46770 cycles, survivor sniper: damage=45% |
+| wallhugger, counter, rook, sniper | 9 | 45525 cycles, survivor wallhugger: damage=45% | 61605 cycles, survivor wallhugger: damage=29% |
+| wallhugger, counter, rook, sniper | 10 | 15225 cycles, survivor sniper: damage=17% | 32145 cycles, survivor wallhugger: damage=44% |
+| wallhugger, counter, rook, sniper | 11 | 41595 cycles, survivor counter: damage=66% | 35430 cycles, survivor wallhugger: damage=46% |
+| wallhugger, counter, rook, sniper | 12 | 26355 cycles, survivor sniper: damage=31% | 48735 cycles, survivor wallhugger: damage=42% |
+| wallhugger, counter, rook, sniper | 13 | 31500 cycles, survivor sniper: damage=22% | 19020 cycles, survivor sniper: damage=0% |
+| wallhugger, counter, rook, sniper | 14 | 60780 cycles, survivor counter: damage=58% | 112755 cycles, survivor wallhugger: damage=27% |
+| wallhugger, counter, rook, sniper | 15 | 72690 cycles, survivor wallhugger: damage=44% | 32475 cycles, survivor sniper: damage=66% |
+| wallhugger, counter, rook, sniper | 16 | 54600 cycles, survivor sniper: damage=63% | 40380 cycles, survivor counter: damage=77% |
+| wallhugger, counter, rook, sniper | 17 | 163005 cycles, survivor wallhugger: damage=30% | 51975 cycles, survivor wallhugger: damage=32% |
+| wallhugger, counter, rook, sniper | 18 | 43290 cycles, survivor counter: damage=70% | 26025 cycles, survivor sniper: damage=63% |
+| wallhugger, counter, rook, sniper | 19 | 52965 cycles, survivor counter: damage=96% | 84165 cycles, survivor sniper: damage=88% |
+| wallhugger, counter, rook, sniper | 20 | 40155 cycles, survivor counter: damage=69% | 30165 cycles, survivor sniper: damage=67% |

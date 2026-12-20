@@ -1171,6 +1171,8 @@ describe "the note that && and || now stop early" do
     note = CrystalRobots::Web::CGI::SHORT_CUT_NOTE
     note.should contain("&&")
     run_cgi("oi", "/battle").should contain(note)
+    run_cgi("oi", "/battle", "GET", "r=counter&r=rook&seed=3&limit=3000").should contain(note)
+    run_cgi("oi", "/battle", "GET", "r=counter&r=rook&seed=3&limit=3000&matches=2").should contain(note)
     run_cgi("oi", "/tournament", "GET", "r=counter&r=rabbit&r=rook&seed=1&limit=30000").should contain(note)
     File.read(File.expand_path("../site/tournament/index.html", __DIR__)).should contain("may replay differently")
   end

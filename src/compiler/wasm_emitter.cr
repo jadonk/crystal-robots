@@ -684,10 +684,15 @@ module CrystalRobots::Compiler
         const(0) + expression(@program.arg(i, 1), ctx) + op(Opcodes::I32_sub) + tick(cost.operator)
       when :and, :or
         # As Crystal: the right side runs only when the left doesn't decide.
+        # (^ shares the :or rule with ||, but needs both sides.)
+        opt = @program.type(@program.arg(i, 1))
+        if opt == Type::XorOperator
+          return binary(opt, expression(@program.arg(i, 0), ctx), expression(@program.arg(i, 2), ctx)) + tick(cost.operator)
+        end
         left = expression(@program.arg(i, 0), ctx)
         right = expression(@program.arg(i, 2), ctx) + const(0) + op(Opcodes::I32_ne)
-        decided = const(@program.node(i).rule == :and ? 0 : 1)
-        taken, other = @program.node(i).rule == :and ? {right, decided} : {decided, right}
+        decided = const(opt == Type::AndOperator ? 0 : 1)
+        taken, other = opt == Type::AndOperator ? {right, decided} : {decided, right}
         left + op(Opcodes::If) + Bytes[Valtype::I32.value] + taken + op(Opcodes::Else) + other + op(Opcodes::End) + tick(cost.operator)
       when :mul, :add, :cmp, :eq
         binary(@program.type(@program.arg(i, 1)), expression(@program.arg(i, 0), ctx), expression(@program.arg(i, 2), ctx)) + tick(cost.operator)

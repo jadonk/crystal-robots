@@ -249,13 +249,18 @@ module CrystalRobots::Compiler
         compile_expr(@program.arg(i, 1), inner, calc, ctx)
       when :and, :or
         # As Crystal: the right side runs only when the left doesn't decide.
+        # (^ shares the :or rule with ||, but needs both sides.)
+        opt = @program.type(@program.arg(i, 1))
         left = ctx.temp
         right = ctx.temp
-        value = binary(@program.type(@program.arg(i, 1)), load_slot(left), load_slot(right))
+        value = binary(opt, load_slot(left), load_slot(right))
         calc = block(store_slot(dst, value) + jump(charge(cost.operator, after)))
-        decided = block(store_slot(dst, const(@program.node(i).rule == :and ? 0 : 1)) + jump(charge(cost.operator, after)))
+        if opt == Type::XorOperator
+          return compile_expr(@program.arg(i, 0), left, compile_expr(@program.arg(i, 2), right, calc, ctx), ctx)
+        end
+        decided = block(store_slot(dst, const(opt == Type::AndOperator ? 0 : 1)) + jump(charge(cost.operator, after)))
         rhs = compile_expr(@program.arg(i, 2), right, calc, ctx)
-        taken, other = @program.node(i).rule == :and ? {rhs, decided} : {decided, rhs}
+        taken, other = opt == Type::AndOperator ? {rhs, decided} : {decided, rhs}
         choice = block(load_slot(left) + op(Opcodes::If) + Bytes[BlockVoid] + jump(taken) + op(Opcodes::Else) + jump(other) + op(Opcodes::End))
         compile_expr(@program.arg(i, 0), left, choice, ctx)
       when :mul, :add, :cmp, :eq

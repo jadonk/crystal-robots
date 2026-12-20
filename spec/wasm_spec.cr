@@ -7,19 +7,19 @@ alias W = CrystalRobots::Compiler::WASM_Emitter
 DIFFERENTIAL = {
   # && and || stop early, as in Crystal: a right side with a side effect
   # (a print, a builtin) runs only when the left doesn't decide.
-  "&& and || stopping early" => "def hit(n)\n  puts n\n  n\nend\nmain(\"S\") do\n  puts 0 && hit(1)\n  puts 2 && hit(3)\n  puts 4 || hit(5)\n  puts 0 || hit(6)\n  puts 0 && cannon(1, 2)\n  puts 1 || scan(3, 4)\n  puts 1 && scan(5, 6)\n  sleep\nend\n",
+  "&& and || stopping early" => "def hit(n)\n  puts n\n  n\nend\nmain(\"S\") do\n  puts 0 && hit(1)\n  puts 2 && hit(3)\n  puts 4 || hit(5)\n  puts 0 || hit(6)\n  puts 0 && cannon(1, 2)\n  puts 1 || scan(3, 4)\n  puts 1 && scan(5, 6)\n  puts 6 ^ hit(3)\n  puts 0 ^ scan(7, 8)\n  sleep\nend\n",
   "arithmetic"               => <<-ROBOT,
-    puts 7 // 2
-    puts -7 // 2
-    puts 7 % 3
-    puts -7 % 3
-    puts 7 % -3
-    puts 5 // 0
-    puts 5 % 0
-    puts (3 > 2) && (2 > 3)
-    puts (3 > 2) || (2 > 3)
-    puts 1 - 2 - 3 * 4 < 5
-    ROBOT
+  puts 7 // 2
+  puts -7 // 2
+  puts 7 % 3
+  puts -7 % 3
+  puts 7 % -3
+  puts 5 // 0
+  puts 5 % 0
+  puts (3 > 2) && (2 > 3)
+  puts (3 > 2) || (2 > 3)
+  puts 1 - 2 - 3 * 4 < 5
+  ROBOT
   "variables and blocks" => <<-ROBOT,
     C = 10
     global(count, 2)
