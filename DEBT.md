@@ -14,7 +14,6 @@ One line per gap: what it is, why it's there, and the review or post that found 
 - §1: branch wasm-sections (`tools/wasm-sections/wasm_sections.cr`, a section lister) is unmerged, because it was a diagnostic for the app.wasm parity work, which is now closed. Found: [eef7d6d400](https://ollama.openbeagle.org/crystal-robots/forumpost/eef7d6d400).
 - §6: `src/web/docs.cr` lists docs-api at compile time with a shell `find` (a macro can list a folder only by running a command); a failed listing stops the build. Found: Codex's review of this list.
 
-- §5: `wasm_root pin` treats any failed fetch as "not in this repository" (`rescue nil`), so a network error can look like a missing package, because the check only asked which repository holds a file. Found: Codex's review of this list.
 - §4: the release's `release.txt` lists SHA-256s only, without the check-in and versions, because it was written for OCX's four-file import before How we build. Found: Codex's review of this list.
 - §4: `tools/browser-rootfs/rootfs.cr` (behind `patterns/stage.md` and `ci_shims make`) takes the minirootfs SHA-256 from Alpine's own server and installs packages by name, unpinned, because it is kept as copied from ocx-console; `tools/wasm-root` is the pinned route. Found: Codex's review of this list.
 - §4: `.gitlab-ci.yml` uses an unpinned image and installs packages by name, because it is kept only while the GitLab mirror exists. Found: Codex's review of this list.
