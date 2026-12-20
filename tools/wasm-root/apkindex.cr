@@ -68,6 +68,15 @@ module WasmRoot
       bytes
     end
 
+    # The `apk verify` command for an index at `file` inside the root. A
+    # cross-architecture pin (target seeded at /mnt/target from its own pinned
+    # minirootfs) checks against the target's keys, since Alpine signs each
+    # architecture's indexes with its own keys; a native pin uses the root's.
+    def self.verify_command(file : String, cross : Bool) : Array(String)
+      keys = cross ? ["--keys-dir", "/mnt/target/etc/apk/keys"] : [] of String
+      ["apk"] + keys + ["verify", file]
+    end
+
     # Raises unless `bytes` is as long as the index says `file` is.
     def self.check(file : String, bytes : Bytes, sizes : Hash(String, Int64)) : Nil
       size = sizes[file]? || raise Error.new("#{file}: not in APKINDEX")

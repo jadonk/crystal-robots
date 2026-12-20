@@ -93,6 +93,12 @@ describe WasmRoot::ApkIndex do
     end
   end
 
+  it "verifies a native index against the root's keys, a cross-architecture one against the target's" do
+    WasmRoot::ApkIndex.verify_command("/var/cache/i.tar.gz", cross: false).should eq(["apk", "verify", "/var/cache/i.tar.gz"])
+    WasmRoot::ApkIndex.verify_command("/var/cache/i.tar.gz", cross: true).should eq(
+      ["apk", "--keys-dir", "/mnt/target/etc/apk/keys", "verify", "/var/cache/i.tar.gz"])
+  end
+
   it "loads the sizes from an APKINDEX.tar.gz, as served" do
     dir = File.tempname("apkindex", nil)
     Dir.mkdir(dir)
@@ -120,6 +126,11 @@ describe WasmRoot::ApkIndex do
         seen.should eq([body.bytesize])
         # A failed signature check stops the load before any size is read.
         refuse = ->(_archive : Bytes) { raise WasmRoot::ApkIndex::Error.new("apk verify: BAD signature (exit 1)"); nil }
+        error = expect_raises(WasmRoot::ApkIndex::Error) { WasmRoot::ApkIndex.load(url, refuse) }
+        error.message.should eq("apk verify: BAD signature (exit 1)")
+        # And before tar: served bytes that aren't an archive at all still get
+        # the verifier's refusal, not tar's.
+        body = "not a gzip archive"
         error = expect_raises(WasmRoot::ApkIndex::Error) { WasmRoot::ApkIndex.load(url, refuse) }
         error.message.should eq("apk verify: BAD signature (exit 1)")
       ensure
