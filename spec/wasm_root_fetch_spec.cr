@@ -70,12 +70,18 @@ describe WasmRoot::Fetch do
     received = Channel(Bool).new(1)
     done = Channel(Nil).new(1)
     spawn do
-      if client = server.accept?
-        received.send(!client.gets.to_s.empty?)
-        sleep 3.seconds
-        client.close
+      begin
+        if client = server.accept?
+          begin
+            received.send(!(client.gets rescue nil).to_s.empty?)
+            sleep 3.seconds
+          ensure
+            client.close
+          end
+        end
+      ensure
+        done.send(nil)
       end
-      done.send(nil)
     end
     begin
       started = Time.monotonic
@@ -83,7 +89,13 @@ describe WasmRoot::Fetch do
         WasmRoot::Fetch.get("http://127.0.0.1:#{server.local_address.port}/whole", silence: 300.milliseconds)
       end
       waited = Time.monotonic - started
-      received.receive.should be_true # the request arrived: it timed out waiting for the reply
+      # the request arrived (it timed out waiting for the reply, not to
+      # connect); a wait of its own, so this can't hang either
+      arrived = select
+      when got = received.receive then got
+      when timeout(1.second) then false
+      end
+      arrived.should be_true
       waited.should be >= 250.milliseconds
       waited.should be < 3.seconds
     ensure
