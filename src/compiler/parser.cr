@@ -243,6 +243,15 @@ module CrystalRobots::Compiler
     # make a separate value. Either way it's refused, naming the form to use.
     def self.check_global_writes(p : Program) : Error?
       top = p.children(p.root)
+      # Every global(…) at the top level: one inside a block or def is a global
+      # only in some of the engines (the web-assembly build refuses or makes it
+      # local), and could give a function's name a second meaning.
+      p.ast.each_with_index do |n, i|
+        next unless n.rule == :global && !top.includes?(i)
+        name_node = p.children(i)[2]
+        line, col = p.line_col(leaves(p, i).first.try { |k| p.node(k).start } || 0)
+        return Error.new("global(#{p.lexeme(name_node)}, …) is inside a block or def; declare every global at the top level", line, col)
+      end
       declared = top.select { |s| p.node(s).rule == :global }.map { |s| p.lexeme(p.children(s)[2]) }.to_set
       return nil if declared.empty?
       # A def parameter named like a global: Crystal reads and writes the
@@ -340,15 +349,7 @@ module CrystalRobots::Compiler
         head = p.children(i)[0]
         p.lexeme(p.children(head).find { |c| p.type(c) == Type::Identifier }.not_nil!)
       }.to_set
-      # Every global(…) at the top level: one inside a block or def is a global
-      # only in some of the engines (the web-assembly build refuses or makes it
-      # local), and could give a function's name a second meaning.
-      p.ast.each_with_index do |n, i|
-        next unless n.rule == :global && !top.includes?(i)
-        name_node = p.children(i)[2]
-        line, col = p.line_col(leaves(p, i).first.try { |k| p.node(k).start } || 0)
-        return Error.new("global(#{p.lexeme(name_node)}, …) is inside a block or def; declare every global at the top level", line, col)
-      end
+      # (Every global(…) is at the top level: check_global_writes.)
       # A name both a function and a top-level value is read as the value in
       # some places and called in others; refuse it, so a function's name in a
       # top-level line is always a call.

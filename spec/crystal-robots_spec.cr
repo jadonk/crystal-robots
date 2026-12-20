@@ -529,6 +529,11 @@ describe CrystalRobots do
         end
         # A global's starting value may read another global.
         C::Parser.new("global(x, 1)\nglobal(y, Globals.x)\n").program.parsed?.should be_true
+        # a global declared inside a block is refused for every robot, so no
+        # parameter can meet it there either
+        expect_raises(C::Parser::Error, "global(x, …) is inside a block or def; declare every global at the top level at 7:3") do
+          C::Parser.new("def bump(x)\n  x += 1\n  puts x\nend\n\nmain(\"T\") do\n  global(x, 0)\n  bump(5)\nend\n")
+        end
         # Any def parameter named like a global is refused, outer defs included.
         expect_raises(C::Parser::Error, "def outer's parameter x has a global's name; rename the parameter (the robot engines would mix the two up) at 2:11") do
           C::Parser.new("global(x, 0)\ndef outer(x)\n  def inner\n    Globals.x = 1\n  end\nend\n")
