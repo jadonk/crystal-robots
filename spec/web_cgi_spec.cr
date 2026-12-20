@@ -91,12 +91,29 @@ describe CrystalRobots::Web::CGI do
     end
   end
 
-  it "accepts developer, reader, admin and setup capabilities" do
-    ["v", "u", "a", "s"].each do |caps|
+  it "accepts admin and setup alone, and a login's effective capabilities as Fossil gives them" do
+    ["a", "s", "ou", "eoihv"].each do |caps|
       run_cgi(caps, "/version").should contain "crystal-robots #{CrystalRobots::VERSION}"
     end
   end
 
+  # FOSSIL_CAPABILITIES is already the effective set: a literal u (Reader) or
+  # v (Developer) grants nothing beyond the letters listed with it.
+  it "grants nothing for a literal u or v beyond the letters Fossil listed" do
+    ["u", "v"].each do |caps|
+      run_cgi(caps, "/version").should_not contain "crystal-robots #{CrystalRobots::VERSION}"
+    end
+    on = CrystalRobots::Web::WikiRobots.from_pages({"robot/spinner" => "```crystal\nmain(\"Spinner\") do\nend\n```\n"})
+    {"ou" => false, "eoihv" => false, "ouj" => true, "eoihjv" => true}.each do |caps, shown|
+      env = {"PATH_INFO" => "/", "SCRIPT_NAME" => "/ext/robots", "FOSSIL_CAPABILITIES" => caps, "FOSSIL_USER" => "u"}
+      reply = IO::Memory.new
+      cgi = CrystalRobots::Web::CGI.new(env, reply)
+      cgi.wiki = on
+      cgi.serve
+      {caps, reply.to_s.includes?("spinner")}.should eq({caps, shown})
+      {caps, cgi.wiki_visible?}.should eq({caps, shown})
+    end
+  end
   it "shows an example with its derivation" do
     reply = run_cgi("o", "/examples/counter")
     reply.should contain "# counter\n"
@@ -224,8 +241,10 @@ describe CrystalRobots::Web::CGI do
     without.should_not contain "[Log in]"
     run_cgi("oh", "/").should contain "ask the maintainer"
     run_cgi("oh", "/").should_not contain "<form"
-    # developer and admin expansions carry i
-    run_cgi("v", "/battle", "GET", "r=counter&r=target&limit=300").should contain "# Battle"
+    # a developer as Fossil gives it (its effective set includes i), and admin
+    run_cgi("eoihv", "/battle", "GET", "r=counter&r=target&limit=300").should contain "# Battle"
+    # a literal v alone grants no i: FOSSIL_CAPABILITIES is already effective
+    run_cgi("v", "/battle", "GET", "r=counter&r=target&limit=300").should_not contain "# Battle"
     run_cgi("a", "/battle", "GET", "r=counter&r=target&limit=300").should contain "# Battle"
   end
 
