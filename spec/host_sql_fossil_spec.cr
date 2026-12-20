@@ -45,6 +45,15 @@ describe "HOST_SQL run through fossil sql on a real repository" do
       fossil!(home, ["wiki", "create", "robot/alpha", "page.md", "-R", repository, "--mimetype", "text/x-markdown"])
       File.write(File.join(home, "page.md"), "beta, first\n")
       fossil!(home, ["wiki", "create", "robot/beta", "page.md", "-R", repository])
+      # Fossil dates a page's versions to the millisecond and has no option
+      # to set one, so wait until the clock has passed the first version's
+      # date: the two versions then always differ, and an older one coming
+      # back can't hide behind a tie.
+      first = fossil!(home, ["sql", "--readonly", "-R", repository,
+                             "SELECT strftime('%Y-%m-%dT%H:%M:%f', max(x.mtime)) FROM tag t JOIN tagxref x ON x.tagid = t.tagid WHERE t.tagname = 'wiki-robot/beta'"]).strip.delete('\'')
+      until Time.utc.to_s("%Y-%m-%dT%H:%M:%S.%L") > first
+        sleep 1.millisecond
+      end
       File.write(File.join(home, "page.md"), "beta, newest\n")
       fossil!(home, ["wiki", "commit", "robot/beta", "page.md", "-R", repository])
       # 18 more, so the 20 pages take two of the query's 16-row pages
@@ -75,13 +84,14 @@ describe "HOST_SQL run through fossil sql on a real repository" do
       names.should eq(["robot/alpha", "robot/beta"] + (1..18).map { |k| "robot/r#{k.to_s.rjust(2, '0')}" })
 
       # Only each page's newest version: every beta row returned carries the
-      # latest date (D card) among all of beta's versions. Two versions saved
-      # in the same millisecond would both carry it, and both may come back.
+      # latest date (D card) among beta's two versions, which differ.
       dated = ->(artifact : String) { artifact[/^D (\S+)$/m, 1] }
       every = JSON.parse(fossil!(home, ["sql", "--readonly", "-R", repository],
         ".mode json\nSELECT hex(content(b.uuid)) AS a FROM tag t JOIN tagxref x ON x.tagid = t.tagid JOIN blob b ON b.rid = x.rid WHERE t.tagname = 'wiki-robot/beta';\n")).as_a
       every.size.should eq 2
-      newest = every.map { |row| dated.call(String.new(row["a"].as_s.hexbytes)) }.max
+      dates = every.map { |row| dated.call(String.new(row["a"].as_s.hexbytes)) }
+      dates.uniq.size.should eq 2
+      newest = dates.max
       returned = rows.select { |row| String.new(row[0].as_s.hexbytes) == "robot/beta" }
       returned.should_not be_empty
       returned.each { |row| dated.call(String.new(row[1].as_s.hexbytes)).should eq(newest) }
