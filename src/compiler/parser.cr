@@ -231,7 +231,7 @@ module CrystalRobots::Compiler
         right = p.children(i)[2]
         if (bad = subtree(p, right).find { |k| {:assign, :opassign}.includes?(p.node(k).rule) })
           line, col = p.line_col(leaves(p, bad).first.try { |k| p.node(k).start } || 0)
-          return Error.new("an assignment on the right of && or || runs only sometimes; put it on its own line", line, col)
+          return Error.new("an assignment on the right of && or || runs only sometimes, and the robot engines would then disagree about the variable; put it on its own line", line, col)
         end
       end
       nil
