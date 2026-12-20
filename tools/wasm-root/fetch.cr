@@ -22,7 +22,8 @@ module WasmRoot
           return get(URI.parse(url).resolve(to).to_s, redirects - 1)
         end
         return nil if response.status == HTTP::Status::NOT_FOUND
-        raise Error.new("HTTP #{response.status_code}") unless response.success?
+        # Exactly 200: a 206 is a part of the file, with a Content-Length to match.
+        raise Error.new("HTTP #{response.status_code}") unless response.status == HTTP::Status::OK
         length = response.headers["Content-Length"]?.try(&.to_i64?)
         raise Error.new("no Content-Length, so a cut-off download can't be told from a whole one") unless length
         io = IO::Memory.new

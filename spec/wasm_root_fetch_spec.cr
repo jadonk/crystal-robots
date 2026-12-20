@@ -11,6 +11,7 @@ private REPLIES = {
   "/broken"   => "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 8\r\nConnection: close\r\n\r\nHTTP 404",
   "/unsized"  => "HTTP/1.0 200 OK\r\nConnection: close\r\n\r\nno length here",
   "/moved"    => "HTTP/1.1 302 Found\r\nLocation: /missing\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+  "/partial"  => "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-4/1000\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
   "/moved-ok" => "HTTP/1.1 302 Found\r\nLocation: /whole\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
 }
 
@@ -60,6 +61,13 @@ describe WasmRoot::Fetch do
     with_server do |base|
       error = expect_raises(WasmRoot::Fetch::Error) { WasmRoot::Fetch.get("#{base}/broken") }
       error.message.should eq("HTTP 500")
+    end
+  end
+
+  it "refuses a 206, a part of the file whose Content-Length matches the part" do
+    with_server do |base|
+      error = expect_raises(WasmRoot::Fetch::Error) { WasmRoot::Fetch.get("#{base}/partial") }
+      error.message.should eq("HTTP 206")
     end
   end
 
