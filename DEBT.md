@@ -14,7 +14,7 @@ One line per gap: what it is, why it's there, and the review or post that found 
 
 - §4: the release's `release.txt` lists SHA-256s only, without the check-in and versions, because it was written for OCX's four-file import before How we build. Found: Codex's review of this list.
 - §4: `tools/browser-rootfs/rootfs.cr` (behind `patterns/stage.md` and `ci_shims make`) takes the minirootfs SHA-256 from Alpine's own server and installs packages by name, unpinned, because it is kept as copied from ocx-console; `tools/wasm-root` is the pinned route. Found: Codex's review of this list.
-- §4: `.gitlab-ci.yml` uses an unpinned image and installs packages by name, because it is kept only while the GitLab mirror exists. Found: Codex's review of this list.
+- §4: `.gitlab-ci.yml` pins its image (alpine:3.23 by digest) and crystal (1.18.2-r0), but installs its other packages by name, unpinned, because it is kept only while the GitLab mirror exists. Found: Codex's review of this list; the pins added when its pipelines failed on another Crystal (Jason, Dec 20).
 - §4, §6: `scripts/install_wasmer.sh` (above) also installs without a SHA-256 check and reads `WASMER_DIR`, because it is Wasmer's installer as published. Found: Codex's review of this list.
 - §6: `tools/try_it` wraps each blog block's commands in a generated sh script (`set -e`, or `set +e` for a `data-fails` block; file copies; a marker line), because the blocks are shell commands a reader types. Found: Codex's review of this list.
 - §6: `browser_rootfs` (`BrowserRootfs.main` in tools/browser-rootfs/rootfs.cr) defaults its root to `$HOME/browser-rootfs` when none is given, because rootfs.cr is kept as copied from ocx-console; ci_shims and try_it no longer default. Found: Codex's review of this list.
