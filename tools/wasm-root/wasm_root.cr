@@ -105,7 +105,11 @@ module WasmRoot
     abort "#{root} exists: make and pin start from an absent root" if File.exists?(root)
     pinned = MINIROOTFS_SHA256[arch]? || abort "no pinned minirootfs for #{arch} (#{MINIROOTFS_SHA256.keys.join(", ")})"
     url = minirootfs_url(arch)
-    bytes = BrowserRootfs.fetch(url)
+    bytes = begin
+      download(url)
+    rescue error
+      abort "#{url}: #{error.message}"
+    end
     actual = Digest::SHA256.hexdigest(bytes)
     abort "#{url}: sha256 #{actual}, not the pinned #{pinned}" unless actual == pinned
     tarball = root.parent / File.basename(url)
@@ -116,6 +120,14 @@ module WasmRoot
     puts "seed: #{File.basename(url)} sha256 #{actual}, as pinned"
   end
 
+  # `url`'s whole body through Fetch (fetch.cr): one request, a 60-second
+  # silence limit, and the length checked, so a mirror that goes quiet or
+  # cuts a file off fails the stage or gate run with a message instead of
+  # hanging it. A 404 raises too: a pinned file must be there.
+  def self.download(url : String) : Bytes
+    Fetch.get(url) || raise Fetch::Error.new("not found (404)")
+  end
+
   def self.make(root : Path, reader = false, file_limit_mib : Int32? = nil) : Nil
     seed(root)
     pins = pins(HOST, reader)
@@ -123,7 +135,7 @@ module WasmRoot
     FileUtils.mkdir_p(inbox)
     pins.each do |pin|
       bytes = begin
-        BrowserRootfs.fetch(pin.url)
+        download(pin.url)
       rescue error
         abort "#{pin.path}: #{error.message}; Alpine may have replaced it (run `wasm_root pin` for a new list)"
       end

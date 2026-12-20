@@ -1,9 +1,7 @@
 # The download `wasm_root pin` trusts: a pin is the SHA-256 of what this
 # returns, so it must be the whole file or nothing (How we build §4, §5).
 # A file of its own so spec/wasm_root_fetch_spec.cr can load it.
-# (tools/browser-rootfs/rootfs.cr's BrowserRootfs.fetch is kept as copied
-# from ocx-console; `wasm_root make` still uses it, safely, since make
-# checks every file against its pin.)
+# `wasm_root make` downloads through it too (wasm_root.cr's download).
 require "http/client"
 require "openssl"
 require "socket"
