@@ -258,11 +258,35 @@ module CrystalRobots::Compiler
             line, col = p.line_col(p.node(fn).start)
             return Error.new("def #{p.lexeme(fn)} has the same name as the global #{p.lexeme(fn)}; rename one of them", line, col)
           end
-        elsif n.rule == :global && top.includes?(i)
-          value = p.children(i)[4]
-          if (call = leaves(p, value).find { |k| (up = parent[k]?) && p.node(up).rule == :call && p.children(up)[0] == k })
+        end
+      end
+      # Top-level lines run in order, and the engines disagree when a global is
+      # read before its line has run. So a global's starting value may use only
+      # numbers, builtins and globals declared before it; and no line before a
+      # global's declaration may call one of the robot's functions. (main's body
+      # runs after every top-level line, wherever main is written.)
+      functions = p.ast.each_index.select { |i| p.node(i).rule == :def }.map { |i|
+        head = p.children(i)[0]
+        p.lexeme(p.children(head).find { |c| p.type(c) == Type::Identifier }.not_nil!)
+      }.to_set
+      last_global = top.select { |s| p.node(s).rule == :global }.max_of? { |s| leaves(p, s).first.try { |k| p.node(k).start } || 0 } || 0
+      seen = Set(String).new
+      top.each do |s|
+        rule = p.node(s).rule
+        first = leaves(p, s).first
+        if rule == :global
+          name = p.lexeme(p.children(s)[2])
+          value = p.children(s)[4]
+          if (bad = leaves(p, value).find { |k| p.type(k) == Type::Identifier && !seen.includes?(p.lexeme(k)) })
+            explicit = p.explicit_globals.includes?(bad)
+            line, col = p.line_col(p.node(bad).start - (explicit ? EXPLICIT.size : 0))
+            return Error.new("global #{name}'s starting value uses #{explicit ? EXPLICIT : ""}#{p.lexeme(bad)}; start it from numbers, builtins or globals declared above it", line, col)
+          end
+          seen << name
+        elsif !{:def, :main}.includes?(rule) && p.node(first).start < last_global
+          if (call = leaves(p, s).find { |k| p.type(k) == Type::Identifier && functions.includes?(p.lexeme(k)) && !p.explicit_globals.includes?(k) })
             line, col = p.line_col(p.node(call).start)
-            return Error.new("global #{p.lexeme(p.children(i)[2])}'s starting value calls #{p.lexeme(call)}; start it from numbers, builtins or other globals", line, col)
+            return Error.new("this line calls #{p.lexeme(call)} before a global(…) line below it has run; put every global(…) line first", line, col)
           end
         end
       end # A top-level `name = …` beside global(name, …) makes a constant the
@@ -296,10 +320,6 @@ module CrystalRobots::Compiler
           line, col = p.line_col(at)
           return Error.new("Globals.#{name} can only be read or assigned, not used as a #{where == :call ? "function" : where == :global ? "declaration's" : "def's"} name", line, col)
         end
-        unless (declared_at = declared[name]?) && declared_at < at
-          line, col = p.line_col(at)
-          return Error.new("Globals.#{name} names no global: declare it at the top level with global(#{name}, …) before it is used", line, col)
-        end
         enclosing = nil
         k = up
         while k
@@ -308,6 +328,14 @@ module CrystalRobots::Compiler
             break
           end
           k = parent[k]?
+        end
+        # A top-level line runs where it stands, so the global's line must be
+        # above it; main and defs run later (a call before the global's line is
+        # refused above), so there the declaration may be anywhere at the top.
+        declared_at = declared[name]?
+        unless declared_at && (enclosing || declared_at < at)
+          line, col = p.line_col(at)
+          return Error.new("Globals.#{name} names no global: declare it at the top level with global(#{name}, …) before it is used", line, col)
         end
         written = {:assign, :opassign}.includes?(where) && p.children(up.not_nil!)[0] == ref
         if written && enclosing.nil?

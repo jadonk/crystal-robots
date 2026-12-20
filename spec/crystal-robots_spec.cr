@@ -489,7 +489,7 @@ describe CrystalRobots do
         expect_raises(C::Parser::Error, "Globals.x names no global: declare it at the top level with global(x, …) before it is used at 1:6") do
           C::Parser.new("puts Globals.x\nglobal(x, 1)\n")
         end
-        expect_raises(C::Parser::Error, "Globals.x names no global: declare it at the top level with global(x, …) before it is used at 1:11") do
+        expect_raises(C::Parser::Error, "global x's starting value uses Globals.x; start it from numbers, builtins or globals declared above it at 1:11") do
           C::Parser.new("global(x, Globals.x)\n")
         end
         expect_raises(C::Parser::Error, "x is a global: give its starting value in global(x, …), not a top-level assignment at 2:1") do
@@ -501,9 +501,17 @@ describe CrystalRobots do
         expect_raises(C::Parser::Error, "def x has the same name as the global x; rename one of them at 1:5") do
           C::Parser.new("def x\n  7\nend\nglobal(x, 1)\nputs Globals.x\n")
         end
-        expect_raises(C::Parser::Error, "global x's starting value calls read_x; start it from numbers, builtins or other globals at 1:11") do
+        expect_raises(C::Parser::Error, "global x's starting value uses read_x; start it from numbers, builtins or globals declared above it at 1:11") do
           C::Parser.new("global(x, read_x())\ndef read_x\n  Globals.x\nend\n")
         end
+        expect_raises(C::Parser::Error, "global x's starting value uses read_x; start it from numbers, builtins or globals declared above it at 1:11") do
+          C::Parser.new("global(x, read_x)\ndef read_x\n  Globals.x\nend\n")
+        end
+        expect_raises(C::Parser::Error, "this line calls read_x before a global(…) line below it has run; put every global(…) line first at 1:6") do
+          C::Parser.new("puts read_x()\nglobal(x, 7)\ndef read_x\n  Globals.x\nend\n")
+        end
+        # main's body runs after every top-level line, wherever main is written.
+        C::Parser.new("main(\"T\") do\n  puts Globals.x\nend\nglobal(x, 7)\n").program.parsed?.should be_true
         # A global's starting value may read another global.
         C::Parser.new("global(x, 1)\nglobal(y, Globals.x)\n").program.parsed?.should be_true
         # A parameter of an enclosing def doesn't hide the global from an inner one.
