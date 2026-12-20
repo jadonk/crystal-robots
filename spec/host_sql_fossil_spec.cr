@@ -6,7 +6,9 @@ require "../src/web/cgi"
 # it serves ready-made hex rows. This spec runs HOST_SQL itself, through
 # `fossil sql` on a real repository, so a return to raw content() (which
 # Stone sends as base64, and which once passed every other test) fails here.
-# It needs fossil on PATH, and is pending where there is none.
+# It needs fossil on PATH, and is pending where there is none. The gate's
+# root installs Alpine's fossil 2.27 (tools/wasm-root/toolchain-reader-*.txt);
+# any recent fossil gives the same answer to this query.
 
 private FOSSIL = Process.find_executable("fossil")
 
