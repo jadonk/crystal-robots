@@ -933,6 +933,12 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     found.should be_nil
     unread.size.should eq(1)
     unread.first.should start_with("/proc/7/stat: ")
+    # A process that exits mid-read raises IO::Error, not File::Error: also
+    # recorded, with its message.
+    gone = ->(_path : String) { raise IO::Error.new("No such process"); "" }
+    found, unread = CrystalRobots::Web::WikiRobots.ancestor_fossil("100", readlink, gone)
+    found.should be_nil
+    unread.should eq(["/proc/100/exe: Permission denied", "/proc/100/stat: No such process"])
   end
 
   it "logs nothing for a cleanly found ancestor fossil, and says exactly what happened otherwise" do

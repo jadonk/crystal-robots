@@ -309,14 +309,14 @@ module CrystalRobots::Web
         break if pid == "0" || pid == "1"
         exe = begin
           readlink.call("/proc/#{pid}/exe").rchop(" (deleted)")
-        rescue e : File::Error
+        rescue e : IO::Error # File::Error is one; a process gone mid-read raises IO::Error
           unread << "/proc/#{pid}/exe: #{e.message}"
           ""
         end
         return {exe, unread} if File.basename(exe) == "fossil"
         parent = begin
           read.call("/proc/#{pid}/stat").split(") ").last.split(' ')[1]?
-        rescue e : File::Error
+        rescue e : IO::Error # File::Error is one; a process gone mid-read raises IO::Error
           unread << "/proc/#{pid}/stat: #{e.message}"
           nil
         end
