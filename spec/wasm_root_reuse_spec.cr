@@ -27,6 +27,8 @@ describe WasmRoot::Reuse do
   it "keeps a line under any repository it's given, so a third would need no change here" do
     kept = WasmRoot::Reuse.kept(["#{SUM}  testing/new-1.0-r0.apk"], REPOS + ["testing"])
     kept.keys.should eq(["testing/new-1.0-r0.apk"])
+    index = {"main" => {} of String => Int64, "community" => {} of String => Int64, "testing" => {"new-1.0-r0.apk" => 1_i64}}
+    WasmRoot::Reuse.line("new-1.0-r0.apk", kept, index).should eq("#{SUM}  testing/new-1.0-r0.apk")
   end
 
   it "fetches a new file, and one whose pinned line isn't in pin's shape" do
