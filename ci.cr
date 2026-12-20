@@ -342,7 +342,7 @@ end
 old_docs = File.join(CHECKOUT, CrystalRobots::Web::Docs::DIR)
 if Dir.exists?(old_docs) && !File.exists?(File.join(old_docs, CrystalRobots::Web::Docs::LIST))
   puts "ci.cr: removing old docs-api without embedded-files.txt; build-docs regenerates it"
-  FileUtils.rm_rf(old_docs)
+  FileUtils.rm_r(old_docs) # not rm_rf: a removal that fails stops the run with its error
 end
 step!("bootstrap build", "shards", ["build"])
 
