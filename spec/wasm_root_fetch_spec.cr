@@ -12,6 +12,7 @@ private REPLIES = {
   "/unsized"  => "HTTP/1.0 200 OK\r\nConnection: close\r\n\r\nno length here",
   "/moved"    => "HTTP/1.1 302 Found\r\nLocation: /missing\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
   "/partial"  => "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-4/1000\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+  "/stale"    => "HTTP/1.1 304 Not Modified\r\nLocation: /missing\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
   "/moved-ok" => "HTTP/1.1 302 Found\r\nLocation: /whole\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
 }
 
@@ -68,6 +69,13 @@ describe WasmRoot::Fetch do
     with_server do |base|
       error = expect_raises(WasmRoot::Fetch::Error) { WasmRoot::Fetch.get("#{base}/partial") }
       error.message.should eq("HTTP 206")
+    end
+  end
+
+  it "follows only real redirects: a 304 with a Location is an error, not a hop to a 404" do
+    with_server do |base|
+      error = expect_raises(WasmRoot::Fetch::Error) { WasmRoot::Fetch.get("#{base}/stale") }
+      error.message.should eq("HTTP 304")
     end
   end
 

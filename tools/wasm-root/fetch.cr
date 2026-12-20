@@ -11,6 +11,10 @@ module WasmRoot
     class Error < Exception
     end
 
+    # The redirects followed. Other 3xx answers (a 304, say) are errors, even
+    # with a Location header.
+    FOLLOWED = {301, 302, 303, 307, 308}
+
     # `url`'s bytes, following up to `redirects` redirects; nil when the
     # server answers 404 (the file isn't there). Raises Error for any other
     # status, for a response with no Content-Length (a cut-off download
@@ -18,7 +22,7 @@ module WasmRoot
     # than its Content-Length. Network errors raise as Crystal raises them.
     def self.get(url : String, redirects : Int32 = 5) : Bytes?
       HTTP::Client.get(url) do |response|
-        if response.status.redirection? && redirects > 0 && (to = response.headers["Location"]?)
+        if FOLLOWED.includes?(response.status_code) && redirects > 0 && (to = response.headers["Location"]?)
           return get(URI.parse(url).resolve(to).to_s, redirects - 1)
         end
         return nil if response.status == HTTP::Status::NOT_FOUND
