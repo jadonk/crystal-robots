@@ -419,7 +419,7 @@ describe CrystalRobots::Web::CGI do
     # before or after it either.
     deleted = "D 2026-09-11T00:01:00.000\nL robot/old design\nW 0\n\nZ cafebabe\n"
     deleted_row = "robot/old design #{deleted.to_slice.hexstring}"
-    pages = CrystalRobots::Web::WikiRobots.parse_rows("#{live_row}\n#{deleted_row}\n")
+    pages = CrystalRobots::Web::WikiRobots.parse_rows("#{live_row}\n#{deleted_row}\n").as(Hash(String, String))
     pages.keys.should eq ["wall hugger"]
     pages["wall hugger"].should eq text
     wiki = CrystalRobots::Web::WikiRobots.new(pages)

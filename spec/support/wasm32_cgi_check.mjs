@@ -5,14 +5,15 @@
 // preopened directories. Prints one JSON line: how the instance ended and
 // what it wrote.
 //
-//   node spec/support/wasm32_cgi_check.mjs CGI.wasm BODY-FILE [--robots=FILE] [--query-error=TEXT] [NAME=VALUE ...]
+//   node spec/support/wasm32_cgi_check.mjs CGI.wasm BODY-FILE [--robots=FILE] [--query-error=TEXT] [--query-reply=FILE] [NAME=VALUE ...]
 //
 // The host's `console_host` module is a stand-in (DEBT.md): its `query`
 // doesn't run the SQL it's given. It serves the rows in --robots FILE (a
 // JSON list of [name, artifact], none by default), the way the app's
 // saved-robot query pages them: names after the first argument, in name
-// order, 64 at a time; with --query-error=TEXT it refuses every query with
-// {"error": TEXT}. `reply` copies the last reply, as the real call does.
+// order, as many as the SQL's LIMIT; with --query-error=TEXT it refuses every query with
+// {"error": TEXT}; with --query-reply=FILE it answers every query with that
+// file's bytes as they are. `reply` copies the last reply, as the real call does.
 // `queries` in the report counts the query calls.
 //
 // `memory_bytes` is the instance's linear memory when it ended: the WASM
@@ -30,10 +31,12 @@ import { WASI } from "node:wasi";
 const [, , modulePath, bodyPath, ...rest] = process.argv;
 let robots = [];
 let queryError = null;
+let queryReply = null;
 const pairs = [];
 for (const arg of rest) {
   if (arg.startsWith("--robots=")) robots = JSON.parse(readFileSync(arg.slice(9), "utf8"));
   else if (arg.startsWith("--query-error=")) queryError = arg.slice(14);
+  else if (arg.startsWith("--query-reply=")) queryReply = readFileSync(arg.slice(14));
   else pairs.push(arg);
 }
 const env = {};
@@ -58,15 +61,26 @@ const consoleHost = {
   query(address, size) {
     queries += 1;
     const request = JSON.parse(new TextDecoder().decode(memory().slice(address, address + size)));
+    if (queryReply !== null) {
+      lastReply = new Uint8Array(queryReply);
+      return lastReply.length;
+    }
     let reply;
     if (queryError !== null) {
       reply = { error: queryError };
     } else if (typeof request.sql !== "string" || !Array.isArray(request.args)) {
       reply = { error: "a query needs sql and args" };
     } else {
-      const after = request.args[0] ?? "";
-      const rows = robots.filter(([name]) => name > after).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, 64);
-      reply = { rows };
+      // The page size is the SQL's own LIMIT, so the stand-in can't page
+      // differently from the query it stands in for.
+      const limit = request.sql.match(/LIMIT (\d+)\s*$/);
+      if (!limit) {
+        reply = { error: "the stand-in needs a query ending in LIMIT N" };
+      } else {
+        const after = request.args[0] ?? "";
+        const rows = robots.filter(([name]) => name > after).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, Number(limit[1]));
+        reply = { rows };
+      }
     }
     lastReply = new TextEncoder().encode(JSON.stringify(reply));
     return lastReply.length;

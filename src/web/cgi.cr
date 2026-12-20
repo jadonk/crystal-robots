@@ -47,7 +47,8 @@ module CrystalRobots::Web
     QUERY = "SELECT substr(tag.tagname, 6) || ' ' || hex(content(b.uuid)) " \
             "FROM tagxref JOIN tag USING(tagid) JOIN blob b ON b.rid = tagxref.rid " \
             "WHERE tag.tagname GLOB 'wiki-robot/*' " \
-            "AND tagxref.mtime = (SELECT max(mtime) FROM tagxref x WHERE x.tagid = tagxref.tagid)"
+            "AND tagxref.mtime = (SELECT max(mtime) FROM tagxref x WHERE x.tagid = tagxref.tagid) " \
+            "ORDER BY tag.tagname, b.rid DESC"
 
     # name (without prefix) => page text
     getter pages : Hash(String, String)
@@ -76,66 +77,91 @@ module CrystalRobots::Web
     # The saved robots as the WebAssembly build reads them through its host
     # (HostQuery): every robot/* wiki page's latest version, HOST_PAGE rows
     # at a time, by name after the last name read. A page whose artifact is
-    # a phantom (size -1, no content) or over 128 KiB isn't read: 64 of them
-    # stay under the host's 16 MiB reply cap even with JSON escaping, and a
-    # robot's own source is limited to 20,000 characters anyway. Ties on the
-    # latest time list a name twice, newest artifact first; the first wins.
-    HOST_SQL = "SELECT substr(t.tagname, 6) AS name, content(b.uuid) AS artifact " \
-               "FROM tag t JOIN tagxref x ON x.tagid = t.tagid JOIN blob b ON b.rid = x.rid " \
-               "WHERE t.tagname GLOB 'wiki-robot/*' " \
-               "AND x.mtime = (SELECT max(y.mtime) FROM tagxref y WHERE y.tagid = x.tagid) " \
-               "AND substr(t.tagname, 6) > ?1 " \
-               "AND b.size >= 0 AND b.size <= 131072 " \
-               "ORDER BY name, b.rid DESC LIMIT 64"
-    HOST_PAGE = 64
+    # a phantom (size -1, no content) or over 128 KiB isn't read (DEBT.md):
+    # HOST_PAGE of them stay under the host's 16 MiB reply cap even if every
+    # byte needed a six-byte JSON escape. Rows come in name order, newest
+    # artifact first, so a tie on the latest time is settled as natively
+    # (parse_rows): the first live (not deleted) row of a name wins.
+    HOST_PAGE = 16
+    HOST_SQL  = "SELECT substr(t.tagname, 6) AS name, content(b.uuid) AS artifact " \
+                "FROM tag t JOIN tagxref x ON x.tagid = t.tagid JOIN blob b ON b.rid = x.rid " \
+                "WHERE t.tagname GLOB 'wiki-robot/*' " \
+                "AND x.mtime = (SELECT max(y.mtime) FROM tagxref y WHERE y.tagid = x.tagid) " \
+                "AND substr(t.tagname, 6) > ?1 " \
+                "AND b.size >= 0 AND b.size <= 131072 " \
+                "ORDER BY name, b.rid DESC LIMIT #{HOST_PAGE}"
     # Pages read at most, inside the host's 256 calls a request.
     HOST_PAGES_MAX = 200
+    # Reply bytes read at most in one request. WebAssembly's allocator never
+    # frees, and a request may use 128 MiB in all; past this the read fails
+    # rather than the instance.
+    HOST_BYTES_MAX = 16 * 1024 * 1024
 
     # Reads the robots with `call` (HostQuery.call, or a spec's stand-in),
     # which gives the reply's JSON text, or nil when the host gave none. Any
-    # refusal, malformed reply or out-of-order page is the read's error,
-    # shown as the 500 page, as a failed fossil read is (How we build §5).
-    def self.from_host(call : Proc(String, Array(String), String?)) : WikiRobots
+    # refusal, malformed reply, malformed W card, out-of-order page or budget
+    # overrun is the read's error, shown as the 500 page with the repository's
+    # path taken out (page_text), its whole text on `log`, as a failed fossil
+    # read is (How we build §5). Nothing here raises on a reply's shape: on
+    # wasm32 a raise traps. Text that isn't JSON at all still traps in
+    # JSON.parse, and the host then serves its error page.
+    def self.from_host(call : Proc(String, Array(String), String?), repository : String? = nil, log : IO = STDERR) : WikiRobots
+      result = host_pages(call)
+      return new(result) unless result.is_a?(QueryError)
+      log.puts "crystal-robots: saved robots: #{result.message}"
+      paths = {} of String => String
+      add_repository(paths, repository) if repository && !repository.empty?
+      failed(page_text(result.message, paths))
+    end
+
+    def self.host_pages(call : Proc(String, Array(String), String?)) : Hash(String, String) | QueryError
       pages = {} of String => String
-      seen = Set(String).new
+      settled = Set(String).new
       after = ""
+      read = 0
       HOST_PAGES_MAX.times do
-        text = call.call(HOST_SQL, [after]) || return failed("the host gave no reply to the saved-robot query")
+        text = call.call(HOST_SQL, [after]) || return QueryError.new("the host gave no reply to the saved-robot query")
+        read += text.bytesize
+        return QueryError.new("the saved-robot query's replies passed #{HOST_BYTES_MAX // 1048576} MiB, more than one request can hold") if read > HOST_BYTES_MAX
         rows = host_rows(text)
-        return failed(rows.message) if rows.is_a?(QueryError)
+        return rows if rows.is_a?(QueryError)
         previous = after
         rows.each do |(name, artifact)|
           # Each page's names are past the last page's and never go back.
           unless name > after && name >= previous
-            return failed("the host's saved-robot query listed #{name.inspect} after #{previous.inspect}, out of order")
+            return QueryError.new("the host's saved-robot query listed #{name.inspect} after #{previous.inspect}, out of order")
           end
           previous = name
-          next if seen.includes?(name) # a tie on the latest time: the newest artifact came first
-          seen << name
-          next unless artifact && name.starts_with?(PREFIX)
-          text_of = wiki_text(artifact)
-          pages[name[PREFIX.size..]] = text_of if text_of
+          next if settled.includes?(name) || artifact.nil? || !name.starts_with?(PREFIX)
+          page = wiki_text(artifact)
+          return QueryError.new("#{name}: #{page.message}") if page.is_a?(QueryError)
+          next unless page # a deletion: an older live row of the name may follow
+          pages[name[PREFIX.size..]] = page
+          settled << name
         end
-        return new(pages) if rows.size < HOST_PAGE
+        return pages if rows.size < HOST_PAGE
         after = rows.last[0]
       end
-      failed("the saved-robot query needed more than #{HOST_PAGES_MAX} pages")
+      QueryError.new("the saved-robot query needed more than #{HOST_PAGES_MAX} pages")
     end
 
-    # A host reply's rows as {name, artifact or nil}, or why it isn't one.
+    # A host reply's rows as {name, artifact or nil (SQL NULL)}, or why it
+    # isn't one. Only non-raising accessors (as_h?, as_a?, as_s?) touch it.
     def self.host_rows(text : String) : Array({String, String?}) | QueryError
-      reply = JSON.parse(text) rescue return QueryError.new("the host's reply to the saved-robot query isn't JSON")
+      reply = JSON.parse(text).as_h? || return QueryError.new("the host's reply to the saved-robot query isn't a JSON object")
       if error = reply["error"]?
-        message = error.as_s? || error["message"]?.try(&.as_s?) || error.to_json
+        message = error.as_s? || error.as_h?.try(&.["message"]?).try(&.as_s?) || error.to_json
         return QueryError.new("the host refused the saved-robot query: #{message}")
       end
       rows = reply["rows"]?.try(&.as_a?) || return QueryError.new("the host's reply to the saved-robot query has no rows")
       rows.map do |row|
         cells = row.as_a? || return QueryError.new("the host's saved-robot reply has a row that isn't a list")
-        name = cells[0]?.try(&.as_s?) || return QueryError.new("the host's saved-robot reply has a row with no name")
-        artifact = cells[1]?
-        return QueryError.new("the host's saved-robot reply has #{name}'s artifact as #{artifact.to_json}, not text") unless artifact.nil? || artifact.raw.nil? || artifact.as_s?
-        {name, artifact.try(&.as_s?)}
+        return QueryError.new("the host's saved-robot reply has a row of #{cells.size} cells, not 2") unless cells.size == 2
+        name = cells[0].as_s? || return QueryError.new("the host's saved-robot reply has a row with no name")
+        artifact = cells[1]
+        next {name, nil.as(String?)} if artifact.raw.nil?
+        text = artifact.as_s? || return QueryError.new("the host's saved-robot reply has #{name}'s artifact as #{artifact.to_json}, not text")
+        {name, text.as(String?)}
       end
     end
 
@@ -147,7 +173,7 @@ module CrystalRobots::Web
       {% if flag?(:wasm32) %}
         # No programs run here, and Process.run would trap: the host's
         # `query` call reads the robots (from_host, HostQuery).
-        from_host(->(sql : String, args : Array(String)) { HostQuery.call(sql, args) })
+        from_host(->(sql : String, args : Array(String)) { HostQuery.call(sql, args) }, repository, log)
       {% else %}
         return new({} of String => String) unless repository && !repository.empty?
         return new({} of String => String) unless File.exists?(repository)
@@ -163,9 +189,10 @@ module CrystalRobots::Web
         paths = layout(repository, program)
         add_repository(paths, resolved)
         rows = fossil(program, ["sql", "--readonly", "-R", resolved, QUERY])
-        return new(parse_rows(rows)) unless rows.is_a?(QueryError)
-        log.puts "crystal-robots: saved robots: #{rows.message}"
-        failed(page_text(rows.message, paths))
+        pages = rows.is_a?(QueryError) ? rows : parse_rows(rows)
+        return new(pages) unless pages.is_a?(QueryError)
+        log.puts "crystal-robots: saved robots: #{pages.message}"
+        failed(page_text(pages.message, paths))
       {% end %}
     end
 
@@ -211,28 +238,40 @@ module CrystalRobots::Web
     # Each row is "<name> <hex>"; the name (a wiki page name after the
     # `robot/` prefix) may itself contain spaces, but the hex payload never
     # does, so the row splits at the LAST space, not the first.
-    def self.parse_rows(output : String) : Hash(String, String)
+    # Rows come by name, newest artifact first (QUERY's ORDER BY), so a tie on
+    # the latest time keeps the first live (not deleted) row of a name, as
+    # from_host does. A malformed W card is the read's error.
+    def self.parse_rows(output : String) : Hash(String, String) | QueryError
       pages = {} of String => String
       output.each_line do |line|
         row = line.strip
         row = row[1..-2] if row.starts_with?('\'') && row.ends_with?('\'')
         name, _, hex = row.rpartition(' ')
-        next if name.empty? || hex.empty?
+        next if name.empty? || hex.empty? || !name.starts_with?(PREFIX) || pages.has_key?(name[PREFIX.size..])
         text = wiki_text(String.new(hex.hexbytes))
-        pages[name[PREFIX.size..]] = text if text && name.starts_with?(PREFIX)
+        return QueryError.new("#{name}: #{text.message}") if text.is_a?(QueryError)
+        pages[name[PREFIX.size..]] = text if text
       end
       pages
     end
 
     # The page text inside a wiki artifact: the W card's payload. A deleted
     # page has an empty payload and is not a robot.
-    def self.wiki_text(artifact : String) : String?
+    # Nil for an artifact with no W card or an empty one (a deleted page);
+    # a QueryError when the card's byte count can't be read or runs past the
+    # artifact. Never raises: on wasm32 a raise traps.
+    def self.wiki_text(artifact : String) : String | QueryError | Nil
       m = artifact.match(/^W (\d+)\n/m)
       return nil unless m
-      size = m[1].to_i
+      size = m[1].to_i?
+      return QueryError.new("its W card's size #{m[1]} isn't a size") unless size
       return nil if size == 0
-      start = m.end(0).not_nil!
-      artifact.byte_slice(artifact.char_index_to_byte_index(start).not_nil!, size)
+      start = artifact.char_index_to_byte_index(m.end(0).not_nil!)
+      return QueryError.new("its W card's size #{m[1]} isn't a size") unless start
+      if start + size > artifact.bytesize
+        return QueryError.new("its W card says #{size} bytes, but #{artifact.bytesize - start} follow")
+      end
+      artifact.byte_slice(start, size)
     end
 
     # The first paragraph of the page before its code block, for listings.

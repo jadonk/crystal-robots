@@ -77,6 +77,59 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
     end
   end
 
+  wasm32_it "answers a malformed host reply with the read's 500 page, never a trap" do
+    {
+      "[]"                                                  => "isn't a JSON object",
+      %({"error":42})                                       => "refused the saved-robot query: 42",
+      %({"rows":[["robot/a"]]})                             => "a row of 1 cells, not 2",
+      %({"rows":[["robot/a",{"base64":"eA=="}]]})           => "not text",
+      %({"rows":[["robot/a","W 9999999999999999999\\nx"]]}) => "isn't a size",
+      %({"rows":[["robot/a","W 99\\nabc"]]})                => "says 99 bytes, but 3 follow",
+    }.each do |reply, said|
+      file = File.tempfile("crd-reply", ".json")
+      begin
+        file.print(reply)
+        file.flush
+        report = wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"), ["--query-reply=#{file.path}"])
+        {reply, report["trapped"].as_bool}.should eq({reply, false})
+        page = report["stdout"].as_s
+        {reply, page.starts_with?("Status: 500 Internal Server Error\r\n")}.should eq({reply, true})
+        {reply, page.includes?(said)}.should eq({reply, true})
+      ensure
+        file.delete
+      end
+    end
+  end
+
+  # Text that isn't JSON at all still traps, in JSON.parse: the host then
+  # serves its error page (ollama docs/wasm-host.md, "Request and reply").
+  wasm32_it "traps on a host reply that isn't JSON at all (the host's error page answers)" do
+    file = File.tempfile("crd-reply", ".json")
+    begin
+      file.print("not json")
+      file.flush
+      wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"), ["--query-reply=#{file.path}"])["trapped"].as_bool.should be_true
+    ensure
+      file.delete
+    end
+  end
+
+  wasm32_it "stays within 128 MiB reading saved robots past the reply budget, and says so" do
+    big = "x" * 120_000
+    rows = (0...300).map { |k| ["robot/r#{k.to_s.rjust(3, '0')}", "D 1\nL robot/r#{k}\nW #{big.bytesize}\n#{big}\nZ 0\n"] }
+    file = File.tempfile("crd-robots", ".json")
+    begin
+      file.print(rows.to_json)
+      file.flush
+      report = wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"), ["--robots=#{file.path}"])
+      report["trapped"].as_bool.should be_false
+      report["memory_bytes"].as_i64.should be < 128_i64 * 1024 * 1024
+      report["stdout"].as_s.should contain("more than one request can hold")
+    ensure
+      file.delete
+    end
+  end
+
   wasm32_it "shows the host's refusal of the query as the read's 500 page" do
     report = wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"), ["--query-error=no such table: tag"])
     report["trapped"].as_bool.should be_false
