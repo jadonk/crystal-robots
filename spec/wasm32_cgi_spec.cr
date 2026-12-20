@@ -57,7 +57,7 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
     artifact = "D 2026-12-20T00:00:00\nL robot/mine\nU jkridner\nW #{text.bytesize}\n#{text}\nZ 0123456789abcdef0123456789abcdef\n"
     rows = File.tempfile("crd-robots", ".json")
     begin
-      rows.print([["robot/mine", artifact]].to_json)
+      rows.print([["robot/mine", artifact, artifact.bytesize]].to_json)
       rows.flush
       env = cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots")
       report = wasm32_cgi(env, ["--robots=#{rows.path}"])
@@ -79,12 +79,15 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
 
   wasm32_it "answers a malformed host reply with the read's 500 page, never a trap" do
     {
-      "[]"                                                  => "isn't a JSON object",
-      %({"error":42})                                       => "refused the saved-robot query: 42",
-      %({"rows":[["robot/a"]]})                             => "a row of 1 cells, not 2",
-      %({"rows":[["robot/a",{"base64":"eA=="}]]})           => "not text",
-      %({"rows":[["robot/a","W 9999999999999999999\\nx"]]}) => "isn't a size",
-      %({"rows":[["robot/a","W 99\\nabc"]]})                => "says 99 bytes, but 3 follow",
+      "[]"                                                    => "isn't a JSON object",
+      %({"error":42})                                         => "refused the saved-robot query: 42",
+      %({"rows":[["robot/a","x"]]})                           => "a row of 2 cells, not 3",
+      %({"rows":[["robot/a",{"base64":"eA=="},1]]})           => "not text",
+      %({"rows":[["robot/a","x","1"]]})                       => "not a whole number",
+      %({"rows":[["robot/a","W 9999999999999999999\\nx",9]]}) => "isn't a size",
+      %({"rows":[["robot/a","W 2147483647\\nx",9]]})          => "says 2147483647 bytes, but 1 follow",
+      %({"rows":[["robot/a","W abc\\nhello",9]]})             => "size abc isn't a size",
+      %({"rows":[["robot/a","W 99\\nabc",9]]})                => "says 99 bytes, but 3 follow",
     }.each do |reply, said|
       file = File.tempfile("crd-reply", ".json")
       begin
@@ -118,7 +121,7 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
     # plain text, and pages of many small code fences, which cost the most
     # memory per byte to read (about nine times their size)
     ["x" * 120_000, "```\nx\n```\n" * 12_000].each do |big|
-      rows = (0...300).map { |k| ["robot/r#{k.to_s.rjust(3, '0')}", "D 1\nL robot/r#{k}\nW #{big.bytesize}\n#{big}\nZ 0\n"] }
+      rows = (0...300).map { |k| a = "D 1\nL robot/r#{k}\nW #{big.bytesize}\n#{big}\nZ 0\n"; ["robot/r#{k.to_s.rjust(3, '0')}", a, a.bytesize] }
       file = File.tempfile("crd-robots", ".json")
       begin
         file.print(rows.to_json)
@@ -130,6 +133,26 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
       ensure
         file.delete
       end
+    end
+  end
+
+  # The costliest success: fence-heavy robots just under the reply budget,
+  # read and then listed (each source scanned for its code block).
+  wasm32_it "lists fence-heavy saved robots just under the reply budget within 128 MiB" do
+    big = "```\nx\n```\n" * 11_000
+    rows = (0...55).map { |k| a = "D 1\nL robot/r#{k}\nW #{big.bytesize}\n#{big}\nZ 0\n"; ["robot/r#{k.to_s.rjust(3, '0')}", a, a.bytesize] }
+    file = File.tempfile("crd-robots", ".json")
+    begin
+      file.print(rows.to_json)
+      file.flush
+      File.size(file.path).should be < CrystalRobots::Web::WikiRobots::HOST_BYTES_MAX
+      File.size(file.path).should be > CrystalRobots::Web::WikiRobots::HOST_BYTES_MAX * 8 // 10
+      report = wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"), ["--robots=#{file.path}"])
+      report["trapped"].as_bool.should be_false
+      report["stdout"].as_s.should start_with("Status: 200 OK\r\n")
+      report["memory_bytes"].as_i64.should be < 128_i64 * 1024 * 1024
+    ensure
+      file.delete
     end
   end
 

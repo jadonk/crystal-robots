@@ -83,20 +83,24 @@ module CrystalRobots::Web
 
     # The saved robots as the WebAssembly build reads them through its host
     # (HostQuery): every robot/* wiki page's latest version, HOST_PAGE rows
-    # at a time, by name after the last name read. A page whose artifact is
-    # a phantom (size -1, no content) or over 128 KiB isn't read (DEBT.md):
-    # HOST_PAGE of them stay under the host's 16 MiB reply cap even if every
-    # byte needed a six-byte JSON escape. Rows come in name order, newest
-    # artifact first, so a tie on the latest time is settled as natively
-    # (parse_rows): the first live (not deleted) row of a name wins.
-    HOST_PAGE = 16
-    HOST_SQL  = "SELECT substr(t.tagname, 6) AS name, content(b.uuid) AS artifact " \
-                "FROM tag t JOIN tagxref x ON x.tagid = t.tagid JOIN blob b ON b.rid = x.rid " \
-                "WHERE t.tagname GLOB 'wiki-robot/*' " \
-                "AND x.mtime = (SELECT max(y.mtime) FROM tagxref y WHERE y.tagid = x.tagid) " \
-                "AND substr(t.tagname, 6) > ?1 " \
-                "AND b.size >= 0 AND b.size <= 131072 " \
-                "ORDER BY name, b.rid DESC LIMIT #{HOST_PAGE}"
+    # at a time, by name after the last name read. Each row is name,
+    # artifact, artifact size. A phantom (size -1, no content) isn't listed;
+    # an artifact over HOST_ARTIFACT_MAX comes with no text, and the read
+    # logs that it skipped it (DEBT.md): HOST_PAGE full ones stay under the
+    # host's 16 MiB reply cap even if every byte needed a six-byte JSON
+    # escape. Rows come in name order, newest artifact first, so a tie on the
+    # latest time is settled as natively (parse_rows): the first live (not
+    # deleted) row of a name wins, even across a page's end.
+    HOST_PAGE         =      16
+    HOST_ARTIFACT_MAX = 131_072
+    HOST_SQL          = "SELECT substr(t.tagname, 6) AS name, " \
+                        "CASE WHEN b.size <= #{HOST_ARTIFACT_MAX} THEN content(b.uuid) END AS artifact, b.size AS bytes " \
+                        "FROM tag t JOIN tagxref x ON x.tagid = t.tagid JOIN blob b ON b.rid = x.rid " \
+                        "WHERE t.tagname GLOB 'wiki-robot/*' " \
+                        "AND x.mtime = (SELECT max(y.mtime) FROM tagxref y WHERE y.tagid = x.tagid) " \
+                        "AND substr(t.tagname, 6) > ?1 " \
+                        "AND b.size >= 0 " \
+                        "ORDER BY name, b.rid DESC LIMIT #{HOST_PAGE}"
     # Pages read at most, inside the host's 256 calls a request.
     HOST_PAGES_MAX = 200
     # Reply bytes read at most in one request. WebAssembly's allocator never
@@ -115,15 +119,22 @@ module CrystalRobots::Web
     # integer past Int64) still traps there, and the host serves its error page.
     def self.from_host(call : Proc(String, Array(String), String?), repository : String? = nil, log : IO = STDERR) : WikiRobots
       result = host_pages(call)
-      return new(result) unless result.is_a?(QueryError)
+      unless result.is_a?(QueryError)
+        pages, skipped = result
+        log.puts "crystal-robots: saved robots: skipped, as over #{HOST_ARTIFACT_MAX} bytes: #{skipped.join(", ")}" unless skipped.empty?
+        return new(pages)
+      end
       log.puts "crystal-robots: saved robots: #{result.message}"
       paths = {} of String => String
       add_repository(paths, repository) if repository && !repository.empty?
       failed(page_text(result.message, paths))
     end
 
-    def self.host_pages(call : Proc(String, Array(String), String?)) : Hash(String, String) | QueryError
+    # The pages read, and "NAME (BYTES bytes)" for each artifact skipped as
+    # over HOST_ARTIFACT_MAX; or why the read failed.
+    def self.host_pages(call : Proc(String, Array(String), String?)) : {Hash(String, String), Array(String)} | QueryError
       pages = {} of String => String
+      skipped = [] of String
       settled = Set(String).new
       after = ""
       read = 0
@@ -134,28 +145,43 @@ module CrystalRobots::Web
         rows = host_rows(text)
         return rows if rows.is_a?(QueryError)
         previous = after
-        rows.each do |(name, artifact)|
-          # Each page's names are past the last page's and never go back.
+        rows.each do |(name, artifact, bytes)|
+          # Each page's names are past the cursor and never go back.
           unless name > after && name >= previous
             return QueryError.new("the host's saved-robot query listed #{name.inspect} after #{previous.inspect}, out of order")
           end
           previous = name
-          next if settled.includes?(name) || artifact.nil? || !name.starts_with?(PREFIX)
+          next if settled.includes?(name) || !name.starts_with?(PREFIX)
+          unless artifact
+            entry = "#{name} (#{bytes} bytes)"
+            skipped << entry if bytes > HOST_ARTIFACT_MAX && !skipped.includes?(entry)
+            next
+          end
           page = wiki_text(artifact)
           return QueryError.new("#{name}: #{page.message}") if page.is_a?(QueryError)
           next unless page # a deletion: an older live row of the name may follow
           pages[name[PREFIX.size..]] = page
           settled << name
         end
-        return pages if rows.size < HOST_PAGE
-        after = rows.last[0]
+        return {pages, skipped} if rows.size < HOST_PAGE
+        # A full page. If its last name has no live row yet, its next rows may
+        # be on the next page: start again just before that name.
+        last = rows.last[0]
+        if settled.includes?(last) || !last.starts_with?(PREFIX)
+          after = last
+        else
+          before = rows.reverse_each.find { |(name, _, _)| name != last }
+          return QueryError.new("more than #{HOST_PAGE} rows tie for #{last}'s latest version") unless before
+          after = before[0]
+        end
       end
       QueryError.new("the saved-robot query needed more than #{HOST_PAGES_MAX} pages")
     end
 
-    # A host reply's rows as {name, artifact or nil (SQL NULL)}, or why it
-    # isn't one. Only non-raising accessors (as_h?, as_a?, as_s?) touch it.
-    def self.host_rows(text : String) : Array({String, String?}) | QueryError
+    # A host reply's rows as {name, artifact or nil (SQL NULL), size}, or
+    # why it isn't one. Only non-raising accessors (as_h?, as_a?, as_s?,
+    # as_i64?) touch it.
+    def self.host_rows(text : String) : Array({String, String?, Int64}) | QueryError
       reply = JSON.parse(text).as_h? || return QueryError.new("the host's reply to the saved-robot query isn't a JSON object")
       if error = reply["error"]?
         message = error.as_s? || error.as_h?.try(&.["message"]?).try(&.as_s?) || error.to_json
@@ -164,12 +190,13 @@ module CrystalRobots::Web
       rows = reply["rows"]?.try(&.as_a?) || return QueryError.new("the host's reply to the saved-robot query has no rows")
       rows.map do |row|
         cells = row.as_a? || return QueryError.new("the host's saved-robot reply has a row that isn't a list")
-        return QueryError.new("the host's saved-robot reply has a row of #{cells.size} cells, not 2") unless cells.size == 2
+        return QueryError.new("the host's saved-robot reply has a row of #{cells.size} cells, not 3") unless cells.size == 3
         name = cells[0].as_s? || return QueryError.new("the host's saved-robot reply has a row with no name")
+        bytes = cells[2].as_i64? || return QueryError.new("the host's saved-robot reply has #{name}'s size as #{cells[2].to_json}, not a whole number")
         artifact = cells[1]
-        next {name, nil.as(String?)} if artifact.raw.nil?
+        next {name, nil.as(String?), bytes} if artifact.raw.nil?
         text = artifact.as_s? || return QueryError.new("the host's saved-robot reply has #{name}'s artifact as #{artifact.to_json}, not text")
-        {name, text.as(String?)}
+        {name, text.as(String?), bytes}
       end
     end
 
@@ -269,14 +296,14 @@ module CrystalRobots::Web
     # a QueryError when the card's byte count can't be read or runs past the
     # artifact. Never raises: on wasm32 a raise traps.
     def self.wiki_text(artifact : String) : String | QueryError | Nil
-      m = artifact.match(/^W (\d+)\n/m)
+      m = artifact.match(/^W ([^\n]*)\n/m)
       return nil unless m
       size = m[1].to_i?
       return QueryError.new("its W card's size #{m[1]} isn't a size") unless size
       return nil if size == 0
       start = artifact.char_index_to_byte_index(m.end(0).not_nil!)
       return QueryError.new("its W card's size #{m[1]} isn't a size") unless start
-      if start + size > artifact.bytesize
+      if size < 0 || size > artifact.bytesize - start
         return QueryError.new("its W card says #{size} bytes, but #{artifact.bytesize - start} follow")
       end
       artifact.byte_slice(start, size)
