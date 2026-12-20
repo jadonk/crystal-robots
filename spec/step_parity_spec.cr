@@ -181,3 +181,19 @@ describe "Field#run_stepwise against Field#run" do
     robot.program.not_nil!.derivation.should eq before
   end
 end
+
+describe "the step-by-step runner on ^" do
+  it "evaluates both sides of ^ before using them, so the right side's effects come first" do
+    source = "def hit(n)\n  puts n\n  n\nend\nmain(\"S\") do\n  puts \"bad\" ^ hit(3)\n  sleep\nend\n"
+    field = CrystalRobots::Battle::Field.new([{"S", source}], seed: 1_u64)
+    robot = field.robots.first
+    robot.start_stepwise
+    200.times do
+      break if robot.error
+      robot.step!
+    end
+    # hit ran (printed 3) before the string operand was refused
+    robot.output.first.should eq "3"
+    robot.error.should_not be_nil
+  end
+end
