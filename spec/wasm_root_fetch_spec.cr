@@ -62,6 +62,47 @@ private def with_server(address = "127.0.0.1", &)
 end
 
 describe WasmRoot::Fetch do
+  it "gives up on a mirror that goes silent, saying so, instead of hanging" do
+    # Takes the request, says nothing, and hangs up by itself after 3 s, so
+    # a downloader with no time limit fails this test (with a different
+    # error) rather than hanging it.
+    server = TCPServer.new("127.0.0.1", 0)
+    received = Channel(Bool).new(1)
+    done = Channel(Nil).new(1)
+    spawn do
+      begin
+        if client = server.accept?
+          begin
+            received.send(!(client.gets rescue nil).to_s.empty?)
+            sleep 3.seconds
+          ensure
+            client.close
+          end
+        end
+      ensure
+        done.send(nil)
+      end
+    end
+    begin
+      started = Time.monotonic
+      expect_raises(IO::TimeoutError) do
+        WasmRoot::Fetch.get("http://127.0.0.1:#{server.local_address.port}/whole", silence: 300.milliseconds)
+      end
+      waited = Time.monotonic - started
+      # the request arrived (it timed out waiting for the reply, not to
+      # connect); a wait of its own, so this can't hang either
+      arrived = select
+      when got = received.receive then got
+      when timeout(1.second) then false
+      end
+      arrived.should be_true
+      waited.should be >= 250.milliseconds
+      waited.should be < 3.seconds
+    ensure
+      server.close
+      done.receive
+    end
+  end
   it "reaches an IPv6 address written in brackets" do
     server = TCPServer.new("::1", 0) rescue nil
     if server
