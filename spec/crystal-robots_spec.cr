@@ -529,6 +529,18 @@ describe CrystalRobots do
         C::Parser.new("global(x, 0)\ndef outer(x)\n  def inner\n    Globals.x = 1\n  end\nend\n").program.parsed?.should be_true
         C::Parser.new("global(count, 0)\ndef f(n)\n  Globals.count = n\nend\nputs Globals.count\n").program.parsed?.should be_true
       end
+      it "stops && and || early, as Crystal does, so the right side's effects happen only when needed" do
+        C::Interpreter.puts_clear
+        C.interpret("def hit(n)\n  puts n\n  n\nend\nputs 0 && hit(1)\nputs 2 && hit(3)\nputs 4 || hit(5)\nputs 0 || hit(6)\n")
+        # hit(1) and hit(5) never run; hit(3) and hit(6) print before their line
+        C::Interpreter.puts_out.should eq "0\n3\n1\n1\n6\n1"
+        # the skipped side costs nothing: fetch 0, operator, store, statement
+        p = C::Parser.new("def hit(n)\n  n\nend\nx = 0 && hit(1)").program
+        i = C::Interpreter.new(p, C::NullHost.new)
+        i.run
+        i.steps.should eq 4
+      end
+
       it "charges cycles like the CROBOTS virtual machine" do
         # x = 1 + 2 : fetch, fetch, operator, store, statement = 5
         p = C::Parser.new("x = 1 + 2").program

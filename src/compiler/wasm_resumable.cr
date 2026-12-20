@@ -247,7 +247,18 @@ module CrystalRobots::Compiler
         inner = ctx.temp
         calc = block(store_slot(dst, const(0) + load_slot(inner) + op(Opcodes::I32_sub)) + jump(charge(cost.operator, after)))
         compile_expr(@program.arg(i, 1), inner, calc, ctx)
-      when :mul, :add, :cmp, :eq, :and, :or
+      when :and, :or
+        # As Crystal: the right side runs only when the left doesn't decide.
+        left = ctx.temp
+        right = ctx.temp
+        value = binary(@program.type(@program.arg(i, 1)), load_slot(left), load_slot(right))
+        calc = block(store_slot(dst, value) + jump(charge(cost.operator, after)))
+        decided = block(store_slot(dst, const(@program.node(i).rule == :and ? 0 : 1)) + jump(charge(cost.operator, after)))
+        rhs = compile_expr(@program.arg(i, 2), right, calc, ctx)
+        taken, other = @program.node(i).rule == :and ? {rhs, decided} : {decided, rhs}
+        choice = block(load_slot(left) + op(Opcodes::If) + Bytes[BlockVoid] + jump(taken) + op(Opcodes::Else) + jump(other) + op(Opcodes::End))
+        compile_expr(@program.arg(i, 0), left, choice, ctx)
+      when :mul, :add, :cmp, :eq
         left = ctx.temp
         right = ctx.temp
         value = binary(@program.type(@program.arg(i, 1)), load_slot(left), load_slot(right))

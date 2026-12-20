@@ -5,7 +5,10 @@ alias W = CrystalRobots::Compiler::WASM_Emitter
 
 # Robots that terminate, exercising every construct the emitter supports.
 DIFFERENTIAL = {
-  "arithmetic" => <<-ROBOT,
+  # && and || stop early, as in Crystal: a right side with a side effect
+  # (a print, a builtin) runs only when the left doesn't decide.
+  "&& and || stopping early" => "def hit(n)\n  puts n\n  n\nend\nmain(\"S\") do\n  puts 0 && hit(1)\n  puts 2 && hit(3)\n  puts 4 || hit(5)\n  puts 0 || hit(6)\n  puts 0 && cannon(1, 2)\n  puts 1 || scan(3, 4)\n  puts 1 && scan(5, 6)\n  sleep\nend\n",
+  "arithmetic"               => <<-ROBOT,
     puts 7 // 2
     puts -7 // 2
     puts 7 % 3

@@ -73,6 +73,25 @@ describe "resumable WASM" do
     runner.puts_out.should eq ["7", "14"]
   end
 
+  it "matches the interpreter after every charged unit where && and || stop early" do
+    entries = [{"step", "def hit(n)\n  puts n\n  n\nend\nmain(\"S\") do\n  puts 0 && hit(1)\n  puts 2 && hit(3)\n  puts 4 || hit(5)\n  puts 0 || hit(6)\n  puts 0 && cannon(1, 2)\n  puts 1 || scan(3, 4)\n  puts 1 && scan(5, 6)\n  sleep\nend\n"}]
+    native = CrystalRobots::Battle::Field.new(entries, seed: 2_u64)
+    compiled = CrystalRobots::Battle::Field.new(entries, seed: 2_u64)
+    install_compiled(compiled)
+    a = native.robots.first
+    b = compiled.robots.first
+    a.start_stepwise
+    b.start_stepwise
+    200.times do
+      a.step!
+      b.step!
+      b.cycles.should eq a.cycles
+      b.output.should eq a.output
+      b.error.should eq a.error
+    end
+    a.output.should contain("6")
+  end
+
   it "matches the interpreter after every charged unit" do
     source = "def inner(x)\n puts x\n x + 1\nend\nmain(\"step\") do\n puts inner(5)\nend\n"
     entries = [{"step", source}]

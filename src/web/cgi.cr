@@ -1187,6 +1187,10 @@ module CrystalRobots::Web
       end
     end
 
+    # Shown wherever a saved fight can be replayed: the one change to how
+    # robots run that makes an old link give a different fight.
+    SHORT_CUT_NOTE = "Fights saved before late December 2026 may replay differently: since then `&&` and `||` stop early, as in Crystal, so a robot's right-hand side runs only when needed."
+
     WEB_CYCLE_LIMIT =  60_000_i64 # about three minutes of replay at the default pace
     WEB_CYCLE_MAX   = 500_000_i64
     # Shared with the browser-hosted `crd_battle_run` (`src/browser.cr`),
@@ -1241,6 +1245,7 @@ module CrystalRobots::Web
       String.build do |md|
         md << "# Battle\n\n[Back](#{link_base})\n\n"
         md << "Pick up to four robots. The match is deterministic for a seed, so a result page can be shared and replayed.\n\n"
+        md << SHORT_CUT_NOTE << "\n\n"
         md << "<form method=\"get\" action=\"#{form_base}/battle\">\n"
         md << "<p>Built-in examples:</p>\n"
         EXAMPLES.each_key do |name|
@@ -1678,6 +1683,7 @@ module CrystalRobots::Web
           # browser makes it absolute, from the address it is really on.
           md << "[#{share_path}](#{link_target})\n\n"
         end
+        md << SHORT_CUT_NOTE << "\n\n"
         md << "<p><a href=\"#{start_href}\"><button style=\"font-size:1.3em;padding:0.3em 1em;\">Start round 1</button></a></p>\n"
       end
     end

@@ -62,7 +62,9 @@ reads the code and works out what it means. A *back end* then runs it.
 - **One battlefield.** One simulation, ported from CROBOTS, runs every
   match, whichever back end runs the robots. Each match is *seeded*: the
   same robots and the same seed always give the same fight, so a result
-  can be replayed and shared.
+  can be replayed and shared. One change broke that once: in late December
+  2026, `&&` and `||` began stopping early, as in Crystal, so a fight saved
+  before then may replay differently.
 - **A check from outside.** Every robot is also a valid Crystal program.
   Crystal's own, full-sized compiler builds each example robot into
   *native* machine code, the instructions of the computer at hand.

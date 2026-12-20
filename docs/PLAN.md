@@ -103,8 +103,8 @@ the simulation. Pikchr stays for the static, printable frame and the
 teaching view; it cannot animate.
 
 Interpreter and WASM agree by construction on: floored division, division
-by zero yielding 0 (as CROBOTS), logical `&&`/`||` evaluating both sides
-and yielding 0/1, implicit function return being the last expression
+by zero yielding 0 (as CROBOTS), logical `&&`/`||` yielding 0/1 (and, since
+late December 2026, stopping early as in Crystal; both sides before that), implicit function return being the last expression
 statement executed with loops resetting it to 0. Strings are rejected by
 the WASM emitter (`puts "text"`), which the examples never use.
 

@@ -682,7 +682,14 @@ module CrystalRobots::Compiler
         expression(@program.arg(i, 1), ctx)
       when :neg
         const(0) + expression(@program.arg(i, 1), ctx) + op(Opcodes::I32_sub) + tick(cost.operator)
-      when :mul, :add, :cmp, :eq, :and, :or
+      when :and, :or
+        # As Crystal: the right side runs only when the left doesn't decide.
+        left = expression(@program.arg(i, 0), ctx)
+        right = expression(@program.arg(i, 2), ctx) + const(0) + op(Opcodes::I32_ne)
+        decided = const(@program.node(i).rule == :and ? 0 : 1)
+        taken, other = @program.node(i).rule == :and ? {right, decided} : {decided, right}
+        left + op(Opcodes::If) + Bytes[Valtype::I32.value] + taken + op(Opcodes::Else) + other + op(Opcodes::End) + tick(cost.operator)
+      when :mul, :add, :cmp, :eq
         binary(@program.type(@program.arg(i, 1)), expression(@program.arg(i, 0), ctx), expression(@program.arg(i, 2), ctx)) + tick(cost.operator)
       when :assign
         expression(@program.arg(i, 2), ctx) + tick(cost.store) + variable_tee(@program.lexeme(@program.arg(i, 0)), ctx)
@@ -712,8 +719,8 @@ module CrystalRobots::Compiler
       end
     end
 
-    # Logical operators yield 0 or 1 like the interpreter; both sides are
-    # evaluated, also like the interpreter.
+    # Logical operators yield 0 or 1 like the interpreter. && and || stop early
+    # (see expression), so they reach here only when both sides were needed.
     private def binary(opt : Type, left : Bytes, right : Bytes) : Bytes
       case opt
       when Type::AddOperator then left + right + op(Opcodes::I32_add)
