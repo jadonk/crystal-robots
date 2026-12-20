@@ -42,5 +42,7 @@ LLVM has the WebAssembly target that this host's Crystal lacks.
     ./ci_shims link $HOME/ci-bin --root $HOME/browser-rootfs
     PATH=$HOME/ci-bin:$PATH crystal run ci.cr -- --with-wasm32 --crystal-wasm32 crystal-wasm32
 
-It ends with `== ci.cr: all green (with wasm32)`. Only the wasmer specs stay
-pending; the blog's headless check runs.
+It ends with `== ci.cr: all green (with wasm32)`, and the blog's headless check
+runs. The specs that check compiled robots once ran under wasmer and stayed
+pending without it; they run under node now, and fail if node is missing (see
+the header of `ci.cr`).
