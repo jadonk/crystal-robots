@@ -1,9 +1,7 @@
 # The download `wasm_root pin` trusts: a pin is the SHA-256 of what this
 # returns, so it must be the whole file or nothing (How we build §4, §5).
 # A file of its own so spec/wasm_root_fetch_spec.cr can load it.
-# (tools/browser-rootfs/rootfs.cr's BrowserRootfs.fetch is kept as copied
-# from ocx-console; `wasm_root make` still uses it, safely, since make
-# checks every file against its pin.)
+# `wasm_root make` downloads through it too (wasm_root.cr's download).
 require "http/client"
 require "openssl"
 require "socket"
@@ -41,9 +39,9 @@ module WasmRoot
         return nil if response.status == HTTP::Status::NOT_FOUND
         # Exactly 200: a 206 is a part of the file, with a Content-Length to match.
         raise Error.new("HTTP #{response.status_code}") unless response.status == HTTP::Status::OK
-        # The bytes pinned must be the file's own: a Content-Encoding would
-        # make pin hash the encoded bytes (make's download decodes them), and
-        # Transfer-Encoding beside Content-Length is malformed framing.
+        # The bytes must be the file's own: a Content-Encoding would make pin
+        # hash, and make install, encoded bytes, so pin and make both refuse
+        # one; and Transfer-Encoding beside Content-Length is malformed framing.
         if (encoding = response.headers["Content-Encoding"]?) && encoding.downcase != "identity"
           raise Error.new("Content-Encoding #{encoding}: the bytes sent aren't the file's own")
         end
