@@ -50,6 +50,40 @@ describe WasmRoot::ApkIndex do
     error.message.should eq("other-1.apk: not in APKINDEX")
   end
 
+  it "refuses an entry with two sizes, and a package listed twice, rather than keep either" do
+    error = expect_raises(WasmRoot::ApkIndex::Error) { WasmRoot::ApkIndex.parse("P:tiny\nV:1.0-r2\nS:5\nS:3\n") }
+    error.message.should eq("APKINDEX: field S: given twice in one entry (5, 3)")
+    error = expect_raises(WasmRoot::ApkIndex::Error) { WasmRoot::ApkIndex.parse(INDEX + "\nP:tiny\nV:1.0-r2\nS:3\n") }
+    error.message.should eq("APKINDEX: tiny-1.0-r2.apk is listed twice")
+  end
+
+  it "refuses, in pin's own download path, a reply that is whole by its framing but short by the index" do
+    server = TCPServer.new("127.0.0.1", 0)
+    spawn do
+      while client = server.accept?
+        path = client.gets.to_s.split(' ')[1]? || "/"
+        while (line = client.gets) && !line.chomp.empty?
+        end
+        client << case path
+        when "/short" then "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nhel"
+        when "/whole" then "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"
+        else               "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        end
+        client.close
+      end
+    end
+    begin
+      base = "http://127.0.0.1:#{server.local_address.port}"
+      sizes = WasmRoot::ApkIndex.parse(INDEX)
+      error = expect_raises(WasmRoot::ApkIndex::Error) { WasmRoot::ApkIndex.fetch_checked("#{base}/short", "tiny-1.0-r2.apk", sizes) }
+      error.message.should eq("tiny-1.0-r2.apk: got 3 bytes, APKINDEX says 5")
+      WasmRoot::ApkIndex.fetch_checked("#{base}/whole", "tiny-1.0-r2.apk", sizes).not_nil!.size.should eq(5)
+      WasmRoot::ApkIndex.fetch_checked("#{base}/gone", "tiny-1.0-r2.apk", sizes).should be_nil
+    ensure
+      server.close
+    end
+  end
+
   it "loads the sizes from an APKINDEX.tar.gz, as served" do
     dir = File.tempname("apkindex", nil)
     Dir.mkdir(dir)

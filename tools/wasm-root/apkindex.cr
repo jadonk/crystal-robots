@@ -19,27 +19,43 @@ module WasmRoot
       text.split(/\n\n+/).each do |block|
         fields = {} of Char => String
         block.each_line do |line|
-          fields[line[0]] = line[2..] if line.size > 2 && line[1] == ':'
+          next unless line.size > 2 && line[1] == ':'
+          key = line[0]
+          # A field given twice could carry two sizes: refused, not overwritten.
+          raise Error.new("APKINDEX: field #{key}: given twice in one entry (#{fields[key]}, #{line[2..]})") if fields.has_key?(key) && "PVS".includes?(key)
+          fields[key] = line[2..]
         end
         name, version, size = fields['P']?, fields['V']?, fields['S']?
         next unless name && version && size
-        sizes["#{name}-#{version}.apk"] = size.to_i64? || raise Error.new("APKINDEX: #{name} #{version}: S:#{size} is not a size")
+        file = "#{name}-#{version}.apk"
+        raise Error.new("APKINDEX: #{file} is listed twice") if sizes.has_key?(file)
+        sizes[file] = size.to_i64? || raise Error.new("APKINDEX: #{name} #{version}: S:#{size} is not a size")
       end
       sizes
     end
 
     # The sizes in the APKINDEX.tar.gz at `url` (fetched with Fetch.get, the
     # APKINDEX member read out with tar). A damaged archive fails in tar or
-    # gzip, whose check catches a cut file.
+    # gzip, whose check catches a cut file. Errors don't name `url`: the
+    # caller does, once.
     def self.load(url : String) : Hash(String, Int64)
-      archive = Fetch.get(url) || raise Error.new("#{url}: not found (404)")
+      archive = Fetch.get(url) || raise Error.new("not found (404)")
       text = IO::Memory.new
       error = IO::Memory.new
       status = Process.run("tar", ["-xzOf", "-", "APKINDEX"], input: IO::Memory.new(archive), output: text, error: error)
-      raise Error.new("#{url}: tar: #{error.to_s.strip} (exit #{status})") unless status.success?
+      raise Error.new("tar: #{error.to_s.strip} (exit #{status})") unless status.success?
       sizes = parse(text.to_s)
-      raise Error.new("#{url}: no packages in its APKINDEX") if sizes.empty?
+      raise Error.new("no packages in its APKINDEX") if sizes.empty?
       sizes
+    end
+
+    # `file` from `url` (Fetch.get), checked against `sizes`; nil when the
+    # server answers 404. This is the download pin pins: anything else that
+    # is wrong raises.
+    def self.fetch_checked(url : String, file : String, sizes : Hash(String, Int64)) : Bytes?
+      bytes = Fetch.get(url) || return nil
+      check(file, bytes, sizes)
+      bytes
     end
 
     # Raises unless `bytes` is as long as the index says `file` is.

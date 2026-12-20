@@ -207,16 +207,6 @@ module WasmRoot
   # extracted inside this host's root and this host's apk resolves against
   # it (--root, --arch), so nothing of the target's is run. The root is left
   # for inspection.
-  # A file's bytes, or nil when the mirror answers 404 (the file isn't in
-  # that repository). Anything else stops pin naming the URL and the error,
-  # so a failed or cut-off download can't pass for a missing package or
-  # become a pin (Fetch.get, fetch.cr).
-  def self.fetch_if_present(url : String) : Bytes?
-    Fetch.get(url)
-  rescue error
-    abort "wasm_root pin: #{url}: #{error.message}"
-  end
-
   def self.pin(root : Path, arch : String = HOST, reader = false) : Nil
     seed(root)
     apk = ["apk", "add", "--simulate", "--no-cache"]
@@ -240,7 +230,7 @@ module WasmRoot
       sizes = begin
         ApkIndex.load(url)
       rescue error
-        abort "wasm_root pin: #{error.message}"
+        abort "wasm_root pin: #{url}: #{error.message}"
       end
       {repository, sizes}
     end
@@ -255,13 +245,11 @@ module WasmRoot
       # The file must come from exactly one repository; the same name with
       # different bytes in two would leave the pin ambiguous.
       found = REPOSITORIES.compact_map do |repository|
-        bytes = fetch_if_present("#{MIRROR}/#{repository}/#{arch}/#{file}")
-        if bytes
-          begin
-            ApkIndex.check(file, bytes, indexes[repository])
-          rescue error
-            abort "wasm_root pin: #{repository}/#{arch}/#{error.message}"
-          end
+        url = "#{MIRROR}/#{repository}/#{arch}/#{file}"
+        bytes = begin
+          ApkIndex.fetch_checked(url, file, indexes[repository])
+        rescue error
+          abort "wasm_root pin: #{url}: #{error.message}"
         end
         "#{Digest::SHA256.hexdigest(bytes)}  #{repository}/#{file}" if bytes
       end
