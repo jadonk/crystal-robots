@@ -478,8 +478,8 @@ describe CrystalRobots do
           "global(Globals.speed, 0)\n"                                              => "Globals.speed can only be read or assigned, not used as a declaration's name at 1:8",
           "global(x, 1)\ndef Globals.x\n  1\nend\n"                                 => "Globals.x can only be read or assigned, not used as a def's name at 2:5",
           "global(x, 1)\nGlobals.x()\n"                                             => "Globals.x can only be read or assigned, not used as a function name at 2:1",
-          "global(x, 1)\nGlobals.x = 2\n"                                           => "Globals.x is written at the top level: give the starting value in global(x, …) instead at 2:1",
-          "global(count, 0)\ndef f(count)\n  Globals.count = count\nend\n"          => "Globals.count: def f's parameter count has the same name; rename the parameter at 3:3",
+          "global(x, 1)\nGlobals.x = 2\n"                                           => "Globals.x is written at the top level, where the robot engines would set a separate value, not the global (Crystal sets the global); give the starting value in global(x, …) instead at 2:1",
+          "global(count, 0)\ndef f(count)\n  Globals.count = count\nend\n"          => "Globals.count: count is also a parameter of def f, and the robot engines would read the parameter, not the global (Crystal reads the global); rename the parameter at 3:3",
         }.each do |src, message|
           expect_raises(C::Parser::Error, message) { C::Parser.new(src) }
         end
@@ -518,6 +518,11 @@ describe CrystalRobots do
         expect_raises(C::Parser::Error, "global(f, …) is inside a block or def; declare every global at the top level at 6:3") do
           C::Parser.new("global(x, 7)\ndef f\n  Globals.x\nend\nif 1\n  global(f, 3)\nend\nputs f\n")
         end
+        # Why a top-level write is refused: in the engines it sets a separate
+        # value, and the global keeps its starting value (Crystal would set it).
+        C::Interpreter.puts_clear
+        C.interpret("global(x, 1)\nx = 2\ndef show\n  puts x\nend\nmain(\"T\") do\n  show\n  puts x\nend\n")
+        C::Interpreter.puts_out.should eq "1\n1"
         # A global's starting value may read another global.
         C::Parser.new("global(x, 1)\nglobal(y, Globals.x)\n").program.parsed?.should be_true
         # A parameter of an enclosing def doesn't hide the global from an inner one.

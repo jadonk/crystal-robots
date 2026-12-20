@@ -363,7 +363,7 @@ module CrystalRobots::Compiler
         written = {:assign, :opassign}.includes?(where) && p.children(up.not_nil!)[0] == ref
         if written && enclosing.nil?
           line, col = p.line_col(at)
-          return Error.new("Globals.#{name} is written at the top level: give the starting value in global(#{name}, …) instead", line, col)
+          return Error.new("Globals.#{name} is written at the top level, where the robot engines would set a separate value, not the global (Crystal sets the global); give the starting value in global(#{name}, …) instead", line, col)
         end
         if enclosing && p.node(enclosing).rule == :def
           fn, params = signature[enclosing] ||= begin
@@ -372,7 +372,7 @@ module CrystalRobots::Compiler
           end
           if params.includes?(name)
             line, col = p.line_col(at)
-            return Error.new("Globals.#{name}: def #{fn}'s parameter #{name} has the same name; rename the parameter", line, col)
+            return Error.new("Globals.#{name}: #{name} is also a parameter of def #{fn}, and the robot engines would read the parameter, not the global (Crystal reads the global); rename the parameter", line, col)
           end
         end
       end
