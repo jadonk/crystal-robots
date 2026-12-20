@@ -474,7 +474,7 @@ describe CrystalRobots do
       it "refuses Globals.name anywhere but a read or write of a top-level global" do
         {
           "def f\n  Globals.speed = 1\nend\n"                                       => "Globals.speed names no global: declare it at the top level with global(speed, …) before it is used at 2:3",
-          "def unused\n  global(x, 0)\nend\nmain(\"T\") do\n  Globals.x = 5\nend\n" => "Globals.x names no global: declare it at the top level with global(x, …) before it is used at 5:3",
+          "def unused\n  global(x, 0)\nend\nmain(\"T\") do\n  Globals.x = 5\nend\n" => "global(x, …) is inside a block or def; declare every global at the top level at 2:3",
           "global(Globals.speed, 0)\n"                                              => "Globals.speed can only be read or assigned, not used as a declaration's name at 1:8",
           "global(x, 1)\ndef Globals.x\n  1\nend\n"                                 => "Globals.x can only be read or assigned, not used as a def's name at 2:5",
           "global(x, 1)\nGlobals.x()\n"                                             => "Globals.x can only be read or assigned, not used as a function name at 2:1",
@@ -514,6 +514,9 @@ describe CrystalRobots do
         C::Parser.new("main(\"T\") do\n  puts Globals.x\nend\nglobal(x, 7)\n").program.parsed?.should be_true
         ["f = 3\nglobal(x, 7)\ndef f\n  Globals.x\nend\n", "f = 3\nputs f\nglobal(x, 7)\ndef f\n  Globals.x\nend\n"].each do |src|
           expect_raises(C::Parser::Error, "f is both a function and a value; rename one of them at 1:1") { C::Parser.new(src) }
+        end
+        expect_raises(C::Parser::Error, "global(f, …) is inside a block or def; declare every global at the top level at 6:3") do
+          C::Parser.new("global(x, 7)\ndef f\n  Globals.x\nend\nif 1\n  global(f, 3)\nend\nputs f\n")
         end
         # A global's starting value may read another global.
         C::Parser.new("global(x, 1)\nglobal(y, Globals.x)\n").program.parsed?.should be_true
