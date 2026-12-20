@@ -814,9 +814,12 @@ module CrystalRobots::Battle
       when Type::SubOperator then a &- b
       when Type::MulOperator then a &* b
       when Type::FloorDivOperator, Type::DivOperator
-        b == 0 ? 0 : (b == -1 ? 0 &- a : a // b)
+        # As Crystal: dividing by zero stops the robot.
+        return runtime_error(CrystalRobots::Compiler::Interpreter::DIVISION_BY_ZERO) if b == 0
+        b == -1 ? 0 &- a : a // b
       when Type::ModOperator
-        b == 0 || b == -1 ? 0 : a % b
+        return runtime_error(CrystalRobots::Compiler::Interpreter::DIVISION_BY_ZERO) if b == 0
+        b == -1 ? 0 : a % b
       when Type::EqOperator  then a == b ? 1 : 0
       when Type::NeOperator  then a != b ? 1 : 0
       when Type::LtOperator  then a < b ? 1 : 0

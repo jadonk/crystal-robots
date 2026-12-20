@@ -19,8 +19,12 @@ private def install_compiled(field : CrystalRobots::Battle::Field) : Nil
       when 1 then {:completed, nil}
       else
         code = instance.global("error_code").not_nil!.value.as(Int32)
-        name = names[code - 1]? || "unknown"
-        {:error, "call depth exceeded #{C::Interpreter::MAX_CALL_DEPTH} in #{name}"}
+        if code == C::WASM_Emitter::DIVISION_BY_ZERO_CODE
+          {:error, C::Interpreter::DIVISION_BY_ZERO}
+        else
+          name = names[code - 1]? || "unknown"
+          {:error, "call depth exceeded #{C::Interpreter::MAX_CALL_DEPTH} in #{name}"}
+        end
       end
     end
   end
@@ -134,9 +138,12 @@ describe "resumable WASM" do
     compare_battles([{"loop", source}, {"idle", "main(\"idle\") do\n while true\n  sleep\n end\nend\n"}], 1_u64, 90_i64)
   end
 
-  it "returns zero for division and modulo by zero" do
+  it "stops a robot that divides by zero, with the interpreter's message, as the step runner does" do
     source = "main(\"zero\") do\n puts 4 // 0\n puts 4 % 0\n puts (-2147483647 - 1) // -1\n puts (-2147483647 - 1) % -1\nend\n"
-    compare_battles([{"zero", source}, {"idle", "main(\"idle\") do\n while true\n  sleep\n end\nend\n"}], 1_u64, 90_i64)
+    entries = [{"zero", source}, {"idle", "main(\"idle\") do\n while true\n  sleep\n end\nend\n"}]
+    compare_battles(entries, 1_u64, 90_i64)
+    native = CrystalRobots::Battle::Field.new(entries, seed: 1_u64, limit: 90_i64, max_frames: 80).run_stepwise
+    native.robots.first.error.to_s.should contain("division by zero")
   end
 
   it "matches stepwise battles for every compilable bundled robot" do

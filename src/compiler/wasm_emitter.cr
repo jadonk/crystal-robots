@@ -61,39 +61,40 @@ module CrystalRobots::Compiler
 
     # https://webassembly.github.io/spec/core/binary/instructions.html
     enum Opcodes : UInt8
-      Block      = 0x02
-      Loop       = 0x03
-      If         = 0x04
-      Else       = 0x05
-      End        = 0x0b
-      Br         = 0x0c
-      Br_if      = 0x0d
-      Return     = 0x0f
-      Call       = 0x10
-      Drop       = 0x1a
-      Local_get  = 0x20
-      Local_set  = 0x21
-      Local_tee  = 0x22
-      Global_get = 0x23
-      Global_set = 0x24
-      I32_load   = 0x28
-      I32_store  = 0x36
-      I32_const  = 0x41
-      I32_eqz    = 0x45
-      I32_eq     = 0x46
-      I32_ne     = 0x47
-      I32_lt_s   = 0x48
-      I32_gt_s   = 0x4a
-      I32_le_s   = 0x4c
-      I32_ge_s   = 0x4e
-      I32_add    = 0x6a
-      I32_sub    = 0x6b
-      I32_mul    = 0x6c
-      I32_div_s  = 0x6d
-      I32_rem_s  = 0x6f
-      I32_and    = 0x71
-      I32_or     = 0x72
-      I32_xor    = 0x73
+      Unreachable = 0x00
+      Block       = 0x02
+      Loop        = 0x03
+      If          = 0x04
+      Else        = 0x05
+      End         = 0x0b
+      Br          = 0x0c
+      Br_if       = 0x0d
+      Return      = 0x0f
+      Call        = 0x10
+      Drop        = 0x1a
+      Local_get   = 0x20
+      Local_set   = 0x21
+      Local_tee   = 0x22
+      Global_get  = 0x23
+      Global_set  = 0x24
+      I32_load    = 0x28
+      I32_store   = 0x36
+      I32_const   = 0x41
+      I32_eqz     = 0x45
+      I32_eq      = 0x46
+      I32_ne      = 0x47
+      I32_lt_s    = 0x48
+      I32_gt_s    = 0x4a
+      I32_le_s    = 0x4c
+      I32_ge_s    = 0x4e
+      I32_add     = 0x6a
+      I32_sub     = 0x6b
+      I32_mul     = 0x6c
+      I32_div_s   = 0x6d
+      I32_rem_s   = 0x6f
+      I32_and     = 0x71
+      I32_or      = 0x72
+      I32_xor     = 0x73
     end
 
     enum ExportType : UInt8
@@ -457,7 +458,7 @@ module CrystalRobots::Compiler
                 Bytes[]
               end
       code = guard + local_get(b) + op(Opcodes::I32_eqz) + op(Opcodes::If) + Bytes[Valtype::I32.value] +
-             const(0) +
+             zero_divisor +
              op(Opcodes::Else) +
              local_get(a) + local_get(b) + op(Opcodes::I32_div_s) + local_set(q) +
              local_get(a) + local_get(b) + op(Opcodes::I32_rem_s) + const(0) + op(Opcodes::I32_ne) +
@@ -471,10 +472,17 @@ module CrystalRobots::Compiler
     end
 
     # floormod(a, b): b == 0 ? 0 : a - b * floordiv(a, b).
+    # What a zero divisor gives: a trap in the ordinary build (dividing by
+    # zero stops the robot, as in Crystal); in the resumable build the caller
+    # has already reported it (zero_check, wasm_resumable.cr), so 0 is unreached.
+    private def zero_divisor : Bytes
+      @resumable ? const(0) : op(Opcodes::Unreachable)
+    end
+
     private def floormod_body : Bytes
       a, b = 0, 1
       code = local_get(b) + op(Opcodes::I32_eqz) + op(Opcodes::If) + Bytes[Valtype::I32.value] +
-             const(0) +
+             zero_divisor +
              op(Opcodes::Else) +
              local_get(a) + local_get(b) + local_get(a) + local_get(b) + call(floordiv_index) +
              op(Opcodes::I32_mul) + op(Opcodes::I32_sub) +

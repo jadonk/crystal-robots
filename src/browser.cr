@@ -296,7 +296,9 @@ module CrystalRobots::Browser
   # A compiled robot's error code (`error_code`, src/compiler/wasm_resumable.cr)
   # as the interpreter's message.
   def compiled_error(source : String, code : Int32) : String
-    if code > 0
+    if code == CrystalRobots::Compiler::WASM_Emitter::DIVISION_BY_ZERO_CODE
+      CrystalRobots::Compiler::Interpreter::DIVISION_BY_ZERO
+    elsif code > 0
       name = CrystalRobots::Battle.function_name(source, code - 1) || "unknown"
       "call depth exceeded #{CrystalRobots::Compiler::Interpreter::MAX_CALL_DEPTH} in #{name}"
     else
