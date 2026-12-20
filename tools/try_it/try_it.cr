@@ -339,6 +339,9 @@ module TryIt
 
     # Without setsid a clone timeout would leave git-remote-https running.
     abort "try_it: setsid is required (util-linux or busybox)" unless Process.find_executable("setsid")
+    # Every run needs --work: refuse before announcing one (root and
+    # browser root are checked per block, by root_for, before "running").
+    options.work
     failed = 0
     unrunnable = 0
     chains.each do |block, steps|
