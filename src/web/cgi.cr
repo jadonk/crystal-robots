@@ -335,22 +335,48 @@ module CrystalRobots::Web
     # and how, so the read is never quietly served by another fossil (How we
     # build §5).
     def self.fossil_program(log : IO = STDERR) : String
+      found = nil.as(String?)
       unread = [] of String
+      walked = false
       {% if flag?(:linux) %}
         found, unread = ancestor_fossil(LibC.getppid.to_s,
           ->(path : String) { File.readlink(path) }, ->(path : String) { File.read(path) })
-        return found if found
+        walked = true
       {% end %}
-      chosen, how = if found = Process.find_executable("fossil")
-                      {found, "from PATH"}
-                    elsif usual = {"/usr/local/bin/fossil", "/usr/bin/fossil"}.find { |f| File::Info.executable?(f) }
-                      {usual, "a usual place"}
-                    else
-                      {"fossil", "the bare name; none found"}
-                    end
-      note = unread.empty? ? "" : "; couldn't read #{unread.join(", ")}"
-      log.puts "crystal-robots: saved robots: no fossil among this process's ancestors#{note}; using #{chosen} (#{how})"
+      chosen, note = fossil_note(found, unread, walked) do
+        if on_path = Process.find_executable("fossil")
+          {on_path, "from PATH"}
+        elsif usual = {"/usr/local/bin/fossil", "/usr/bin/fossil"}.find { |f| File::Info.executable?(f) }
+          {usual, "a usual place"}
+        else
+          {"fossil", "the bare name; none found"}
+        end
+      end
+      log.puts note if note
       chosen
+    end
+
+    # The fossil to run and the line to log for it, or nil when there's
+    # nothing to say: an ancestor fossil found with every read on the way
+    # done. Otherwise the line says what happened, without claiming more:
+    # found after reads that failed; no ancestor lookup on this system; no
+    # fossil among the ancestors; or none found among those that could be
+    # read. The block gives the fallback and how it was found.
+    def self.fossil_note(found : String?, unread : Array(String), walked : Bool, & : -> {String, String}) : {String, String?}
+      failed = unread.empty? ? "" : " (couldn't read #{unread.join(", ")})"
+      if found
+        return {found, nil} if unread.empty?
+        return {found, "crystal-robots: saved robots: using ancestor #{found}#{failed}"}
+      end
+      chosen, how = yield
+      why = if !walked
+              "no ancestor lookup on this system"
+            elsif unread.empty?
+              "no fossil among this process's ancestors"
+            else
+              "no fossil found among the ancestors that could be read#{failed}"
+            end
+      {chosen, "crystal-robots: saved robots: #{why}; using #{chosen} (#{how})"}
     end
   end
 

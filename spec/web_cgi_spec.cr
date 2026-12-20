@@ -927,6 +927,22 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     unread.first.should start_with("/proc/7/stat: ")
   end
 
+  it "logs nothing for a cleanly found ancestor fossil, and says exactly what happened otherwise" do
+    fallback = {"/usr/bin/fossil", "from PATH"}
+    note = ->(found : String?, unread : Array(String), walked : Bool) do
+      CrystalRobots::Web::WikiRobots.fossil_note(found, unread, walked) { fallback }
+    end
+    note.call("/opt/fossil", [] of String, true).should eq({"/opt/fossil", nil})
+    note.call("/opt/fossil", ["/proc/9/exe: denied"], true).should eq(
+      {"/opt/fossil", "crystal-robots: saved robots: using ancestor /opt/fossil (couldn't read /proc/9/exe: denied)"})
+    note.call(nil, [] of String, true).should eq(
+      {"/usr/bin/fossil", "crystal-robots: saved robots: no fossil among this process's ancestors; using /usr/bin/fossil (from PATH)"})
+    note.call(nil, ["/proc/7/stat: denied"], true).should eq(
+      {"/usr/bin/fossil", "crystal-robots: saved robots: no fossil found among the ancestors that could be read (couldn't read /proc/7/stat: denied); using /usr/bin/fossil (from PATH)"})
+    note.call(nil, [] of String, false).should eq(
+      {"/usr/bin/fossil", "crystal-robots: saved robots: no ancestor lookup on this system; using /usr/bin/fossil (from PATH)"})
+  end
+
   it "refuses a home folder it can't make, naming the folder" do
     missing = File.join(File.tempname("fossil-home", nil), "home")
     refusal = CrystalRobots::Web::WikiRobots.private_dir(missing)
