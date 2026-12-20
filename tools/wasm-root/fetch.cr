@@ -17,6 +17,12 @@ module WasmRoot
     # with a Location header.
     FOLLOWED = {301, 302, 303, 307, 308}
 
+    # How long a mirror may stay silent: to connect, and between bytes while
+    # sending or receiving. Past it the download fails with IO::TimeoutError,
+    # naming the wait, rather than hanging (How we build §5). A slow mirror
+    # that keeps sending isn't silent and isn't cut off.
+    SILENCE = 60.seconds
+
     # `url`'s bytes, following up to `redirects` redirects; nil when the
     # server answers 404 (the file isn't there). Raises Error for any other
     # status, for a response with no Content-Length (a cut-off download
@@ -26,11 +32,11 @@ module WasmRoot
     # file's size against APKINDEX. A connection closed before any
     # reply raises Error: the request is sent once, never again behind our
     # back. Network errors raise as Crystal raises them.
-    def self.get(url : String, redirects : Int32 = 5) : Bytes?
+    def self.get(url : String, redirects : Int32 = 5, silence : Time::Span = SILENCE) : Bytes?
       uri = URI.parse(url)
-      once(uri) do |response|
+      once(uri, silence) do |response|
         if FOLLOWED.includes?(response.status_code) && redirects > 0 && (to = response.headers["Location"]?)
-          return get(URI.parse(url).resolve(to).to_s, redirects - 1)
+          return get(URI.parse(url).resolve(to).to_s, redirects - 1, silence)
         end
         return nil if response.status == HTTP::Status::NOT_FOUND
         # Exactly 200: a 206 is a part of the file, with a Content-Length to match.
@@ -65,7 +71,7 @@ module WasmRoot
       name.rchop('.')
     end
 
-    def self.once(uri : URI, &)
+    def self.once(uri : URI, silence : Time::Span = SILENCE, &)
       # hostname: an IPv6 address without its brackets, for the socket and
       # the certificate; the Host header keeps them.
       name = uri.hostname || raise Error.new("#{uri} names no host")
@@ -75,7 +81,9 @@ module WasmRoot
             else              raise Error.new("#{uri}: only http and https are fetched")
             end
       port = uri.port || (tls ? 443 : 80)
-      socket = TCPSocket.new(name, port)
+      socket = TCPSocket.new(name, port, connect_timeout: silence)
+      socket.read_timeout = silence
+      socket.write_timeout = silence
       io = begin
         tls ? OpenSSL::SSL::Socket::Client.new(socket, OpenSSL::SSL::Context::Client.new, sync_close: true, hostname: tls_name(name)) : socket
       rescue ex
