@@ -23,7 +23,11 @@ module CrystalRobots::Web
     FILES = {% begin %}
       {
         {% root = "#{__DIR__}/../../docs-api" %}
-        {% files = `find #{root} -type f -not -name search-index.js -not -name index.json 2>/dev/null || true`.split %}
+        # No docs-api (before build-docs, as in specs and the bootstrap build)
+        # embeds none. When it is there, a failed listing stops the build with
+        # find's own words, rather than quietly embedding none or part of it
+        # (How we build §5).
+        {% files = file_exists?(root) ? `find #{root} -type f -not -name search-index.js -not -name index.json`.split : [] of String %}
         {% if files.empty? %}
           "" => "",
         {% else %}
