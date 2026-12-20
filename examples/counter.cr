@@ -50,14 +50,14 @@ def run
 
   if (last_dir == 0)
     if (y > 512)
-      last_dir = 1
+      Globals.last_dir = 1
       drive(270, 100)
       while (y - 100 < loc_y && i < 100)
         i += 1
       end
       drive(270, 0)
     else
-      last_dir = 1
+      Globals.last_dir = 1
       drive(90, 100)
       while (y + 100 > loc_y && i < 100)
         i += 1
@@ -66,14 +66,14 @@ def run
     end
   else
     if (x > 512)
-      last_dir = 0
+      Globals.last_dir = 0
       drive(180, 100)
       while (x - 100 < loc_x && i < 100)
         i += 1
       end
       drive(180, 0)
     else
-      last_dir = 0
+      Globals.last_dir = 0
       drive(0, 100)
       while (x + 100 > loc_x && i < 100)
         i += 1

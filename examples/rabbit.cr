@@ -44,15 +44,15 @@ def plot_course(xx, yy)
   else
     if yy < cury
       if xx > curx
-        d = 360 + atan((scale * y) / x)
+        d = 360 + atan((scale * y) // x)
       else
-        d = 180 + atan((scale * y) / x)
+        d = 180 + atan((scale * y) // x)
       end
     else
       if xx > curx
-        d = atan((scale * y) / x)
+        d = atan((scale * y) // x)
       else
-        d = 180 + atan((scale * y) / x)
+        d = 180 + atan((scale * y) // x)
       end
     end
   end

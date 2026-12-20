@@ -54,7 +54,7 @@ def look(deg)
     drive(course, 0)
     cannon(deg, range)
     if d + 20 != damage
-      d = damage
+      Globals.d = damage
       change
     end
   end
@@ -62,11 +62,11 @@ end
 
 def change
   if course == 0
-    boundary = 5
-    course = 180
+    Globals.boundary = 5
+    Globals.course = 180
   else
-    boundary = 995
-    course = 0
+    Globals.boundary = 995
+    Globals.course = 0
   end
   drive(course, 30)
 end

@@ -18,7 +18,7 @@ main("Sniper") do
   range = 0      # range to target
   dir = 0        # scan direction
   new_corner     # start at a random corner
-  d = damage     # get current damage
+  Globals.d = damage     # get current damage
   dir = sc       # starting scan direction
 
   while true               # loop is executed forever
@@ -39,14 +39,14 @@ main("Sniper") do
       dir += 2       # increment scan
       if d != damage # check for damage incurred
         new_corner   # we're hit, move now
-        d = damage
+        Globals.d = damage
         dir = sc
       end
     end
 
     if closest == 9999 # check for any targets in range
       new_corner       # nothing, move to new corner
-      d = damage
+      Globals.d = damage
       dir = sc
     else # targets in range, resume
       dir = sc
@@ -59,27 +59,27 @@ end # end of main
 def new_corner
   newc = rand(4)            # pick a random corner
   if newc == corner         # but make it different than the
-    corner = (newc % 4) + 1 # current corner
+    Globals.corner = (newc % 4) + 1 # current corner
   else
-    corner = newc
+    Globals.corner = newc
   end
   case corner # set new x,y and scan start
   when 1
     x = C1X
     y = C1Y
-    sc = S1
+    Globals.sc = S1
   when 2
     x = C2X
     y = C2Y
-    sc = S2
+    Globals.sc = S2
   when 3
     x = C3X
     y = C3Y
-    sc = S3
+    Globals.sc = S3
   else
     x = C4X
     y = C4Y
-    sc = S4
+    Globals.sc = S4
   end
 
   # find the heading we need to get to the desired corner
@@ -128,22 +128,22 @@ def plot_course(xx, yy)
 
   if x == 0 # x is zero, we either move due north or south
     if yy > cury
-      d = 90 # north
+      Globals.d = 90 # north
     else
-      d = 270 # south
+      Globals.d = 270 # south
     end
   else
     if yy < cury
       if xx > curx
-        d = 360 + atan((scale * y) / x) # south-east, quadrant 4
+        Globals.d = 360 + atan((scale * y) // x) # south-east, quadrant 4
       else
-        d = 180 + atan((scale * y) / x) # south-west, quadrant 3
+        Globals.d = 180 + atan((scale * y) // x) # south-west, quadrant 3
       end
     else
       if xx > curx
-        d = atan((scale * y) / x) # north-east, quadrant 1
+        Globals.d = atan((scale * y) // x) # north-east, quadrant 1
       else
-        d = 180 + atan((scale * y) / x) # north-west, quadrant 2
+        Globals.d = 180 + atan((scale * y) // x) # north-west, quadrant 2
       end
     end
   end

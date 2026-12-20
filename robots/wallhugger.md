@@ -72,8 +72,8 @@ main("Wallhugger") do
     while at_wall == 0
       scan_inward
     end
-    side += 1
-    side %= 4
+    Globals.side += 1
+    Globals.side %= 4
   end
 end
 ```
