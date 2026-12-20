@@ -90,3 +90,20 @@ describe "Wasm32Libs.install's unpack folder" do
     end
   end
 end
+
+describe "Wasm32Libs.install and a leftover unpack folder" do
+  it "names it in one line and leaves it, rather than deleting it quietly" do
+    with_dir do |dir|
+      archive, sum = fake_archive(dir)
+      fetch = ->(_url : String, to : String) { FileUtils.cp(archive, to); nil }
+      dest = File.join(dir, "libs")
+      leftover = File.join(dest, "unpack-killed")
+      FileUtils.mkdir_p(File.join(leftover, "wasm32-wasi-sysroot"))
+      log = IO::Memory.new
+      Wasm32Libs.install(dest, sha256: sum, fetch: fetch, log: log)
+      log.to_s.lines.count(&.includes?(leftover)).should eq(1)
+      Dir.exists?(leftover).should be_true
+      File.read(File.join(dest, "lib", "wasm32-wasi", "libc.a")).should eq("the real libc")
+    end
+  end
+end

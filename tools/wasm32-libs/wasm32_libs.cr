@@ -52,12 +52,21 @@ module Wasm32Libs
   # only if its SHA-256 matches) only when absent, and checked against the
   # pin each time. A kept archive that doesn't match is refused, not
   # replaced (§5). `fetch` is the download, given so specs can run offline.
+  #
+  # An unpack-* folder already in `dest` is one a killed run left, or
+  # another run's in progress (a finished or failed run removes its own):
+  # each is named in one line on `log` and left alone, since deleting it
+  # quietly would hide that a run was killed (§5).
   def self.install(dest : String, version : String = VERSION, sha256 : String = SHA256,
-                   fetch : Proc(String, String, Nil) = ->(from : String, to : String) { download(from, to) }) : Nil
+                   fetch : Proc(String, String, Nil) = ->(from : String, to : String) { download(from, to) },
+                   log : IO = STDOUT) : Nil
     FileUtils.mkdir_p(dest)
+    Dir.children(dest).select(&.starts_with?("unpack")).sort.each do |name|
+      log.puts "wasm32-wasi-libs: #{File.join(dest, name)} is not this run's (an earlier run was stopped, or another is unpacking); it is not used, and can be deleted once no run is"
+    end
     archive = File.join(dest, ASSET)
     unless File.exists?(archive)
-      puts "Downloading wasm32-wasi-libs #{version} into #{dest}"
+      log.puts "Downloading wasm32-wasi-libs #{version} into #{dest}"
       partial = archive + ".part"
       fetch.call(url(version), partial)
       actual = Digest::SHA256.hexdigest(File.read(partial).to_slice)
@@ -85,6 +94,6 @@ module Wasm32Libs
     ensure
       FileUtils.rm_rf(tmp_dir)
     end
-    puts "wasm32-wasi-libs #{version}: #{archive} sha256 #{actual}, as pinned; unpacked into #{dest}"
+    log.puts "wasm32-wasi-libs #{version}: #{archive} sha256 #{actual}, as pinned; unpacked into #{dest}"
   end
 end
