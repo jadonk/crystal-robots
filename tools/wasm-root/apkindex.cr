@@ -42,11 +42,14 @@ module WasmRoot
     end
 
     # The sizes in the APKINDEX.tar.gz at `url` (fetched with Fetch.get, the
-    # APKINDEX member read out with tar). A damaged archive fails in tar or
-    # gzip, whose check catches a cut file. Errors don't name `url`: the
-    # caller does, once.
-    def self.load(url : String) : Hash(String, Int64)
+    # APKINDEX member read out with tar). `verify` checks the archive's
+    # signature first and raises if it fails (pin runs `apk verify` against
+    # the keys in the pinned minirootfs), so a forged index's sizes are never
+    # read. A damaged archive fails there or in tar. Errors don't name `url`:
+    # the caller does, once.
+    def self.load(url : String, verify : Proc(Bytes, Nil)) : Hash(String, Int64)
       archive = Fetch.get(url) || raise Error.new("not found (404)")
+      verify.call(archive)
       text = IO::Memory.new
       error = IO::Memory.new
       status = Process.run("tar", ["-xzOf", "-", "APKINDEX"], input: IO::Memory.new(archive), output: text, error: error)
@@ -63,6 +66,15 @@ module WasmRoot
       bytes = Fetch.get(url) || return nil
       check(file, bytes, sizes)
       bytes
+    end
+
+    # The `apk verify` command for an index at `file` inside the root. A
+    # cross-architecture pin (target seeded at /mnt/target from its own pinned
+    # minirootfs) checks against the target's keys, since Alpine signs each
+    # architecture's indexes with its own keys; a native pin uses the root's.
+    def self.verify_command(file : String, cross : Bool) : Array(String)
+      keys = cross ? ["--keys-dir", "/mnt/target/etc/apk/keys"] : [] of String
+      ["apk"] + keys + ["verify", file]
     end
 
     # Raises unless `bytes` is as long as the index says `file` is.
