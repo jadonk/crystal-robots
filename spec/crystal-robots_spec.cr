@@ -541,6 +541,14 @@ describe CrystalRobots do
         i.steps.should eq 4
       end
 
+      it "refuses an assignment on the right of && or ||, which may not run" do
+        ["x = 0\ny = 0 && (x = 7)\n", "x = 0\ny = 1 || (x += 1)\n"].each do |src|
+          expect_raises(C::Parser::Error, "an assignment on the right of && or || runs only sometimes; put it on its own line at 2:") { C::Parser.new(src) }
+        end
+        # on the left it always runs, and ^ evaluates both sides
+        C::Parser.new("x = 0\ny = (x = 7) && 1\nz = 6 ^ (x = 3)\n").program.parsed?.should be_true
+      end
+
       it "charges cycles like the CROBOTS virtual machine" do
         # x = 1 + 2 : fetch, fetch, operator, store, statement = 5
         p = C::Parser.new("x = 1 + 2").program
