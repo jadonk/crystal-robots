@@ -688,16 +688,16 @@ module CrystalRobots::Battle
       when :neg
         push(Op::Neg)
         push(Op::Eval, kids(i)[1])
-      when :and, :or
-        # As Crystal: the right side runs only when the left doesn't decide.
+      when :and, :or, :mul, :add, :cmp, :eq
+        # && and || as Crystal: the right side runs only when the left doesn't
+        # decide. (^ shares the :or rule with ||, but evaluates both sides.)
         k = kids(i)
         push(Op::Binop, i)
-        push(Op::ShortRight, i)
-        push(Op::Eval, k[0])
-      when :mul, :add, :cmp, :eq
-        k = kids(i)
-        push(Op::Binop, i)
-        push(Op::Eval, k[2])
+        if {:and, :or}.includes?(program.node(i).rule) && program.type(k[1]) != Type::XorOperator
+          push(Op::ShortRight, i)
+        else
+          push(Op::Eval, k[2])
+        end
         push(Op::Eval, k[0])
       when :assign
         push(Op::Assign, i)

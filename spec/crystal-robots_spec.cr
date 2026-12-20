@@ -541,6 +541,13 @@ describe CrystalRobots do
         i.steps.should eq 4
       end
 
+      it "evaluates both sides of ^ before using them, as before" do
+        C::Interpreter.puts_clear
+        expect_raises(C::Interpreter::RuntimeError) { C.interpret("def hit(n)\n  puts n\n  n\nend\nputs \"bad\" ^ hit(3)\n") }
+        # hit ran (printed 3) before the string operand was refused
+        C::Interpreter.puts_out.should eq "3"
+      end
+
       it "refuses an assignment on the right of && or ||, which may not run" do
         ["x = 0\ny = 0 && (x = 7)\n", "x = 0\ny = 1 || (x += 1)\n"].each do |src|
           expect_raises(C::Parser::Error, "an assignment on the right of && or || runs only sometimes; put it on its own line at 2:") { C::Parser.new(src) }
