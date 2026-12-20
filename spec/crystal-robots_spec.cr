@@ -441,6 +441,43 @@ describe CrystalRobots do
         C::Interpreter.puts_out.should eq "20\n8\n3"
       end
 
+      it "reads and writes Globals.name exactly as the bare name, in the same cycles" do
+        bare = <<-ROBOT
+          global(count, 1)
+          def tick(n)
+            count += n
+            count = count * 2
+          end
+          main("Test") do
+            tick(3)
+            count -= 1
+            puts count
+          end
+          ROBOT
+        explicit = bare.gsub("count +=", "Globals.count +=").gsub("count = count", "Globals.count = count").gsub("count -=", "Globals.count -=")
+        explicit.should contain("Globals.count += n")
+        steps = [bare, explicit].map do |src|
+          C::Interpreter.puts_clear
+          C.interpret(src)
+          out = C::Interpreter.puts_out
+          i = C::Interpreter.new(C::Parser.new(src).program, C::NullHost.new)
+          i.run
+          {out, i.steps}
+        end
+        steps[0][0].should eq "7"
+        steps[1].should eq steps[0]
+        C::Parser.lex(C::Program.new("Globals.count += 1")).should eq C::Parser.lex(C::Program.new("count += 1"))
+      end
+
+      it "refuses Globals.name for a name no global declares, or that a parameter hides" do
+        expect_raises(C::Parser::Error, "Globals.speed names no global: declare it with global(speed, …) at 2:3") do
+          C::Parser.new("def f\n  Globals.speed = 1\nend\n")
+        end
+        expect_raises(C::Parser::Error, "Globals.count: def f's parameter count has the same name; rename the parameter at 3:3") do
+          C::Parser.new("global(count, 0)\ndef f(count)\n  Globals.count = count\nend\n")
+        end
+        C::Parser.new("global(count, 0)\ndef f(n)\n  Globals.count = n\nend\ndef g(count)\n  count\nend\n").program.parsed?.should be_true
+      end
       it "charges cycles like the CROBOTS virtual machine" do
         # x = 1 + 2 : fetch, fetch, operator, store, statement = 5
         p = C::Parser.new("x = 1 + 2").program

@@ -66,7 +66,15 @@ module CrystalRobots::Compiler
     # Single & and | aren't robot operators. They were once spellings of && and
     # ||, but in Crystal they work on bits (6 & 3 is 2), so a robot using them
     # would read differently as Crystal. Each names the operator to use.
-    SINGLE = {"&" => {"&&", "and"}, "|" => {"||", "or"}}
+    # `Globals.name` is the global `name`, written as Crystal needs it inside
+    # a def or a block: there a bare `name = …` makes a new local in Crystal
+    # (src/prelude.cr's `global` gives each global a Globals.name and
+    # Globals.name=). The lexer makes it the identifier `name`, so the engines
+    # read and write the global exactly as they do for a bare `name`;
+    # check_globals refuses one that names no global, or that a def's
+    # parameter of the same name would hide.
+    EXPLICIT = "Globals."
+    SINGLE   = {"&" => {"&&", "and"}, "|" => {"||", "or"}}
 
     LEXICAL = [
       {/\G#[^\n]*/, nil},
@@ -75,6 +83,7 @@ module CrystalRobots::Compiler
       {/\G"[^"]*"/, Type::String},
       {/\G[0-9]+/, Type::Number},
       {/\G(==|!=|<=|>=|&&|\|\||\+=|-=|\*=|%=|\/\/|[-+*\/%<>=&|^(),])/, Type::Invalid},
+      {/\GGlobals\.[A-Za-z_][A-Za-z0-9_]*/, Type::Identifier},
       {/\G[A-Za-z_][A-Za-z0-9_]*/, Type::Identifier},
     ]
 
@@ -207,7 +216,43 @@ module CrystalRobots::Compiler
         line, col = p.location(bad)
         return Error.new("Cannot reduce #{p.type(bad).glyph} (#{p.type(bad)}) in #{p}", line, col)
       end
+      check_globals(p)
+    end
+
+    # Each `Globals.name` must name a global that a `global(name, …)` declares,
+    # and must not sit in a def with a parameter called `name`: the engines
+    # look a name up in the def first, so the parameter would be used.
+    def self.check_globals(p : Program) : Error?
+      return nil if p.explicit_globals.empty?
+      declared = Set(String).new
+      p.ast.each_with_index { |n, i| declared << p.lexeme(p.children(i)[2]) if n.rule == :global }
+      p.explicit_globals.each do |ref|
+        name = p.value(ref)
+        next if declared.includes?(name)
+        line, col = p.line_col(p.node(ref).start - EXPLICIT.size)
+        return Error.new("Globals.#{name} names no global: declare it with global(#{name}, …)", line, col)
+      end
+      p.ast.each_with_index do |n, i|
+        next unless n.rule == :def
+        head = p.children(i)[0]
+        ids = p.children(head).select { |k| p.type(k) == Type::Identifier }
+        params = ids[1..].map { |k| p.lexeme(k) }.to_set
+        span = leaves(p, i).map { |k| p.node(k).start }
+        p.explicit_globals.each do |ref|
+          start = p.node(ref).start
+          name = p.value(ref)
+          next unless params.includes?(name) && start >= span.min && start <= span.max
+          line, col = p.line_col(start - EXPLICIT.size)
+          return Error.new("Globals.#{name}: def #{p.lexeme(ids[0])}'s parameter #{name} has the same name; rename the parameter", line, col)
+        end
+      end
       nil
+    end
+
+    # The level 0 nodes under node `i`, in order.
+    private def self.leaves(p : Program, i : Int32) : Array(Int32)
+      return [i] if p.node(i).level == 0
+      p.children(i).flat_map { |k| leaves(p, k) }
     end
 
     # Pass 0. Returns the glyph string.
@@ -238,6 +283,13 @@ module CrystalRobots::Compiler
               return Error.new("#{lexeme} isn't a robot operator: use #{instead[0]} for logical #{instead[1]} (in Crystal, #{lexeme} works on bits)", line, col)
             end
             t = OPERATORS[lexeme]
+          elsif t == Type::Identifier && lexeme.starts_with?(EXPLICIT)
+            idx = p.push(Type::Identifier, pos + EXPLICIT.size, lexeme.size - EXPLICIT.size, 0, :lex)
+            layer << idx
+            p.explicit_globals << idx
+            pos += lexeme.size
+            byte += lexeme.bytesize
+            break
           elsif t == Type::Identifier
             t = KEYWORDS.fetch(lexeme, Type::Identifier)
           end

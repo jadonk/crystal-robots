@@ -132,6 +132,9 @@ module CrystalRobots::Compiler
     getter pass = [] of Int32
     getter layers = [] of Array(Int32)
     getter rules = [] of Symbol
+    # Identifier nodes written as `Globals.name` (Parser::EXPLICIT): each node's
+    # span is the name alone, so every engine reads it as it reads `name`.
+    getter explicit_globals = [] of Int32
 
     # `source` is appended to on every pass. It is kept as parts and joined
     # only when something reads it (error locations, node values), so a pass
