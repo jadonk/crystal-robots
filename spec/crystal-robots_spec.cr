@@ -112,6 +112,14 @@ describe CrystalRobots do
         end
       end
 
+      it "refuses /, naming // (in Crystal / gives a fraction)" do
+        expect_raises(C::Parser::Error, "/ isn't a robot operator: use // for whole-number division (in Crystal, / gives a fraction) at 1:7") do
+          C::Parser.new("x = 7 / 2")
+        end
+        C::Parser.new("x = 7 // 2").program.parsed?.should be_true
+        C::Parser.new("puts \"a / b\"\n# a / b\n").program.parsed?.should be_true
+      end
+
       it "refuses a single & or |, naming the operator to use" do
         expect_raises(C::Parser::Error, "& isn't a robot operator: use && for logical and (in Crystal, & works on bits) at 1:7") do
           C::Parser.new("x = 1 & 2")
@@ -421,14 +429,14 @@ describe CrystalRobots do
           SCALE = 10
           global(count, 0)
           def bump(n)
-            count += n
+            Globals.count += n
             return count * SCALE
           end
           def twice(a, b)
             (a + b) * 2
           end
           def tick
-            count += 1
+            Globals.count += 1
           end
           main("Test") do
             puts bump(2)
@@ -441,36 +449,32 @@ describe CrystalRobots do
         C::Interpreter.puts_out.should eq "20\n8\n3"
       end
 
-      it "reads and writes Globals.name exactly as the bare name, in the same cycles" do
-        bare = <<-ROBOT
+      it "reads and writes Globals.name as the global, and refuses the bare write Crystal would make a local" do
+        explicit = <<-ROBOT
           global(count, 1)
           def tick(n)
-            count += n
-            count = count * 2
+            Globals.count += n
+            Globals.count = Globals.count * 2
           end
           main("Test") do
             tick(3)
-            count -= 1
-            puts count
+            Globals.count -= 1
+            puts Globals.count
           end
           ROBOT
-        explicit = bare.gsub(/(?<![(\w.])count\b/, "Globals.count")
-        explicit.should contain("Globals.count = Globals.count * 2")
-        explicit.should contain("puts Globals.count")
-        explicit.should contain("global(count, 1)")
-        steps = [bare, explicit].map do |src|
-          C::Interpreter.puts_clear
-          C.interpret(src)
-          out = C::Interpreter.puts_out
-          i = C::Interpreter.new(C::Parser.new(src).program, C::NullHost.new)
-          i.run
-          {out, i.steps}
-        end
-        steps[0][0].should eq "7"
-        steps[1].should eq steps[0]
+        C::Interpreter.puts_clear
+        C.interpret(explicit)
+        C::Interpreter.puts_out.should eq "7"
         C::Parser.lex(C::Program.new("Globals.count += 1")).should eq C::Parser.lex(C::Program.new("count += 1"))
+        # a parameter named like a global is refused: some engines would
+        # write the global where Crystal writes the parameter
+        expect_raises(C::Parser::Error, "def bump's parameter x has a global's name; rename the parameter (the robot engines would mix the two up) at 2:10") do
+          C::Parser.new("global(x, 0)\ndef bump(x)\n  x += 1\nend\n")
+        end
+        expect_raises(C::Parser::Error, "count is a global: write Globals.count to change it here (in Crystal, a bare count here is a new local) at 3:3") do
+          C::Parser.new("global(count, 1)\ndef tick(n)\n  count += n\nend\n")
+        end
       end
-
       it "refuses Globals.name anywhere but a read or write of a top-level global" do
         {
           "def f\n  Globals.speed = 1\nend\n"                                       => "Globals.speed names no global: declare it at the top level with global(speed, …) before it is used at 2:3",
@@ -479,7 +483,7 @@ describe CrystalRobots do
           "global(x, 1)\ndef Globals.x\n  1\nend\n"                                 => "Globals.x can only be read or assigned, not used as a def's name at 2:5",
           "global(x, 1)\nGlobals.x()\n"                                             => "Globals.x can only be read or assigned, not used as a function name at 2:1",
           "global(x, 1)\nGlobals.x = 2\n"                                           => "Globals.x is written at the top level, where the robot engines would set a separate value, not the global (Crystal sets the global); give the starting value in global(x, …) instead at 2:1",
-          "global(count, 0)\ndef f(count)\n  Globals.count = count\nend\n"          => "Globals.count: count is also a parameter of def f, and the robot engines would read the parameter, not the global (Crystal reads the global); rename the parameter at 3:3",
+          "global(count, 0)\ndef f(count)\n  Globals.count = count\nend\n"          => "def f's parameter count has a global's name; rename the parameter (the robot engines would mix the two up) at 2:7",
         }.each do |src, message|
           expect_raises(C::Parser::Error, message) { C::Parser.new(src) }
         end
@@ -518,15 +522,22 @@ describe CrystalRobots do
         expect_raises(C::Parser::Error, "global(f, …) is inside a block or def; declare every global at the top level at 6:3") do
           C::Parser.new("global(x, 7)\ndef f\n  Globals.x\nend\nif 1\n  global(f, 3)\nend\nputs f\n")
         end
-        # Why a top-level write is refused: in the engines it sets a separate
-        # value, and the global keeps its starting value (Crystal would set it).
-        C::Interpreter.puts_clear
-        C.interpret("global(x, 1)\nx = 2\ndef show\n  puts x\nend\nmain(\"T\") do\n  show\n  puts x\nend\n")
-        C::Interpreter.puts_out.should eq "1\n1"
+        # A top-level write to a global is refused in any form: the engines
+        # would set a separate value and leave the global (DEBT.md).
+        expect_raises(C::Parser::Error, "x is a global: give its starting value in global(x, …), not a top-level assignment at 2:1") do
+          C::Parser.new("global(x, 1)\nx = 2\ndef show\n  puts x\nend\n")
+        end
         # A global's starting value may read another global.
         C::Parser.new("global(x, 1)\nglobal(y, Globals.x)\n").program.parsed?.should be_true
-        # A parameter of an enclosing def doesn't hide the global from an inner one.
-        C::Parser.new("global(x, 0)\ndef outer(x)\n  def inner\n    Globals.x = 1\n  end\nend\n").program.parsed?.should be_true
+        # a global declared inside a block is refused for every robot, so no
+        # parameter can meet it there either
+        expect_raises(C::Parser::Error, "global(x, …) is inside a block or def; declare every global at the top level at 7:3") do
+          C::Parser.new("def bump(x)\n  x += 1\n  puts x\nend\n\nmain(\"T\") do\n  global(x, 0)\n  bump(5)\nend\n")
+        end
+        # Any def parameter named like a global is refused, outer defs included.
+        expect_raises(C::Parser::Error, "def outer's parameter x has a global's name; rename the parameter (the robot engines would mix the two up) at 2:11") do
+          C::Parser.new("global(x, 0)\ndef outer(x)\n  def inner\n    Globals.x = 1\n  end\nend\n")
+        end
         C::Parser.new("global(count, 0)\ndef f(n)\n  Globals.count = n\nend\nputs Globals.count\n").program.parsed?.should be_true
       end
       it "stops && and || early, as Crystal does, so the right side's effects happen only when needed" do
@@ -621,7 +632,7 @@ describe CrystalRobots::Compiler::Checker do
           break
         end
         break
-        g = y
+        Globals.g = y
         puts two(1, 2)
       end
       ROBOT

@@ -112,7 +112,7 @@ describe "resumable WASM" do
   end
 
   it "keeps globals across main restarts" do
-    source = "global(n, 0)\nmain(\"counter\") do\n n += 1\n puts n\nend\n"
+    source = "global(n, 0)\nmain(\"counter\") do\n Globals.n += 1\n puts n\nend\n"
     compare_battles([{"counter", source}, {"idle", "main(\"idle\") do\n while true\n  sleep\n end\nend\n"}], 1_u64, 90_i64)
   end
 
@@ -136,7 +136,6 @@ describe "resumable WASM" do
   # Battle::Robot::MAX_ERRORS errors the robot is out. Each operator separately, and
   # the MIN // -1 pair, which wraps.
   {
-    "/ 0"       => "main(\"zero\") do\n puts 7\n puts 4 / 0\nend\n",
     "// 0"      => "main(\"zero\") do\n puts 7\n puts 4 // 0\nend\n",
     "% 0"       => "main(\"zero\") do\n puts 7\n puts 4 % 0\nend\n",
     "%= 0"      => "main(\"zero\") do\n puts 7\n x = 4\n x %= 0\nend\n",

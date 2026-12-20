@@ -216,7 +216,7 @@ module CrystalRobots::Compiler
         line, col = p.location(bad)
         return Error.new("Cannot reduce #{p.type(bad).glyph} (#{p.type(bad)}) in #{p}", line, col)
       end
-      check_short_cut(p) || check_globals(p)
+      check_short_cut(p) || check_global_writes(p) || check_globals(p)
     end
 
     # && and || stop early, so an assignment on their right side may not run;
@@ -237,6 +237,62 @@ module CrystalRobots::Compiler
       nil
     end
 
+    # A bare `name = …` (or +=) to a global the robot declares: inside a def or
+    # block, Crystal makes a new local there instead, so the global wouldn't
+    # change when the robot is read as Crystal; at the top level the engines
+    # make a separate value. Either way it's refused, naming the form to use.
+    def self.check_global_writes(p : Program) : Error?
+      top = p.children(p.root)
+      # Every global(…) at the top level: one inside a block or def is a global
+      # only in some of the engines (the web-assembly build refuses or makes it
+      # local), and could give a function's name a second meaning.
+      p.ast.each_with_index do |n, i|
+        next unless n.rule == :global && !top.includes?(i)
+        name_node = p.children(i)[2]
+        line, col = p.line_col(leaves(p, i).first.try { |k| p.node(k).start } || 0)
+        return Error.new("global(#{p.lexeme(name_node)}, …) is inside a block or def; declare every global at the top level", line, col)
+      end
+      declared = top.select { |s| p.node(s).rule == :global }.map { |s| p.lexeme(p.children(s)[2]) }.to_set
+      return nil if declared.empty?
+      # A def parameter named like a global: Crystal reads and writes the
+      # parameter, but some engines write the global, so the name is refused.
+      p.ast.each_with_index do |n, i|
+        next unless n.rule == :def_head
+        ids = p.children(i).select { |c| p.type(c) == Type::Identifier }
+        if (clash = ids[1..].find { |c| declared.includes?(p.lexeme(c)) })
+          line, col = p.line_col(p.node(clash).start)
+          return Error.new("def #{p.lexeme(ids[0])}'s parameter #{p.lexeme(clash)} has a global's name; rename the parameter (the robot engines would mix the two up)", line, col)
+        end
+      end
+      parent = {} of Int32 => Int32
+      p.ast.each_with_index do |n, i|
+        next if n.level == 0
+        p.children(i).each { |k| parent[k] = i }
+      end
+      p.ast.each_with_index do |n, i|
+        next unless {:assign, :opassign}.includes?(n.rule)
+        target = p.children(i)[0]
+        name = p.lexeme(target)
+        next unless declared.includes?(name) && !p.explicit_globals.includes?(target)
+        k = parent[i]?
+        enclosing = nil
+        while k
+          if {:def, :main}.includes?(p.node(k).rule)
+            enclosing = k
+            break
+          end
+          k = parent[k]?
+        end
+        line, col = p.line_col(p.node(target).start)
+        if enclosing
+          return Error.new("#{name} is a global: write Globals.#{name} to change it here (in Crystal, a bare #{name} here is a new local)", line, col)
+        else
+          return Error.new("#{name} is a global: give its starting value in global(#{name}, …), not a top-level assignment", line, col)
+        end
+      end
+      nil
+    end
+
     # Node `i` and every node under it.
     private def self.subtree(p : Program, i : Int32) : Array(Int32)
       return [i] if p.node(i).level == 0
@@ -250,8 +306,8 @@ module CrystalRobots::Compiler
     #   global);
     # - be written at the top level, where the interpreter makes an assignment
     #   a constant: the global's value goes in its `global(name, value)`;
-    # - sit in a def, the innermost one around it, that has a parameter of the
-    #   same name: the engines look in the def first, so the parameter is used.
+    # (A def parameter named like a global is refused for every robot, in
+    # check_global_writes.)
     def self.check_globals(p : Program) : Error?
       return nil if p.explicit_globals.empty?
       parent = {} of Int32 => Int32
@@ -293,15 +349,7 @@ module CrystalRobots::Compiler
         head = p.children(i)[0]
         p.lexeme(p.children(head).find { |c| p.type(c) == Type::Identifier }.not_nil!)
       }.to_set
-      # Every global(…) at the top level: one inside a block or def is a global
-      # only in some of the engines (the web-assembly build refuses or makes it
-      # local), and could give a function's name a second meaning.
-      p.ast.each_with_index do |n, i|
-        next unless n.rule == :global && !top.includes?(i)
-        name_node = p.children(i)[2]
-        line, col = p.line_col(leaves(p, i).first.try { |k| p.node(k).start } || 0)
-        return Error.new("global(#{p.lexeme(name_node)}, …) is inside a block or def; declare every global at the top level", line, col)
-      end
+      # (Every global(…) is at the top level: check_global_writes.)
       # A name both a function and a top-level value is read as the value in
       # some places and called in others; refuse it, so a function's name in a
       # top-level line is always a call.
@@ -334,29 +382,8 @@ module CrystalRobots::Compiler
             return Error.new("this line calls #{p.lexeme(call)} before a global(…) line below it has run; put every global(…) line first", line, col)
           end
         end
-      end # A top-level `name = …` beside global(name, …) makes a constant the
-      # interpreter finds first, hiding the global from Globals.name.
-      # Every assignment outside a def or block, however nested (y = x = 7).
-      p.ast.each_with_index do |n, i|
-        next unless {:assign, :opassign}.includes?(n.rule)
-        k = parent[i]?
-        inside = false
-        while k
-          if {:def, :main}.includes?(p.node(k).rule)
-            inside = true
-            break
-          end
-          k = parent[k]?
-        end
-        next if inside
-        target = p.children(i)[0]
-        name = p.lexeme(target)
-        next unless declared.has_key?(name) && !p.explicit_globals.includes?(target)
-        line, col = p.line_col(p.node(target).start)
-        return Error.new("#{name} is a global: give its starting value in global(#{name}, …), not a top-level assignment", line, col)
       end
-      # each def's name and parameters, worked out once
-      signature = {} of Int32 => {String, Set(String)}
+      # (A bare top-level write to a global is refused by check_global_writes.)
       p.explicit_globals.each do |ref|
         name = p.value(ref)
         # Only computed for an error: line_col scans the text before it.
@@ -388,16 +415,6 @@ module CrystalRobots::Compiler
         if written && enclosing.nil?
           line, col = p.line_col(at)
           return Error.new("Globals.#{name} is written at the top level, where the robot engines would set a separate value, not the global (Crystal sets the global); give the starting value in global(#{name}, …) instead", line, col)
-        end
-        if enclosing && p.node(enclosing).rule == :def
-          fn, params = signature[enclosing] ||= begin
-            ids = p.children(p.children(enclosing)[0]).select { |c| p.type(c) == Type::Identifier }
-            {p.lexeme(ids[0]), ids[1..].map { |c| p.lexeme(c) }.to_set}
-          end
-          if params.includes?(name)
-            line, col = p.line_col(at)
-            return Error.new("Globals.#{name}: #{name} is also a parameter of def #{fn}, and the robot engines would read the parameter, not the global (Crystal reads the global); rename the parameter", line, col)
-          end
         end
       end
       nil
@@ -435,6 +452,11 @@ module CrystalRobots::Compiler
             if (instead = SINGLE[lexeme]?)
               line, col = p.line_col(pos)
               return Error.new("#{lexeme} isn't a robot operator: use #{instead[0]} for logical #{instead[1]} (in Crystal, #{lexeme} works on bits)", line, col)
+            end
+            if lexeme == "/"
+              # Robots divide whole numbers only; in Crystal / gives a fraction.
+              line, col = p.line_col(pos)
+              return Error.new("/ isn't a robot operator: use // for whole-number division (in Crystal, / gives a fraction)", line, col)
             end
             t = OPERATORS[lexeme]
           elsif t == Type::Identifier && lexeme.starts_with?(EXPLICIT)

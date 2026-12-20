@@ -77,9 +77,7 @@ for (const robot of [
   { name: "aimset", source: 'def aim(angle)\n  angle\nend\nmain("aimset") do\n  aim = 90\n  puts aim(aim)\n  sleep\nend\n' },
   { name: "aimdeep", source: 'def aim(angle)\n  angle\nend\ndef descend(n)\n  if n > 0\n    descend(n - 1)\n  else\n    if speed > 0\n      aim = 1\n    end\n    aim\n  end\nend\nmain("aimdeep") do\n  descend(199)\n  sleep\nend\n' },
   { name: "manyconstants", source: 'k0 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk1 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk2 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk3 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk4 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk5 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk6 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk7 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk8 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk9 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk10 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk11 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk12 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk13 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk14 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk15 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk16 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk17 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk18 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk19 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk20 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk21 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk22 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk23 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nk24 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nmain("manyconstants") do\n  sleep\nend\n' },
-  { name: "redeclare", source: 'global(heading, 0)\ndef reset()\n  global(heading, 90)\nend\nmain("redeclare") do\n  reset()\n  puts heading\n  sleep\nend\n' },
   { name: "manylocals", source: 'main("manylocals") do\n  k0 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k1 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k2 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k3 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k4 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k5 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k6 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k7 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k8 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k9 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k10 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k11 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k12 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k13 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k14 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k15 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k16 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k17 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k18 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k19 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k20 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k21 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k22 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k23 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  k24 = 0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\n  sleep\nend\n' },
-  { name: "redeclareconstant", source: 'heading = 0\nmain("redeclareconstant") do\n  global(heading, 90)\n  puts heading\n  sleep\nend\n', fallback: true },
   // Ticket 4a444ae142: a direct top-level assignment or a global's
   // initializer runs with no frame, so its calls may go one deeper.
   { name: "topassign", source: 'def descend(n)\n  if n > 0\n    descend(n - 1)\n  end\n  0\nend\nk = descend(200)\nmain("topassign") do\n  puts k\n  sleep\nend\n' },
@@ -100,22 +98,22 @@ for (const robot of [
   assert(comparable(compiled) === comparable(interpreted),
     `${robot.name}: compiled differs from interpreted: ${comparable(compiled).slice(0, 300)} vs ${comparable(interpreted).slice(0, 300)}`);
 }
-// A global declared inside a block is refused before compiling (the
-// compiled robot would make it a local), without a trap, and the robot
-// runs on the interpreter.
-{
-  const blockglobal = { name: "blockglobal", source: 'if speed > 0\n  g = 1\nend\nmain("blockglobal") do\n  global(g, 7)\n  puts g\n  sleep\nend\n' };
-  const refusal = await resumable(module, blockglobal.source);
-  assert(!refusal.trapped && /global g declared inside a block/.test(refusal.error || ""), `block global was not refused before compiling: ${JSON.stringify(refusal).slice(0, 200)}`);
-  const robots = [blockglobal, target];
-  const modules = await prepareRobotModules(module, robots);
-  assert(modules[0] === null, "block global compiled instead of falling back");
-  const compiled = await battle(module, robots, 1, 600, 300, { engine: "compiled", robotModules: modules, maxFrames: 50 });
-  const interpreted = await battle(module, robots, 1, 600, 300, { maxFrames: 50 });
-  assert(!compiled.trapped && compiled.robots[0].engine === "interpreter", "block global did not run on the interpreter");
-  assert(comparable(compiled) === comparable(interpreted), "block global fallback differs from the interpreter");
-}
-const printer = { name: "printer", source: 'main("printer") do\n puts "hello"\n while true\n  sleep\n end\nend\n' };
+// A global declared inside a block or def is refused by the parser, for
+// every robot, before anything compiles or runs: each engine would treat it
+// differently. The browser's compile step reports the parser's message, with
+// no trap, and the robot gets no compiled module.
+for (const blocked of [
+  { name: "redeclare", source: 'global(heading, 0)\ndef reset()\n  global(heading, 90)\nend\nmain("redeclare") do\n  reset()\n  puts heading\n  sleep\nend\n', line: "3:3" },
+  { name: "redeclareconstant", source: 'heading = 0\nmain("redeclareconstant") do\n  global(heading, 90)\n  puts heading\n  sleep\nend\n', line: "3:3" },
+  { name: "blockglobal", source: 'if speed > 0\n  g = 1\nend\nmain("blockglobal") do\n  global(g, 7)\n  puts g\n  sleep\nend\n', line: "5:3" },
+]) {
+  const refusal = await resumable(module, blocked.source);
+  const expected = `is inside a block or def; declare every global at the top level at ${blocked.line}`;
+  assert(!refusal.trapped && (refusal.error || "").includes(expected),
+    `${blocked.name} was not refused by the parser: ${JSON.stringify(refusal).slice(0, 200)}`);
+  const modules = await prepareRobotModules(module, [blocked, target]);
+  assert(modules[0] === null, `${blocked.name} compiled despite the refusal`);
+}const printer = { name: "printer", source: 'main("printer") do\n puts "hello"\n while true\n  sleep\n end\nend\n' };
 const fallbackModules = await prepareRobotModules(module, [printer, anchor]);
 assert(fallbackModules[0] === null && fallbackModules[1], "unsupported source did not fall back");
 const fallback = await battle(module, [printer, anchor], 1, 300, 300,

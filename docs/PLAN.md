@@ -171,7 +171,7 @@ acceptance test for the front end:
   with implicit last-expression return and explicit `return`.
 - Uppercase constants, `;`-separated statements on one line (`sniper.cr`).
 - Assignment and compound assignment: `=`, `+=`, `-=`, `%=`.
-- Arithmetic `+ - * / // %`, comparison `== != < > <= >=`, logical `&& ||`,
+- Arithmetic `+ - * // %` (`/` until December 20, 2026, now refused: it gives a fraction in Crystal), comparison `== != < > <= >=`, logical `&& ||`,
   parentheses, unary minus.
 - `if / elsif / else / end`, `while ... end`, assignment inside a condition
   (`while (range = scan(a, r)) > 0`).
@@ -747,3 +747,5 @@ rows above are retagged accordingly. Phase 4 and 6 rows with open
    robots (or **Check everyone**), press **Start tournament**, then
    **Start round 1**, then keep clicking **Run next round →** until the
    trophy page names a champion; open a fight's replay link along the way.
+
+Since December 20, 2026 the robot language follows Crystal's spellings where they differed: globals are written as `Globals.name` inside a def or block, division is `//`, and `&&`/`||` stop early; the old spellings are refused with a message naming the new one (src/compiler/parser.cr).
