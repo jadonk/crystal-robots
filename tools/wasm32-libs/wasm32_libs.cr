@@ -14,6 +14,12 @@ module Wasm32Libs
   SHA256 = "d3e5cb2c4e9127856fa2fb8f69f88e76cf02554c20b3c426ddb1c7f4c426f641"
   ASSET  = "wasm32-wasi-sysroot.tar.gz"
 
+  # The name File.tempname("unpack", nil, dir: dest) gives install's unpack
+  # folder: unpack-DATE-PID-RANDOM. Only folders named so are reported as
+  # leftovers, so another file or folder in dest that starts with "unpack"
+  # is never called deletable.
+  UNPACK_NAME = /\Aunpack-\d{8}-\d+-[0-9a-z]+\z/
+
   def self.url(version : String) : String
     "https://github.com/lbguilherme/wasm-libs/releases/download/#{version}/#{ASSET}"
   end
@@ -52,12 +58,21 @@ module Wasm32Libs
   # only if its SHA-256 matches) only when absent, and checked against the
   # pin each time. A kept archive that doesn't match is refused, not
   # replaced (§5). `fetch` is the download, given so specs can run offline.
+  #
+  # An unpack-* folder already in `dest` is one a killed run left, or
+  # another run's in progress (a finished or failed run removes its own):
+  # each is named in one line on `log` and left alone, since deleting it
+  # quietly would hide that a run was killed (§5).
   def self.install(dest : String, version : String = VERSION, sha256 : String = SHA256,
-                   fetch : Proc(String, String, Nil) = ->(from : String, to : String) { download(from, to) }) : Nil
+                   fetch : Proc(String, String, Nil) = ->(from : String, to : String) { download(from, to) },
+                   log : IO = STDOUT) : Nil
     FileUtils.mkdir_p(dest)
+    Dir.children(dest).select { |name| name.matches?(UNPACK_NAME) && Dir.exists?(File.join(dest, name)) }.sort.each do |name|
+      log.puts "wasm32-wasi-libs: #{File.join(dest, name)} is not this run's (an earlier run was stopped, or another is unpacking); it is not used, and can be deleted once no run is"
+    end
     archive = File.join(dest, ASSET)
     unless File.exists?(archive)
-      puts "Downloading wasm32-wasi-libs #{version} into #{dest}"
+      log.puts "Downloading wasm32-wasi-libs #{version} into #{dest}"
       partial = archive + ".part"
       fetch.call(url(version), partial)
       actual = Digest::SHA256.hexdigest(File.read(partial).to_slice)
@@ -85,6 +100,6 @@ module Wasm32Libs
     ensure
       FileUtils.rm_rf(tmp_dir)
     end
-    puts "wasm32-wasi-libs #{version}: #{archive} sha256 #{actual}, as pinned; unpacked into #{dest}"
+    log.puts "wasm32-wasi-libs #{version}: #{archive} sha256 #{actual}, as pinned; unpacked into #{dest}"
   end
 end
