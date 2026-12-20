@@ -46,6 +46,7 @@
 require "../browser-rootfs/rootfs"
 require "../browser-rootfs/ci_chromium"
 require "./fetch"
+require "./apkindex"
 
 module WasmRoot
   PACKAGES = %w[crystal shards lld nodejs git yaml-dev openssl-dev] + BrowserRootfs::STATIC
@@ -206,16 +207,6 @@ module WasmRoot
   # extracted inside this host's root and this host's apk resolves against
   # it (--root, --arch), so nothing of the target's is run. The root is left
   # for inspection.
-  # A file's bytes, or nil when the mirror answers 404 (the file isn't in
-  # that repository). Anything else stops pin naming the URL and the error,
-  # so a failed or cut-off download can't pass for a missing package or
-  # become a pin (Fetch.get, fetch.cr).
-  def self.fetch_if_present(url : String) : Bytes?
-    Fetch.get(url)
-  rescue error
-    abort "wasm_root pin: #{url}: #{error.message}"
-  end
-
   def self.pin(root : Path, arch : String = HOST, reader = false) : Nil
     seed(root)
     apk = ["apk", "add", "--simulate", "--no-cache"]
@@ -232,6 +223,17 @@ module WasmRoot
     # older there than the toolchain needs). Any other kind of step stops
     # here, named, rather than being left out of the list.
     steps = simulated.to_s.lines.select(&.matches?(/^\(\s*\d+\/\d+\) /))
+    # Each repository's index, for the size of every file pin downloads
+    # (ApkIndex, apkindex.cr): a cut or padded download is refused, not pinned.
+    indexes = REPOSITORIES.to_h do |repository|
+      url = "#{MIRROR}/#{repository}/#{arch}/APKINDEX.tar.gz"
+      sizes = begin
+        ApkIndex.load(url)
+      rescue error
+        abort "wasm_root pin: #{url}: #{error.message}"
+      end
+      {repository, sizes}
+    end
     lines = steps.map do |step|
       file = if match = step.match(/\) Installing (\S+) \((\S+)\)/)
                "#{match[1]}-#{match[2]}.apk"
@@ -243,7 +245,12 @@ module WasmRoot
       # The file must come from exactly one repository; the same name with
       # different bytes in two would leave the pin ambiguous.
       found = REPOSITORIES.compact_map do |repository|
-        bytes = fetch_if_present("#{MIRROR}/#{repository}/#{arch}/#{file}")
+        url = "#{MIRROR}/#{repository}/#{arch}/#{file}"
+        bytes = begin
+          ApkIndex.fetch_checked(url, file, indexes[repository])
+        rescue error
+          abort "wasm_root pin: #{url}: #{error.message}"
+        end
         "#{Digest::SHA256.hexdigest(bytes)}  #{repository}/#{file}" if bytes
       end
       abort "#{file} is in neither #{REPOSITORIES.join(" nor ")} for #{arch}" if found.empty?
