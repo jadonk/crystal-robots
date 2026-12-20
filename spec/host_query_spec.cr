@@ -127,6 +127,13 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
     calls[1][0].ascii_only?.should be_true
   end
 
+  it "counts an artifact that comes back shorter than its size, and doesn't read an older row" do
+    short = "W 0\n\n"
+    rows = [row("robot/a", short, 100_i64), row("robot/a", artifact("robot/a", page("# older"))), row("robot/b", artifact("robot/b", page("# b")))]
+    robots = CrystalRobots::Web::WikiRobots.from_host(host(rows), log: IO::Memory.new)
+    robots.pages.keys.should eq(["b"])
+    robots.unreadable.should eq(["robot/a (its artifact came back as 5 bytes, not its 100)"])
+  end
   it "doesn't read an older row of a name whose newest row was skipped" do
     rows = [row("robot/a", nil, (MAX + 1).to_i64), row("robot/a", artifact("robot/a", page("# older"))), row("robot/b", artifact("robot/b", page("# b")))]
     robots = CrystalRobots::Web::WikiRobots.from_host(host(rows), log: IO::Memory.new)
@@ -266,6 +273,8 @@ describe "CrystalRobots::Web::WikiRobots.parse_rows (the native read)" do
     cgi.serve
     reply.to_s.should contain("1 saved robot page couldn&#39;t be read: robot/a (its W card&#39;s size &#91;x&#93;(http://example.org) isn&#39;t a size).")
     reply.to_s.should_not contain("[x](http://example.org)")
+    reply.to_s.should contain("None could be read.")
+    reply.to_s.should_not contain("None yet.")
   end
   it "counts a page it couldn't read, as from_host does, and doesn't use its older rows" do
     pages, unreadable = CrystalRobots::Web::WikiRobots.parse_rows("robot/a #{hex("W 99\nabc")}\nrobot/a #{hex(artifact("robot/a", page("# older")))}\nrobot/good #{hex(artifact("robot/good", page("# good")))}\n")

@@ -247,7 +247,15 @@ module CrystalRobots::Web
         next {name, nil.as(String | QueryError | Nil), bytes, name_hex.upcase} if artifact.raw.nil? || (artifact.as_s? == "" && bytes > 0)
         artifact_hex = artifact.as_s? || return QueryError.new("the host's saved-robot reply has #{name}'s artifact as #{artifact.to_json[0, 80]}, not hex text")
         decoded = artifact_hex.hexbytes?
-        {name, (decoded ? String.new(decoded) : QueryError.new("its artifact came back as text that isn't hex")).as(String | QueryError | Nil), bytes, name_hex.upcase}
+        read = if !decoded
+                 QueryError.new("its artifact came back as text that isn't hex")
+               elsif decoded.size != bytes
+                 # cut short (or padded) on the way: don't read part of it
+                 QueryError.new("its artifact came back as #{decoded.size} bytes, not its #{bytes}")
+               else
+                 String.new(decoded)
+               end
+        {name, read.as(String | QueryError | Nil), bytes, name_hex.upcase}
       end
     end
 
@@ -1092,7 +1100,8 @@ module CrystalRobots::Web
           if (off = wiki.off)
             md << saved_off_note(off) << "\n"
           elsif wiki.names.empty?
-            md << "None yet. Create a wiki page named `robot/<name>` whose Markdown holds exactly one code block, and it appears here and in the battle picker.\n"
+            md << (wiki.unreadable.empty? ? "None yet. " : "None could be read. ")
+            md << "Create a wiki page named `robot/<name>` whose Markdown holds exactly one code block, and it appears here and in the battle picker.\n"
           else
             md << "Wiki pages named `robot/<name>` whose one code block is the robot. "
             md << "Add your own the same way, or [write one from a template](/wikiedit?name=#{URI.encode_www_form(WikiRobots::PREFIX + "mine")}).\n\n"
