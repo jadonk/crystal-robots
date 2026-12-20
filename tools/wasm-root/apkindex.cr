@@ -42,11 +42,14 @@ module WasmRoot
     end
 
     # The sizes in the APKINDEX.tar.gz at `url` (fetched with Fetch.get, the
-    # APKINDEX member read out with tar). A damaged archive fails in tar or
-    # gzip, whose check catches a cut file. Errors don't name `url`: the
-    # caller does, once.
-    def self.load(url : String) : Hash(String, Int64)
+    # APKINDEX member read out with tar). `verify` checks the archive's
+    # signature first and raises if it fails (pin runs `apk verify` against
+    # the keys in the pinned minirootfs), so a forged index's sizes are never
+    # read. A damaged archive fails there or in tar. Errors don't name `url`:
+    # the caller does, once.
+    def self.load(url : String, verify : Proc(Bytes, Nil)) : Hash(String, Int64)
       archive = Fetch.get(url) || raise Error.new("not found (404)")
+      verify.call(archive)
       text = IO::Memory.new
       error = IO::Memory.new
       status = Process.run("tar", ["-xzOf", "-", "APKINDEX"], input: IO::Memory.new(archive), output: text, error: error)

@@ -207,6 +207,24 @@ module WasmRoot
   # extracted inside this host's root and this host's apk resolves against
   # it (--root, --arch), so nothing of the target's is run. The root is left
   # for inspection.
+  # Raises unless `apk verify`, run inside `root`, accepts `archive`'s
+  # signature: apk checks it against /etc/apk/keys, which came with the
+  # minirootfs, itself checked against MINIROOTFS_SHA256. The archive goes
+  # under /var/cache (the root's /tmp is a fresh tmpfs inside) and is removed.
+  def self.verify_signed(root : Path, archive : Bytes) : Nil
+    inside = "/var/cache/apkindex-to-verify.tar.gz"
+    file = root / inside.lchop("/")
+    File.write(file, archive)
+    begin
+      argv = BrowserRootfs.enter(root, ["apk", "verify", inside])
+      said = IO::Memory.new
+      status = Process.run(argv[0], argv[1..], output: said, error: said)
+      raise ApkIndex::Error.new("apk verify: #{said.to_s.strip} (exit #{status})") unless status.success?
+    ensure
+      File.delete?(file)
+    end
+  end
+
   def self.pin(root : Path, arch : String = HOST, reader = false) : Nil
     seed(root)
     apk = ["apk", "add", "--simulate", "--no-cache"]
@@ -228,7 +246,7 @@ module WasmRoot
     indexes = REPOSITORIES.to_h do |repository|
       url = "#{MIRROR}/#{repository}/#{arch}/APKINDEX.tar.gz"
       sizes = begin
-        ApkIndex.load(url)
+        ApkIndex.load(url, ->(archive : Bytes) { verify_signed(root, archive) })
       rescue error
         abort "wasm_root pin: #{url}: #{error.message}"
       end

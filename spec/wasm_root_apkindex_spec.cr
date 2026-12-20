@@ -104,7 +104,7 @@ describe WasmRoot::ApkIndex do
       body = File.read(archive)
       server = TCPServer.new("127.0.0.1", 0)
       spawn do
-        if client = server.accept?
+        while client = server.accept?
           while (line = client.gets) && !line.chomp.empty?
           end
           client << "HTTP/1.1 200 OK\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n" << body
@@ -112,8 +112,16 @@ describe WasmRoot::ApkIndex do
         end
       end
       begin
-        sizes = WasmRoot::ApkIndex.load("http://127.0.0.1:#{server.local_address.port}/main/x86_64/APKINDEX.tar.gz")
+        url = "http://127.0.0.1:#{server.local_address.port}/main/x86_64/APKINDEX.tar.gz"
+        seen = [] of Int32
+        sizes = WasmRoot::ApkIndex.load(url, ->(archive : Bytes) { seen << archive.size; nil })
         sizes["tiny-1.0-r2.apk"].should eq(5)
+        # The signature check is given the archive as downloaded.
+        seen.should eq([body.bytesize])
+        # A failed signature check stops the load before any size is read.
+        refuse = ->(_archive : Bytes) { raise WasmRoot::ApkIndex::Error.new("apk verify: BAD signature (exit 1)"); nil }
+        error = expect_raises(WasmRoot::ApkIndex::Error) { WasmRoot::ApkIndex.load(url, refuse) }
+        error.message.should eq("apk verify: BAD signature (exit 1)")
       ensure
         server.close
       end
