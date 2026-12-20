@@ -74,6 +74,17 @@ describe "HOST_SQL run through fossil sql on a real repository" do
       names = rows.map { |row| String.new(row[0].as_s.hexbytes) }.uniq
       names.should eq(["robot/alpha", "robot/beta"] + (1..18).map { |k| "robot/r#{k.to_s.rjust(2, '0')}" })
 
+      # Only each page's newest version: every beta row returned carries the
+      # latest date (D card) among all of beta's versions. Two versions saved
+      # in the same millisecond would both carry it, and both may come back.
+      dated = ->(artifact : String) { artifact[/^D (\S+)$/m, 1] }
+      every = JSON.parse(fossil!(home, ["sql", "--readonly", "-R", repository],
+        ".mode json\nSELECT hex(content(b.uuid)) AS a FROM tag t JOIN tagxref x ON x.tagid = t.tagid JOIN blob b ON b.rid = x.rid WHERE t.tagname = 'wiki-robot/beta';\n")).as_a
+      every.size.should eq 2
+      newest = every.map { |row| dated.call(String.new(row["a"].as_s.hexbytes)) }.max
+      returned = rows.select { |row| String.new(row[0].as_s.hexbytes) == "robot/beta" }
+      returned.should_not be_empty
+      returned.each { |row| dated.call(String.new(row[1].as_s.hexbytes)).should eq(newest) }
       # Paging: the second query starts after the first page's last name, in hex.
       first = JSON.parse(replies.first)["rows"].as_a
       first.size.should eq CrystalRobots::Web::WikiRobots::HOST_PAGE
