@@ -16,6 +16,9 @@ require "file_utils"
 module CrystalRobots::Web
   module Docs
     DIR = "docs-api"
+    # The pages FILES embeds, one path per line relative to DIR, sorted;
+    # build-docs writes it (see `list`).
+    LIST = "embedded-files.txt"
 
     # path relative to DIR => file content, captured when the binary was
     # built. search-index.js and index.json are left out: they only back
@@ -24,15 +27,23 @@ module CrystalRobots::Web
       {
         {% root = "#{__DIR__}/../../docs-api" %}
         # No docs-api (before build-docs, as in specs and the bootstrap build)
-        # embeds none. When it is there, a failed listing stops the build with
-        # find's own words, rather than quietly embedding none or part of it
-        # (How we build §5).
-        {% files = file_exists?(root) ? `find #{root} -type f -not -name search-index.js -not -name index.json`.split : [] of String %}
+        # embeds none. When it is there, the pages embedded are the ones
+        # build-docs listed in docs-api/embedded-files.txt (LIST), read here
+        # with read_file, so no command runs at compile time (How we build
+        # §6). A docs-api without that list (one made before build-docs wrote
+        # it) stops the build saying what to do (§5).
+        {% if file_exists?(root) && !file_exists?(root + "/embedded-files.txt") %}
+          {% raise "docs-api has no embedded-files.txt (it predates build-docs writing one): delete docs-api, build, then run `bin/crystal-robots build-docs`" %}
+        {% end %}
+        {% files = file_exists?(root) ? read_file(root + "/embedded-files.txt").lines.reject(&.empty?) : [] of String %}
+        {% if file_exists?(root) && files.empty? %}
+          {% raise "docs-api/embedded-files.txt lists no pages: run `bin/crystal-robots build-docs` again" %}
+        {% end %}
         {% if files.empty? %}
           "" => "",
         {% else %}
-          {% for file in files.sort %}
-            {{ file[(root.size + 1)..] }} => {{ read_file(file) }},
+          {% for name in files %}
+            {{ name }} => {{ read_file(root + "/" + name) }},
           {% end %}
         {% end %}
       }
@@ -130,8 +141,8 @@ module CrystalRobots::Web
     #   src/...-relative paths.
     # Assumed, not handled: the path appears only as-is (it needs no HTML or
     # JSON escaping: no quotes, ampersands, angle brackets or backslashes),
-    # and has no spaces or shell metacharacters, which the macros' `find` and
-    # `ls` would split on anyway.
+    # and has no spaces, which embedded-files.txt (one path per line) and
+    # src/web/cgi.cr's `ls` of examples/ would split on anyway.
     def self.build(version : String) : Bool
       unless File.file?("src/crystal-robots.cr")
         abort "build-docs: #{Dir.current} is not a crystal-robots checkout (no src/crystal-robots.cr)"
@@ -150,7 +161,31 @@ module CrystalRobots::Web
         TOP_FOLDERS.each { |folder| text = text.gsub(checkout + folder + "/", folder + "/") }
         File.write(file, text)
       end
+      # Written whole or not at all: a cut list would embed part of the docs.
+      partial = File.join(DIR, LIST + ".part")
+      File.write(partial, list(DIR).join("\n") + "\n")
+      File.rename(partial, File.join(DIR, LIST))
       true
+    end
+
+    # The files under `dir` that FILES embeds, relative to it and sorted:
+    # all but search-index.js and index.json (they back crystal-docs' own
+    # search box, which the docs page drops) and LIST itself. A folder that
+    # can't be read raises with its reason, so build-docs fails rather than
+    # listing part of the docs (How we build §5).
+    def self.list(dir : String, prefix : String = "") : Array(String)
+      names = [] of String
+      Dir.children(dir).each do |name|
+        path = File.join(dir, name)
+        relative = prefix.empty? ? name : "#{prefix}/#{name}"
+        info = File.info(path, follow_symlinks: false)
+        if info.directory?
+          names.concat(list(path, relative))
+        elsif info.file? && !{"search-index.js", "index.json", LIST, LIST + ".part"}.includes?(name)
+          names << relative
+        end
+      end
+      names.sort
     end
   end
 end
