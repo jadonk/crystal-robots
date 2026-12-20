@@ -269,6 +269,16 @@ module CrystalRobots::Compiler
         head = p.children(i)[0]
         p.lexeme(p.children(head).find { |c| p.type(c) == Type::Identifier }.not_nil!)
       }.to_set
+      # A name both a function and a top-level value is read as the value in
+      # some places and called in others; refuse it, so a function's name in a
+      # top-level line is always a call.
+      p.ast.each_with_index do |n, i|
+        next unless {:assign, :opassign}.includes?(n.rule)
+        target = p.children(i)[0]
+        next unless functions.includes?(p.lexeme(target)) && !p.explicit_globals.includes?(target)
+        line, col = p.line_col(p.node(target).start)
+        return Error.new("#{p.lexeme(target)} is both a function and a value; rename one of them", line, col)
+      end
       last_global = top.select { |s| p.node(s).rule == :global }.max_of? { |s| leaves(p, s).first.try { |k| p.node(k).start } || 0 } || 0
       seen = Set(String).new
       top.each do |s|
@@ -284,12 +294,9 @@ module CrystalRobots::Compiler
           end
           seen << name
         elsif !{:def, :main}.includes?(rule) && p.node(first).start < last_global
-          # a function's name used as a call: f(…), or a bare f read; not the
-          # target of an assignment, which only sets a constant
-          if (call = leaves(p, s).find { |k|
-               p.type(k) == Type::Identifier && functions.includes?(p.lexeme(k)) && !p.explicit_globals.includes?(k) &&
-               !((up = parent[k]?) && {:assign, :opassign}.includes?(p.node(up).rule) && p.children(up)[0] == k)
-             })
+          # a function's name here is a call: f(…) or a bare f (no value can
+          # share its name, above)
+          if (call = leaves(p, s).find { |k| p.type(k) == Type::Identifier && functions.includes?(p.lexeme(k)) && !p.explicit_globals.includes?(k) })
             line, col = p.line_col(p.node(call).start)
             return Error.new("this line calls #{p.lexeme(call)} before a global(…) line below it has run; put every global(…) line first", line, col)
           end

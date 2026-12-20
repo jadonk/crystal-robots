@@ -512,8 +512,9 @@ describe CrystalRobots do
         end
         # main's body runs after every top-level line, wherever main is written.
         C::Parser.new("main(\"T\") do\n  puts Globals.x\nend\nglobal(x, 7)\n").program.parsed?.should be_true
-        # Assigning to a name that is also a function's isn't a call.
-        C::Parser.new("f = 3\nglobal(x, 7)\ndef f\n  Globals.x\nend\n").program.parsed?.should be_true
+        ["f = 3\nglobal(x, 7)\ndef f\n  Globals.x\nend\n", "f = 3\nputs f\nglobal(x, 7)\ndef f\n  Globals.x\nend\n"].each do |src|
+          expect_raises(C::Parser::Error, "f is both a function and a value; rename one of them at 1:1") { C::Parser.new(src) }
+        end
         # A global's starting value may read another global.
         C::Parser.new("global(x, 1)\nglobal(y, Globals.x)\n").program.parsed?.should be_true
         # A parameter of an enclosing def doesn't hide the global from an inner one.
