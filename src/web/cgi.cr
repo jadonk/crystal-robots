@@ -303,17 +303,21 @@ module CrystalRobots::Web
     # ("/proc/PID/exe: REASON"), so a failed read isn't reported as "no
     # fossil" with its cause lost. `readlink` and `read` are File.readlink and
     # File.read, given so specs can stage a failure.
-    def self.ancestor_fossil(pid : String, readlink : Proc(String, String), read : Proc(String, String)) : {String?, Array(String)}
+    def self.ancestor_fossil(pid : String, readlink : Proc(String, String), read : Proc(String, String)) : {String?, Array(String), Bool}
       unread = [] of String
       8.times do
         break if pid == "0" || pid == "1"
+        link = ""
         exe = begin
-          readlink.call("/proc/#{pid}/exe").rchop(" (deleted)")
+          link = readlink.call("/proc/#{pid}/exe")
+          link.rchop(" (deleted)")
         rescue e : IO::Error # File::Error is one; a process gone mid-read raises IO::Error
           unread << "/proc/#{pid}/exe: #{e.message}"
           ""
         end
-        return {exe, unread} if File.basename(exe) == "fossil"
+        # " (deleted)": the running fossil was replaced on disk since it
+        # started (an upgrade), so its path may now hold another version.
+        return {exe, unread, link.ends_with?(" (deleted)")} if File.basename(exe) == "fossil"
         parent = begin
           read.call("/proc/#{pid}/stat").split(") ").last.split(' ')[1]?
         rescue e : IO::Error # File::Error is one; a process gone mid-read raises IO::Error
@@ -323,7 +327,7 @@ module CrystalRobots::Web
         break unless parent
         pid = parent
       end
-      {nil, unread}
+      {nil, unread, false}
     end
 
     # The fossil serving this request, by its full path. OCX's app page
@@ -338,12 +342,13 @@ module CrystalRobots::Web
       found = nil.as(String?)
       unread = [] of String
       walked = false
+      replaced = false
       {% if flag?(:linux) %}
-        found, unread = ancestor_fossil(LibC.getppid.to_s,
+        found, unread, replaced = ancestor_fossil(LibC.getppid.to_s,
           ->(path : String) { File.readlink(path) }, ->(path : String) { File.read(path) })
         walked = true
       {% end %}
-      chosen, note = fossil_note(found, unread, walked) do
+      chosen, note = fossil_note(found, unread, walked, replaced) do
         if on_path = Process.find_executable("fossil")
           {on_path, "from PATH"}
         elsif usual = {"/usr/local/bin/fossil", "/usr/bin/fossil"}.find { |f| File::Info.executable?(f) }
@@ -359,12 +364,15 @@ module CrystalRobots::Web
     # The fossil to run and the line to log for it, or nil when there's
     # nothing to say: an ancestor fossil found with every read on the way
     # done. Otherwise the line says what happened, without claiming more:
-    # found after reads that failed; no ancestor lookup on this system; no
+    # found, but replaced on disk since it started; found after reads that failed; no ancestor lookup on this system; no
     # fossil among the ancestors; or none found among those that could be
     # read. The block gives the fallback and how it was found.
-    def self.fossil_note(found : String?, unread : Array(String), walked : Bool, & : -> {String, String}) : {String, String?}
+    def self.fossil_note(found : String?, unread : Array(String), walked : Bool, replaced : Bool = false, & : -> {String, String}) : {String, String?}
       failed = unread.empty? ? "" : " (couldn't read #{unread.join(", ")})"
       if found
+        if replaced
+          return {found, "crystal-robots: saved robots: the running fossil was replaced on disk; using #{found}, which may be a different version#{failed}"}
+        end
         return {found, nil} if unread.empty?
         return {found, "crystal-robots: saved robots: using ancestor #{found}#{failed}"}
       end

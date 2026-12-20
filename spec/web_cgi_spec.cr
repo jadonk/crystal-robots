@@ -924,21 +924,36 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
       else                       "1 (init) S 0 0 0"
       end
     end
-    found, unread = CrystalRobots::Web::WikiRobots.ancestor_fossil("100", readlink, stat)
+    found, unread, _ = CrystalRobots::Web::WikiRobots.ancestor_fossil("100", readlink, stat)
     found.should eq("/usr/bin/fossil")
     unread.size.should eq(1)
     unread.first.should start_with("/proc/100/exe: ")
     # A stat that can't be read ends the walk, and says so.
-    found, unread = CrystalRobots::Web::WikiRobots.ancestor_fossil("7", readlink, stat)
+    found, unread, _ = CrystalRobots::Web::WikiRobots.ancestor_fossil("7", readlink, stat)
     found.should be_nil
     unread.size.should eq(1)
     unread.first.should start_with("/proc/7/stat: ")
     # A process that exits mid-read raises IO::Error, not File::Error: also
     # recorded, with its message.
     gone = ->(_path : String) { raise IO::Error.new("No such process"); "" }
-    found, unread = CrystalRobots::Web::WikiRobots.ancestor_fossil("100", readlink, gone)
+    found, unread, _ = CrystalRobots::Web::WikiRobots.ancestor_fossil("100", readlink, gone)
     found.should be_nil
     unread.should eq(["/proc/100/exe: Permission denied", "/proc/100/stat: No such process"])
+  end
+
+  it "notices a running fossil replaced on disk, and says its path may hold another version" do
+    readlink = ->(path : String) { path == "/proc/100/exe" ? "/usr/bin/fossil (deleted)" : "/bin/sh" }
+    stat = ->(_path : String) { "1 (init) S 0 0 0" }
+    found, unread, replaced = CrystalRobots::Web::WikiRobots.ancestor_fossil("100", readlink, stat)
+    {found, unread, replaced}.should eq({"/usr/bin/fossil", [] of String, true})
+    chosen, note = CrystalRobots::Web::WikiRobots.fossil_note(found, unread, true, replaced) { {"unused", "unused"} }
+    chosen.should eq("/usr/bin/fossil")
+    note.should eq("crystal-robots: saved robots: the running fossil was replaced on disk; using /usr/bin/fossil, which may be a different version")
+    # Not replaced: found cleanly, nothing to say.
+    readlink = ->(path : String) { path == "/proc/100/exe" ? "/usr/bin/fossil" : "/bin/sh" }
+    found, unread, replaced = CrystalRobots::Web::WikiRobots.ancestor_fossil("100", readlink, stat)
+    replaced.should be_false
+    CrystalRobots::Web::WikiRobots.fossil_note(found, unread, true, replaced) { {"unused", "unused"} }.should eq({"/usr/bin/fossil", nil})
   end
 
   it "logs nothing for a cleanly found ancestor fossil, and says exactly what happened otherwise" do
