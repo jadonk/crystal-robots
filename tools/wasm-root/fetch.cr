@@ -18,8 +18,10 @@ module WasmRoot
     # `url`'s bytes, following up to `redirects` redirects; nil when the
     # server answers 404 (the file isn't there). Raises Error for any other
     # status, for a response with no Content-Length (a cut-off download
-    # couldn't be told from a whole one), and for a body shorter or longer
-    # than its Content-Length. Network errors raise as Crystal raises them.
+    # couldn't be told from a whole one), and for a body shorter than its
+    # Content-Length. A longer body can't be seen: HTTP::Client hands over
+    # only Content-Length bytes (DEBT.md). Network errors raise as Crystal
+    # raises them.
     def self.get(url : String, redirects : Int32 = 5) : Bytes?
       uri = URI.parse(url)
       client = HTTP::Client.new(uri)
