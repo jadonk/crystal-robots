@@ -58,6 +58,7 @@ require "file_utils"
 require "digest/sha256"
 require "json"
 require "./tools/wasm32-libs/wasm32_libs"
+require "./src/web/docs" # Docs::DIR and Docs::LIST, for the old docs-api check
 
 CHECKOUT = __DIR__
 
@@ -333,6 +334,16 @@ end
 if manifest_missing.call
   STDERR.puts "manifest.uuid is missing or empty; run 'fossil setting manifest on' and check out from Fossil so the release build carries a check-in"
   exit 1
+end
+
+# A docs-api from before build-docs wrote embedded-files.txt stops every
+# build (src/web/docs.cr). build-docs regenerates docs-api anyway, so an old
+# one goes before the bootstrap build, said in one line (How we build §5).
+old_docs = File.join(CHECKOUT, CrystalRobots::Web::Docs::DIR)
+# File.info? is nil only when the list is absent; any other lookup error raises.
+if Dir.exists?(old_docs) && File.info?(File.join(old_docs, CrystalRobots::Web::Docs::LIST), follow_symlinks: false).nil?
+  puts "ci.cr: removing old docs-api without embedded-files.txt; build-docs regenerates it"
+  FileUtils.rm_r(old_docs) # not rm_rf: a removal that fails stops the run with its error
 end
 
 step!("bootstrap build", "shards", ["build"])
