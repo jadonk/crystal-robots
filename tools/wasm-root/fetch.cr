@@ -34,7 +34,7 @@ module WasmRoot
       uri = URI.parse(url)
       once(uri, silence) do |response|
         if FOLLOWED.includes?(response.status_code) && redirects > 0 && (to = response.headers["Location"]?)
-          return get(URI.parse(url).resolve(to).to_s, redirects - 1, silence)
+          return get(redirect(url, to), redirects - 1, silence)
         end
         return nil if response.status == HTTP::Status::NOT_FOUND
         # Exactly 200: a 206 is a part of the file, with a Content-Length to match.
@@ -55,6 +55,18 @@ module WasmRoot
         raise Error.new("got #{io.size} of #{length} bytes") unless io.size == length
         io.to_slice
       end
+    end
+
+    # Where a redirect from `url` to `location` leads. A download that began
+    # over https stays on https: a redirect to plain http is refused, since
+    # it would send the rest in the clear (§5).
+    def self.redirect(url : String, location : String) : String
+      from = URI.parse(url)
+      to = from.resolve(location)
+      if from.scheme == "https" && to.scheme != "https"
+        raise Error.new("#{url} redirects to #{to}, leaving https")
+      end
+      to.to_s
     end
 
     # One GET of `uri` on a connection of its own, its reply yielded. Not

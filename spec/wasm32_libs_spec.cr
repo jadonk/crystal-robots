@@ -1,5 +1,6 @@
 require "spec"
 require "file_utils"
+require "socket"
 require "../tools/wasm32-libs/wasm32_libs"
 
 # A stand-in release archive, made with tar like the real one: its
@@ -110,6 +111,37 @@ describe "Wasm32Libs.install and a leftover unpack folder" do
       File.read(File.join(dest, "unpack-notes.txt")).should eq("mine")
       Dir.exists?(leftover).should be_true
       File.read(File.join(dest, "lib", "wasm32-wasi", "libc.a")).should eq("the real libc")
+    end
+  end
+end
+
+describe "Wasm32Libs.download" do
+  it "gives up on a server that goes silent, instead of hanging the run" do
+    server = TCPServer.new("127.0.0.1", 0)
+    done = Channel(Nil).new(1)
+    spawn do
+      begin
+        if client = server.accept?
+          begin
+            sleep 3.seconds # silent, then hangs up, so this test can't hang
+          ensure
+            client.close
+          end
+        end
+      ensure
+        done.send(nil)
+      end
+    end
+    dest = File.tempname("wasm32-libs-download", nil)
+    begin
+      expect_raises(IO::TimeoutError) do
+        Wasm32Libs.download("http://127.0.0.1:#{server.local_address.port}/#{Wasm32Libs::ASSET}", dest, silence: 300.milliseconds)
+      end
+      File.exists?(dest).should be_false
+    ensure
+      server.close
+      done.receive
+      File.delete?(dest)
     end
   end
 end

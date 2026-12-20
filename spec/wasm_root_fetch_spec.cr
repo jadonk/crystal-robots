@@ -62,6 +62,15 @@ private def with_server(address = "127.0.0.1", &)
 end
 
 describe WasmRoot::Fetch do
+  it "refuses a redirect from https to plain http, and follows the others" do
+    expect_raises(WasmRoot::Fetch::Error, "https://a.example/f redirects to http://b.example/f, leaving https") do
+      WasmRoot::Fetch.redirect("https://a.example/f", "http://b.example/f")
+    end
+    WasmRoot::Fetch.redirect("https://a.example/f", "https://b.example/g").should eq("https://b.example/g")
+    WasmRoot::Fetch.redirect("https://a.example/d/f", "g").should eq("https://a.example/d/g")
+    WasmRoot::Fetch.redirect("http://a.example/f", "https://b.example/f").should eq("https://b.example/f")
+    WasmRoot::Fetch.redirect("http://a.example/f", "http://b.example/f").should eq("http://b.example/f")
+  end
   it "gives up on a mirror that goes silent, saying so, instead of hanging" do
     # Takes the request, says nothing, and hangs up by itself after 3 s, so
     # a downloader with no time limit fails this test (with a different

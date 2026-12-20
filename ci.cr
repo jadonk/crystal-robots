@@ -51,8 +51,8 @@
 # (they check them against the interpreter) always run, under node; a host
 # without node fails here rather than skipping them. They used wasmer until
 # Dec 2026, behind a --with-wasmer flag no gate passed, so nothing ran them.
-# wasm32-wasi-libs is a plain tarball fetch, in ordinary Crystal using
-# HTTP::Client (tools/wasm32-libs/wasm32_libs.cr).
+# wasm32-wasi-libs is a plain tarball fetch, in ordinary Crystal, through the
+# toolchain's downloader (tools/wasm32-libs/wasm32_libs.cr, tools/wasm-root/fetch.cr).
 require "http/client"
 require "file_utils"
 require "digest/sha256"

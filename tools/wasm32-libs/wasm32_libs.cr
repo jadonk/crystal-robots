@@ -3,8 +3,8 @@
 # checked by SHA-256 on every run and unpacked afresh from it (How we build
 # §4), so nothing linked is older than the check. A file of its own, not
 # part of ci.cr, so spec/wasm32_libs_spec.cr can run it offline.
-require "http/client"
 require "file_utils"
+require "../wasm-root/fetch"
 require "digest/sha256"
 
 module Wasm32Libs
@@ -24,33 +24,13 @@ module Wasm32Libs
     "https://github.com/lbguilherme/wasm-libs/releases/download/#{version}/#{ASSET}"
   end
 
-  # GETs `url` into `dest`, following up to six redirects.
-  def self.download(url : String, dest : String) : Nil
-    current = url
-    6.times do
-      uri = URI.parse(current)
-      client = HTTP::Client.new(uri)
-      redirect_to = nil
-      begin
-        client.get(uri.request_target) do |response|
-          if response.status.redirection?
-            location = response.headers["Location"]? || raise "redirect from #{current} has no Location header"
-            redirect_to = uri.resolve(location).to_s
-          elsif response.status.success?
-            File.open(dest, "w") do |file|
-              IO.copy(response.body_io, file)
-            end
-          else
-            raise "GET #{current} failed: HTTP #{response.status_code}"
-          end
-        end
-      ensure
-        client.close
-      end
-      return if redirect_to.nil?
-      current = redirect_to.not_nil!
-    end
-    raise "too many redirects fetching #{url}"
+  # GETs `url` into `dest` through WasmRoot::Fetch (tools/wasm-root/fetch.cr):
+  # redirects followed (GitHub sends the asset from another host), no
+  # automatic retries, the length checked, and a limit on silence, so a
+  # GitHub that goes quiet fails the stage or gate run instead of hanging it.
+  def self.download(url : String, dest : String, silence : Time::Span = WasmRoot::Fetch::SILENCE) : Nil
+    bytes = WasmRoot::Fetch.get(url, silence: silence) || raise "GET #{url} failed: HTTP 404"
+    File.write(dest, bytes)
   end
 
   # Makes `dest`/lib and `dest`/include from the pinned archive, on every
