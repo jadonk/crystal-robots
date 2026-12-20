@@ -248,10 +248,20 @@ module CrystalRobots::Compiler
       end
       # A top-level `name = …` beside global(name, …) makes a constant the
       # interpreter finds first, hiding the global from Globals.name.
-      top.each do |s|
-        next unless {:assign, :opassign}.includes?(p.node(s).rule) || (p.node(s).rule == :exprstmt && {:assign, :opassign}.includes?(p.node(p.children(s)[0]).rule))
-        stmt = p.node(s).rule == :exprstmt ? p.children(s)[0] : s
-        target = p.children(stmt)[0]
+      # Every assignment outside a def or block, however nested (y = x = 7).
+      p.ast.each_with_index do |n, i|
+        next unless {:assign, :opassign}.includes?(n.rule)
+        k = parent[i]?
+        inside = false
+        while k
+          if {:def, :main}.includes?(p.node(k).rule)
+            inside = true
+            break
+          end
+          k = parent[k]?
+        end
+        next if inside
+        target = p.children(i)[0]
         name = p.lexeme(target)
         next unless declared.has_key?(name) && !p.explicit_globals.includes?(target)
         line, col = p.line_col(p.node(target).start)

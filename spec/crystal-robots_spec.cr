@@ -492,6 +492,9 @@ describe CrystalRobots do
         expect_raises(C::Parser::Error, "x is a global: give its starting value in global(x, …), not a top-level assignment at 2:1") do
           C::Parser.new("global(x, 1)\nx = 7\nputs Globals.x\n")
         end
+        expect_raises(C::Parser::Error, "x is a global: give its starting value in global(x, …), not a top-level assignment at 1:5") do
+          C::Parser.new("y = x = 7\nglobal(x, 1)\nputs Globals.x\n")
+        end
         # A global's starting value may read another global.
         C::Parser.new("global(x, 1)\nglobal(y, Globals.x)\n").program.parsed?.should be_true
         # A parameter of an enclosing def doesn't hide the global from an inner one.
