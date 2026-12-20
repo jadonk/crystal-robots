@@ -189,7 +189,7 @@ describe "the step-by-step runner on ^" do
     robot = field.robots.first
     robot.start_stepwise
     robot.step!
-    robot.error.to_s.should contain("^ needs a number, not a string")
+    robot.error.to_s.should contain("a string can only be printed with puts")
     robot.output.should be_empty
   end
 end

@@ -119,7 +119,7 @@ module CrystalRobots
     end
 
     def cannon(degree, range)
-      r = true
+      r = 1 # a missile fired, as in a fight (0 when reloading)
       debug "cannon #{degree} #{range} -> #{r}"
       r
     end
