@@ -315,8 +315,8 @@ module CrystalRobots::Web
           unread << "/proc/#{pid}/exe: #{e.message}"
           ""
         end
-        # " (deleted)": the running fossil was replaced on disk since it
-        # started (an upgrade), so its path may now hold another version.
+        # " (deleted)": the running fossil's file was deleted or replaced
+        # since it started (an upgrade), so its path may be gone or another version.
         return {exe, unread, link.ends_with?(" (deleted)")} if File.basename(exe) == "fossil"
         parent = begin
           read.call("/proc/#{pid}/stat").split(") ").last.split(' ')[1]?
@@ -364,17 +364,17 @@ module CrystalRobots::Web
     # The fossil to run and the line to log for it, or nil when there's
     # nothing to say: an ancestor fossil found with every read on the way
     # done. Otherwise the line says what happened, without claiming more:
-    # found, but replaced on disk since it started; found after reads that failed; no ancestor lookup on this system; no
+    # found, but its file deleted or replaced since it started; found after reads that failed; no ancestor lookup on this system; no
     # fossil among the ancestors; or none found among those that could be
     # read. The block gives the fallback and how it was found.
     def self.fossil_note(found : String?, unread : Array(String), walked : Bool, replaced : Bool = false, & : -> {String, String}) : {String, String?}
       failed = unread.empty? ? "" : " (couldn't read #{unread.join(", ")})"
       if found
         if replaced
-          return {found, "crystal-robots: saved robots: the running fossil was replaced on disk; using #{found}, which may be a different version#{failed}"}
+          return {found, one_line("crystal-robots: saved robots: the running fossil's file was deleted or replaced since it started; using #{found}, which may now be missing or a different version#{failed}")}
         end
         return {found, nil} if unread.empty?
-        return {found, "crystal-robots: saved robots: using ancestor #{found}#{failed}"}
+        return {found, one_line("crystal-robots: saved robots: using ancestor #{found}#{failed}")}
       end
       chosen, how = yield
       why = if !walked
@@ -384,7 +384,13 @@ module CrystalRobots::Web
             else
               "no fossil found among the ancestors that could be read#{failed}"
             end
-      {chosen, "crystal-robots: saved robots: #{why}; using #{chosen} (#{how})"}
+      {chosen, one_line("crystal-robots: saved robots: #{why}; using #{chosen} (#{how})")}
+    end
+
+    # `text` with line breaks written as \\n and \\r, so a path that holds one
+    # can't split the one log line.
+    def self.one_line(text : String) : String
+      text.gsub('\\', "\\\\").gsub('\n', "\\n").gsub('\r', "\\r")
     end
   end
 

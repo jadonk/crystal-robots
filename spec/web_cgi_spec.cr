@@ -941,14 +941,18 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     unread.should eq(["/proc/100/exe: Permission denied", "/proc/100/stat: No such process"])
   end
 
-  it "notices a running fossil replaced on disk, and says its path may hold another version" do
+  it "notices a running fossil whose file was deleted or replaced, and says its path may be gone or another version" do
     readlink = ->(path : String) { path == "/proc/100/exe" ? "/usr/bin/fossil (deleted)" : "/bin/sh" }
     stat = ->(_path : String) { "1 (init) S 0 0 0" }
     found, unread, replaced = CrystalRobots::Web::WikiRobots.ancestor_fossil("100", readlink, stat)
     {found, unread, replaced}.should eq({"/usr/bin/fossil", [] of String, true})
     chosen, note = CrystalRobots::Web::WikiRobots.fossil_note(found, unread, true, replaced) { {"unused", "unused"} }
     chosen.should eq("/usr/bin/fossil")
-    note.should eq("crystal-robots: saved robots: the running fossil was replaced on disk; using /usr/bin/fossil, which may be a different version")
+    note.should eq("crystal-robots: saved robots: the running fossil's file was deleted or replaced since it started; using /usr/bin/fossil, which may now be missing or a different version")
+    # A path holding a line break still gives one line.
+    _, note = CrystalRobots::Web::WikiRobots.fossil_note("/opt/build\n42/fossil", [] of String, true, true) { {"unused", "unused"} }
+    note.not_nil!.lines.size.should eq(1)
+    note.not_nil!.should contain("/opt/build\\n42/fossil")
     # Not replaced: found cleanly, nothing to say.
     readlink = ->(path : String) { path == "/proc/100/exe" ? "/usr/bin/fossil" : "/bin/sh" }
     found, unread, replaced = CrystalRobots::Web::WikiRobots.ancestor_fossil("100", readlink, stat)
