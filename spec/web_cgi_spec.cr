@@ -894,11 +894,15 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
   end
 
   it "says in one line which fossil it falls back to when none is among its ancestors" do
-    # crystal spec's ancestors are a shell and the spec runner, never fossil.
+    # crystal spec runs without a fossil ancestor, so a fallback is logged.
     log = IO::Memory.new
     chosen = CrystalRobots::Web::WikiRobots.fossil_program(log)
     log.to_s.lines.size.should eq(1)
-    log.to_s.should start_with("crystal-robots: saved robots: no fossil among this process's ancestors; using #{chosen} (")
+    # Which line depends on this machine (Linux or not, every read done or
+    # not); fossil_note's example pins each exactly. Here: one line, naming
+    # the fossil returned.
+    log.to_s.should start_with("crystal-robots: saved robots: ")
+    log.to_s.should contain("using #{chosen} (")
   end
 
   it "finds a fossil ancestor past one it can't read, and reports a read that stops the walk" do
@@ -936,7 +940,7 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     note.call("/opt/fossil", ["/proc/9/exe: denied"], true).should eq(
       {"/opt/fossil", "crystal-robots: saved robots: using ancestor /opt/fossil (couldn't read /proc/9/exe: denied)"})
     note.call(nil, [] of String, true).should eq(
-      {"/usr/bin/fossil", "crystal-robots: saved robots: no fossil among this process's ancestors; using /usr/bin/fossil (from PATH)"})
+      {"/usr/bin/fossil", "crystal-robots: saved robots: no fossil among the ancestors searched (the nearest 8, short of PID 1); using /usr/bin/fossil (from PATH)"})
     note.call(nil, ["/proc/7/stat: denied"], true).should eq(
       {"/usr/bin/fossil", "crystal-robots: saved robots: no fossil found among the ancestors that could be read (couldn't read /proc/7/stat: denied); using /usr/bin/fossil (from PATH)"})
     note.call(nil, [] of String, false).should eq(

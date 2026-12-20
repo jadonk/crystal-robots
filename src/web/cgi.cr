@@ -372,7 +372,7 @@ module CrystalRobots::Web
       why = if !walked
               "no ancestor lookup on this system"
             elsif unread.empty?
-              "no fossil among this process's ancestors"
+              "no fossil among the ancestors searched (the nearest 8, short of PID 1)"
             else
               "no fossil found among the ancestors that could be read#{failed}"
             end
