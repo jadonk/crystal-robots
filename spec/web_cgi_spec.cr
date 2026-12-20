@@ -893,6 +893,14 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     CrystalRobots::Web::WikiRobots.page_text(at_edge, {path => "<repository>"}).should eq("e" * (quote - 20) + "<repository>")
   end
 
+  it "says in one line which fossil it falls back to when none is among its ancestors" do
+    # crystal spec's ancestors are a shell and the spec runner, never fossil.
+    log = IO::Memory.new
+    chosen = CrystalRobots::Web::WikiRobots.fossil_program(log)
+    log.to_s.lines.size.should eq(1)
+    log.to_s.should start_with("crystal-robots: saved robots: no fossil among this process's ancestors; using #{chosen} (")
+  end
+
   it "refuses a home folder it can't make, naming the folder" do
     missing = File.join(File.tempname("fossil-home", nil), "home")
     refusal = CrystalRobots::Web::WikiRobots.private_dir(missing)
@@ -915,7 +923,7 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
       error.should_not contain(file.path)
       robots.names.should be_empty
       # The log has the whole text, path and all.
-      log.to_s.should start_with("crystal-robots: saved robots: fossil sql: ")
+      log.to_s.lines.count(&.starts_with?("crystal-robots: saved robots: fossil sql: ")).should eq(1)
       if Process.find_executable("fossil")
         # Fossil ran and refused: its own words, with the path as <repository>.
         error.should eq("fossil sql: not a valid repository: <repository> (exit 1)")

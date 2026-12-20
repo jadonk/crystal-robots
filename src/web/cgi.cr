@@ -85,7 +85,7 @@ module CrystalRobots::Web
       {% else %}
         return new({} of String => String) unless repository && !repository.empty?
         return new({} of String => String) unless File.exists?(repository)
-        program = fossil_program
+        program = fossil_program(log)
         # Fossil gets the resolved path, so a link switched mid-query can't
         # make it open (and name) a file the redaction doesn't know.
         resolved = begin
@@ -302,8 +302,11 @@ module CrystalRobots::Web
     # gives the program no PATH, so `fossil` alone may not be found. The
     # nearest ancestor process that is fossil (the parent under Fossil's
     # /ext; under OCX's app page, ocx2-cgi's parent), as ocx-console finds
-    # it; else PATH's, else a usual place.
-    def self.fossil_program : String
+    # it; else PATH's, else a usual place. A fallback says so in one line on
+    # `log` (stderr: meant for the server's log), naming the fossil it chose
+    # and how, so the read is never quietly served by another fossil (How we
+    # build §5).
+    def self.fossil_program(log : IO = STDERR) : String
       {% if flag?(:linux) %}
         pid = LibC.getppid.to_s
         8.times do
@@ -313,8 +316,15 @@ module CrystalRobots::Web
           pid = (File.read("/proc/#{pid}/stat").split(") ").last.split(' ')[1]? rescue nil) || break
         end
       {% end %}
-      Process.find_executable("fossil") ||
-        {"/usr/local/bin/fossil", "/usr/bin/fossil"}.find { |f| File::Info.executable?(f) } || "fossil"
+      chosen, how = if found = Process.find_executable("fossil")
+                      {found, "from PATH"}
+                    elsif usual = {"/usr/local/bin/fossil", "/usr/bin/fossil"}.find { |f| File::Info.executable?(f) }
+                      {usual, "a usual place"}
+                    else
+                      {"fossil", "the bare name; none found"}
+                    end
+      log.puts "crystal-robots: saved robots: no fossil among this process's ancestors; using #{chosen} (#{how})"
+      chosen
     end
   end
 
