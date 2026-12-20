@@ -45,6 +45,7 @@
 
 require "../browser-rootfs/rootfs"
 require "../browser-rootfs/ci_chromium"
+require "./fetch"
 
 module WasmRoot
   PACKAGES = %w[crystal shards lld nodejs git yaml-dev openssl-dev] + BrowserRootfs::STATIC
@@ -206,14 +207,12 @@ module WasmRoot
   # it (--root, --arch), so nothing of the target's is run. The root is left
   # for inspection.
   # A file's bytes, or nil when the mirror answers 404 (the file isn't in
-  # that repository). Anything else, another HTTP status or a network
-  # error, stops pin naming the URL and the error, so a failed download
-  # can't pass for a missing package (How we build §5). BrowserRootfs.fetch
-  # (rootfs.cr) raises "URL: HTTP CODE" for a status it doesn't follow.
+  # that repository). Anything else stops pin naming the URL and the error,
+  # so a failed or cut-off download can't pass for a missing package or
+  # become a pin (Fetch.get, fetch.cr).
   def self.fetch_if_present(url : String) : Bytes?
-    BrowserRootfs.fetch(url)
+    Fetch.get(url)
   rescue error
-    return nil if error.message == "#{url}: HTTP 404"
     abort "wasm_root pin: #{url}: #{error.message}"
   end
 
