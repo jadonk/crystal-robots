@@ -100,8 +100,14 @@ describe CrystalRobots::Web::CGI do
   # FOSSIL_CAPABILITIES is already the effective set: a literal u (Reader) or
   # v (Developer) grants nothing beyond the letters listed with it.
   it "grants nothing for a literal u or v beyond the letters Fossil listed" do
+    # Fossil sends a bare u or v when the reader or developer user has no
+    # capabilities: that login has no o, h or j, so the app's own gate refuses it.
     ["u", "v"].each do |caps|
-      run_cgi(caps, "/version").should_not contain "crystal-robots #{CrystalRobots::VERSION}"
+      reply = run_cgi(caps, "/version")
+      {caps, reply.starts_with?("Status: 403 Forbidden")}.should eq({caps, true})
+      {caps, reply.includes?("crystal-robots #{CrystalRobots::VERSION}")}.should eq({caps, false})
+      {caps, run_cgi(caps, "/").starts_with?("Status: 403 Forbidden")}.should eq({caps, true})
+      {caps, run_cgi(caps, "/wiki-robots.json").starts_with?("Status: 200")}.should eq({caps, false})
     end
     on = CrystalRobots::Web::WikiRobots.from_pages({"robot/spinner" => "```crystal\nmain(\"Spinner\") do\nend\n```\n"})
     {"ou" => false, "eoihv" => false, "ouj" => true, "eoihjv" => true}.each do |caps, shown|
