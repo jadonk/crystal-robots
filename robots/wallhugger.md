@@ -69,7 +69,7 @@ main("Wallhugger") do
   end
   while true
     turn_to(next_heading)
-    while at_wall == 0
+    until at_wall
       scan_inward
     end
     Globals.side += 1
