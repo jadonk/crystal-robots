@@ -15,6 +15,8 @@ private REPLIES = {
   "/partial"  => "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-4/1000\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
   "/stale"    => "HTTP/1.1 304 Not Modified\r\nLocation: /missing\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
   "/gzip"     => "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+  "/encoded"  => "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+  "/framed"   => "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
   "/moved-ok" => "HTTP/1.1 302 Found\r\nLocation: /whole\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
 }
 
@@ -94,6 +96,20 @@ describe WasmRoot::Fetch do
 
   it "doesn't ask for gzip, so the length check runs on the bytes as sent" do
     with_server { |base| WasmRoot::Fetch.get("#{base}/gzip").not_nil!.to_a.should eq("hello".to_slice.to_a) }
+  end
+
+  it "refuses an encoded reply even unasked, since pin would hash the encoded bytes" do
+    with_server do |base|
+      error = expect_raises(WasmRoot::Fetch::Error) { WasmRoot::Fetch.get("#{base}/encoded") }
+      error.message.not_nil!.should start_with("Content-Encoding gzip")
+    end
+  end
+
+  it "refuses a reply framed by both Transfer-Encoding and Content-Length" do
+    with_server do |base|
+      error = expect_raises(WasmRoot::Fetch::Error) { WasmRoot::Fetch.get("#{base}/framed") }
+      error.message.should eq("both Transfer-Encoding and Content-Length")
+    end
   end
 
   it "refuses a reply without Content-Length" do

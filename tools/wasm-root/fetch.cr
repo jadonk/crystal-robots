@@ -34,6 +34,15 @@ module WasmRoot
         return nil if response.status == HTTP::Status::NOT_FOUND
         # Exactly 200: a 206 is a part of the file, with a Content-Length to match.
         raise Error.new("HTTP #{response.status_code}") unless response.status == HTTP::Status::OK
+        # The bytes pinned must be the file's own: a Content-Encoding would
+        # make pin hash the encoded bytes (make's download decodes them), and
+        # Transfer-Encoding beside Content-Length is malformed framing.
+        if (encoding = response.headers["Content-Encoding"]?) && encoding.downcase != "identity"
+          raise Error.new("Content-Encoding #{encoding}: the bytes sent aren't the file's own")
+        end
+        if response.headers["Transfer-Encoding"]? && response.headers["Content-Length"]?
+          raise Error.new("both Transfer-Encoding and Content-Length")
+        end
         length = response.headers["Content-Length"]?.try(&.to_i64?)
         raise Error.new("no Content-Length, so a cut-off download can't be told from a whole one") unless length
         io = IO::Memory.new
