@@ -52,7 +52,7 @@ module CrystalRobots::Compiler
       "%=" => Type::ModAssign, "//" => Type::FloorDivOperator,
       "+" => Type::AddOperator, "-" => Type::SubOperator, "*" => Type::MulOperator,
       "/" => Type::DivOperator, "%" => Type::ModOperator, "<" => Type::LtOperator,
-      ">" => Type::GtOperator, "&" => Type::AndOperator, "|" => Type::OrOperator,
+      ">" => Type::GtOperator,
       "^" => Type::XorOperator, "=" => Type::Assign, "(" => Type::OpenParen,
       ")" => Type::CloseParen, "," => Type::Comma,
     }
@@ -63,6 +63,11 @@ module CrystalRobots::Compiler
     # place, `regex.match_at_byte_index(text, byte)`, instead of copying the rest of the
     # source for every token (quadratic; 26 MiB of copies for a robot of
     # 10,000 characters, which on wasm32 are never freed).
+    # Single & and | aren't robot operators. They were once spellings of && and
+    # ||, but in Crystal they work on bits (6 & 3 is 2), so a robot using them
+    # would read differently as Crystal. Each names the operator to use.
+    SINGLE = {"&" => {"&&", "and"}, "|" => {"||", "or"}}
+
     LEXICAL = [
       {/\G#[^\n]*/, nil},
       {/\G[ \t\r]+/, nil},
@@ -228,6 +233,10 @@ module CrystalRobots::Compiler
           lexeme = m[0]
           t = type
           if t == Type::Invalid
+            if (instead = SINGLE[lexeme]?)
+              line, col = p.line_col(pos)
+              return Error.new("#{lexeme} isn't a robot operator: use #{instead[0]} for logical #{instead[1]} (in Crystal, #{lexeme} works on bits)", line, col)
+            end
             t = OPERATORS[lexeme]
           elsif t == Type::Identifier
             t = KEYWORDS.fetch(lexeme, Type::Identifier)
