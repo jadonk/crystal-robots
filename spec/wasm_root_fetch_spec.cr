@@ -23,8 +23,8 @@ private REPLIES = {
 # How many connections the server has taken, for the hang-up case.
 private ACCEPTED = [0]
 
-private def with_server(&)
-  server = TCPServer.new("127.0.0.1", 0)
+private def with_server(address = "127.0.0.1", &)
+  server = TCPServer.new(address, 0)
   spawn do
     while client = server.accept?
       ACCEPTED[0] += 1
@@ -55,13 +55,41 @@ private def with_server(&)
     end
   end
   begin
-    yield "http://127.0.0.1:#{server.local_address.port}"
+    yield "http://#{address.includes?(':') ? "[#{address}]" : address}:#{server.local_address.port}"
   ensure
     server.close
   end
 end
 
 describe WasmRoot::Fetch do
+  it "reaches an IPv6 address written in brackets" do
+    server = TCPServer.new("::1", 0) rescue nil
+    if server
+      server.close
+      with_server("::1") { |base| WasmRoot::Fetch.get("#{base}/whole").not_nil!.to_a.should eq("hello".to_slice.to_a) }
+    else
+      pending! "no IPv6 loopback here"
+    end
+  end
+
+  it "checks a certificate against a name without its final dot" do
+    WasmRoot::Fetch.tls_name("dl-cdn.alpinelinux.org.").should eq("dl-cdn.alpinelinux.org")
+    WasmRoot::Fetch.tls_name("dl-cdn.alpinelinux.org").should eq("dl-cdn.alpinelinux.org")
+  end
+
+  it "closes its connection when the encrypted connection can't start" do
+    # A server that takes the connection and hangs up at once, so the
+    # handshake fails; its side is closed before the client sees the end.
+    server = TCPServer.new("127.0.0.1", 0)
+    spawn { (client = server.accept?) && client.close }
+    begin
+      before = Dir.children("/proc/self/fd").size
+      expect_raises(Exception) { WasmRoot::Fetch.get("https://127.0.0.1:#{server.local_address.port}/whole") }
+      Dir.children("/proc/self/fd").size.should eq before
+    ensure
+      server.close
+    end
+  end
   it "sends a request once: a connection closed before any reply is an error, not a quiet second try" do
     ACCEPTED[0] = 0
     with_server do |base|
