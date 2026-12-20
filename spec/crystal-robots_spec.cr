@@ -477,23 +477,32 @@ describe CrystalRobots do
           "def unused\n  global(x, 0)\nend\nmain(\"T\") do\n  Globals.x = 5\nend\n" => "Globals.x names no global: declare it at the top level with global(x, …) before it is used at 5:3",
           "global(Globals.speed, 0)\n"                                              => "Globals.speed can only be read or assigned, not used as a declaration's name at 1:8",
           "global(x, 1)\ndef Globals.x\n  1\nend\n"                                 => "Globals.x can only be read or assigned, not used as a def's name at 2:5",
-          "global(x, 1)\ndef x\n  1\nend\nGlobals.x()\n"                            => "Globals.x can only be read or assigned, not used as a function name at 5:1",
+          "global(x, 1)\nGlobals.x()\n"                                             => "Globals.x can only be read or assigned, not used as a function name at 2:1",
           "global(x, 1)\nGlobals.x = 2\n"                                           => "Globals.x is written at the top level: give the starting value in global(x, …) instead at 2:1",
           "global(count, 0)\ndef f(count)\n  Globals.count = count\nend\n"          => "Globals.count: def f's parameter count has the same name; rename the parameter at 3:3",
         }.each do |src, message|
           expect_raises(C::Parser::Error, message) { C::Parser.new(src) }
         end
-        expect_raises(C::Parser::Error, "Globals.x names no global: declare it at the top level with global(x, …) before it is used at 4:6") do
+        expect_raises(C::Parser::Error, "def x has the same name as the global x; rename one of them at 1:5") do
           C::Parser.new("def x\n  7\nend\nputs Globals.x\nglobal(x, 1)\n")
         end
-        expect_raises(C::Parser::Error, "Globals.x names no global: declare it at the top level with global(x, …) before it is used at 4:11") do
-          C::Parser.new("def x\n  7\nend\nglobal(x, Globals.x)\n")
+        expect_raises(C::Parser::Error, "Globals.x names no global: declare it at the top level with global(x, …) before it is used at 1:6") do
+          C::Parser.new("puts Globals.x\nglobal(x, 1)\n")
+        end
+        expect_raises(C::Parser::Error, "Globals.x names no global: declare it at the top level with global(x, …) before it is used at 1:11") do
+          C::Parser.new("global(x, Globals.x)\n")
         end
         expect_raises(C::Parser::Error, "x is a global: give its starting value in global(x, …), not a top-level assignment at 2:1") do
           C::Parser.new("global(x, 1)\nx = 7\nputs Globals.x\n")
         end
         expect_raises(C::Parser::Error, "x is a global: give its starting value in global(x, …), not a top-level assignment at 1:5") do
           C::Parser.new("y = x = 7\nglobal(x, 1)\nputs Globals.x\n")
+        end
+        expect_raises(C::Parser::Error, "def x has the same name as the global x; rename one of them at 1:5") do
+          C::Parser.new("def x\n  7\nend\nglobal(x, 1)\nputs Globals.x\n")
+        end
+        expect_raises(C::Parser::Error, "global x's starting value calls read_x; start it from numbers, builtins or other globals at 1:11") do
+          C::Parser.new("global(x, read_x())\ndef read_x\n  Globals.x\nend\n")
         end
         # A global's starting value may read another global.
         C::Parser.new("global(x, 1)\nglobal(y, Globals.x)\n").program.parsed?.should be_true

@@ -246,7 +246,26 @@ module CrystalRobots::Compiler
         # read it (that runs before the global exists)
         declared[p.lexeme(p.children(s)[2])] ||= leaves(p, s).max_of { |k| p.node(k).start }
       end
-      # A top-level `name = …` beside global(name, …) makes a constant the
+      # A def with a global's name would make Globals.name a call somewhere the
+      # global isn't set yet, and a starting value that calls the robot's own
+      # functions can read a global before it exists; the engines disagree on
+      # both. So neither is allowed in a robot that uses Globals.name.
+      p.ast.each_with_index do |n, i|
+        if n.rule == :def
+          head = p.children(i)[0]
+          fn = p.children(head).find { |c| p.type(c) == Type::Identifier }
+          if fn && declared.has_key?(p.lexeme(fn)) && !p.explicit_globals.includes?(fn)
+            line, col = p.line_col(p.node(fn).start)
+            return Error.new("def #{p.lexeme(fn)} has the same name as the global #{p.lexeme(fn)}; rename one of them", line, col)
+          end
+        elsif n.rule == :global && top.includes?(i)
+          value = p.children(i)[4]
+          if (call = leaves(p, value).find { |k| (up = parent[k]?) && p.node(up).rule == :call && p.children(up)[0] == k })
+            line, col = p.line_col(p.node(call).start)
+            return Error.new("global #{p.lexeme(p.children(i)[2])}'s starting value calls #{p.lexeme(call)}; start it from numbers, builtins or other globals", line, col)
+          end
+        end
+      end # A top-level `name = …` beside global(name, …) makes a constant the
       # interpreter finds first, hiding the global from Globals.name.
       # Every assignment outside a def or block, however nested (y = x = 7).
       p.ast.each_with_index do |n, i|
