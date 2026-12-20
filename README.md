@@ -166,7 +166,7 @@ The app replies in Markdown, so it appears inside the repository's own skin.
 
 ```
 shards build
-scripts/install_extroot.sh /path/to/extroot      # symlinks extroot/crystal-robots -> bin/crystal-robots
+crystal run scripts/install_extroot.cr -- /path/to/extroot   # symlinks extroot/crystal-robots -> bin/crystal-robots
 fossil server crystal-robots.fossil --extroot /path/to/extroot --port 8080
 ```
 
@@ -185,7 +185,7 @@ with its derivation and checks. Five such robots ship in `robots/*.md`
 repository's wiki with:
 
 ```
-scripts/publish_wiki_robots.sh -R /path/to/crystal-robots.fossil
+crystal run scripts/publish_wiki_robots.cr -- -R /path/to/crystal-robots.fossil
 ```
 
 A CROBOTS rule worth knowing when writing one: a heading change only takes
