@@ -161,6 +161,8 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
       "W 2\nhi\nZ still page text\nmore\nZ abc\n" => "its W card says 2 bytes, but its text doesn't end there",
       ""                                          => "it has no W card",
       "W 3\nabc\ndef\nZ abc\n"                    => "its W card says 3 bytes, but its text doesn't end there",
+      "W 0\n\nZ a\n"                              => "its W card says 0 bytes, but its text doesn't end there",
+      "W 2\nhi\nZ a\n"                            => "its W card says 2 bytes, but its text doesn't end there",
     }
     cases.each do |bad, why|
       rows = [wire(row("robot/a", bad)), wire(row("robot/a", artifact("robot/a", page("# older")))), wire(row("robot/good", good))]

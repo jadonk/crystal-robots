@@ -113,16 +113,16 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
   # One case is an artifact sent as base64, as Stone sends a BLOB (the old
   # query's content() column): it must be counted, not read as no robot.
   wasm32_it "counts and names each saved-robot page it couldn't read, on the overview" do
-    good = "D 1\nL robot/good\nW 6\nhello\n\nZ 0\n"
+    good = "D 1\nL robot/good\nW 6\nhello\n\nZ 0123456789abcdef0123456789abcdef\n"
     {
-      "W 99\nabc"                                 => "says 99 bytes, but 3 follow",
-      "D 1\nW abc"                                => "no text after it",
-      "D 1\nW\nx"                                 => "has no size",
-      "W -0\nx\n"                                 => "size -0 isn't a size",
-      "W 1\né\n"                                  => "its text doesn't end there",
-      "W 1\n\xC3\n"                               => "its artifact isn't valid UTF-8",
-      "D 1\nL robot/a\nZ 0\n"                     => "it has no W card",
-      Base64.strict_encode(good.sub("good", "a")) => "came back as text that isn't hex",
+      "W 99\nabc"                                            => "says 99 bytes, but 3 follow",
+      "D 1\nW abc"                                           => "no text after it",
+      "D 1\nW\nx"                                            => "has no size",
+      "W -0\nx\n"                                            => "size -0 isn't a size",
+      "W 1\né\n"                                             => "its text doesn't end there",
+      "W 1\n\xC3\n"                                          => "its artifact isn't valid UTF-8",
+      "D 1\nL robot/a\nZ 0123456789abcdef0123456789abcdef\n" => "it has no W card",
+      Base64.strict_encode(good.sub("good", "a"))            => "came back as text that isn't hex",
     }.each do |bad, said|
       rows = [wire_row("robot/a", bad), wire_row("robot/good", good)]
       # the base64 case is sent as Stone would send a BLOB: base64 text in place of hex
@@ -162,7 +162,7 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
     # plain text, and pages of many small code fences, which cost the most
     # memory per byte to read
     ["x" * 120_000, "```\nx\n```\n" * 12_000].each do |big|
-      rows = (0...300).map { |k| wire_row("robot/r#{k.to_s.rjust(3, '0')}", "D 1\nL robot/r#{k}\nW #{big.bytesize}\n#{big}\nZ 0\n") }
+      rows = (0...300).map { |k| wire_row("robot/r#{k.to_s.rjust(3, '0')}", "D 1\nL robot/r#{k}\nW #{big.bytesize}\n#{big}\nZ 0123456789abcdef0123456789abcdef\n") }
       file = File.tempfile("crd-robots", ".json")
       begin
         file.print(rows.to_json)
@@ -181,7 +181,7 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
   # read and then listed (each source scanned for its code block).
   wasm32_it "lists fence-heavy saved robots just under the reply budget within 128 MiB" do
     big = "```\nx\n```\n" * 11_000
-    rows = (0...35).map { |k| wire_row("robot/r#{k.to_s.rjust(3, '0')}", "D 1\nL robot/r#{k}\nW #{big.bytesize}\n#{big}\nZ 0\n") }
+    rows = (0...35).map { |k| wire_row("robot/r#{k.to_s.rjust(3, '0')}", "D 1\nL robot/r#{k}\nW #{big.bytesize}\n#{big}\nZ 0123456789abcdef0123456789abcdef\n") }
     file = File.tempfile("crd-robots", ".json")
     begin
       file.print(rows.to_json)

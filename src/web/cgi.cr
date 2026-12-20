@@ -385,10 +385,11 @@ module CrystalRobots::Web
       # Fossil ends the payload with a newline: anything else there means
       # the size is wrong, including a W 0 that has text after it.
       # After that newline the artifact ends, or only its Z card follows:
-      # one line of 'Z' and a hex checksum (W is the last card before Z).
+      # one line of 'Z' and its 32-digit hex checksum (W is the last card
+      # before Z).
       rest = start + size + 1
       unless size < artifact.bytesize - start && artifact.byte_at(start + size) == '\n'.ord &&
-             (rest == artifact.bytesize || artifact.byte_slice(rest).matches?(/\AZ [0-9a-fA-F]+\n?\z/))
+             (rest == artifact.bytesize || artifact.byte_slice(rest).matches?(/\AZ [0-9a-f]{32}\n?\z/))
         return QueryError.new("its W card says #{size} bytes, but its text doesn't end there")
       end
       return nil if size == 0

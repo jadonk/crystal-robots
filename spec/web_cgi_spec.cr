@@ -431,19 +431,19 @@ describe CrystalRobots::Web::CGI do
   end
 
   it "parses wiki artifacts from the single SQL read" do
-    artifact = "D 2026-09-10T23:46:09.118\nL robot/turret\nN text/x-markdown\nU agent-claude\nW 12\n# Turret\n\nhi\nZ abc\n"
+    artifact = "D 2026-09-10T23:46:09.118\nL robot/turret\nN text/x-markdown\nU agent-claude\nW 12\n# Turret\n\nhi\nZ 0123456789abcdef0123456789abcdef\n"
     CrystalRobots::Web::WikiRobots.wiki_text(artifact).should eq "# Turret\n\nhi"
-    CrystalRobots::Web::WikiRobots.wiki_text("D 1\nL robot/x\nW 0\n\nZ a\n").should be_nil
+    CrystalRobots::Web::WikiRobots.wiki_text("D 1\nL robot/x\nW 0\n\nZ 0123456789abcdef0123456789abcdef\n").should be_nil
   end
 
   it "splits SQL rows at the LAST space, so a robot name with a space in it does not break the listing" do
     text = "```\nmain(\"Wall Hugger\") do\n  drive(0, 30)\nend\n```\n"
-    artifact = "D 2026-09-11T00:00:00.000\nL robot/wall hugger\nN text/x-markdown\nU agent-claude\nW #{text.bytesize}\n#{text}\nZ deadbeef\n"
+    artifact = "D 2026-09-11T00:00:00.000\nL robot/wall hugger\nN text/x-markdown\nU agent-claude\nW #{text.bytesize}\n#{text}\nZ 0123456789abcdef0123456789abcdef\n"
     live_row = "robot/wall hugger #{artifact.to_slice.hexstring}"
     # a deleted page keeps its tag but its latest artifact has an empty W
     # payload; it must not appear as a robot, and it must not break the row
     # before or after it either.
-    deleted = "D 2026-09-11T00:01:00.000\nL robot/old design\nW 0\n\nZ cafebabe\n"
+    deleted = "D 2026-09-11T00:01:00.000\nL robot/old design\nW 0\n\nZ 0123456789abcdef0123456789abcdef\n"
     deleted_row = "robot/old design #{deleted.to_slice.hexstring}"
     pages, unreadable = CrystalRobots::Web::WikiRobots.parse_rows("#{live_row}\n#{deleted_row}\n")
     unreadable.should be_empty
