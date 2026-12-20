@@ -473,8 +473,8 @@ describe CrystalRobots do
 
       it "refuses Globals.name anywhere but a read or write of a top-level global" do
         {
-          "def f\n  Globals.speed = 1\nend\n"                                       => "Globals.speed names no global: declare it at the top level with global(speed, …) at 2:3",
-          "def unused\n  global(x, 0)\nend\nmain(\"T\") do\n  Globals.x = 5\nend\n" => "Globals.x names no global: declare it at the top level with global(x, …) at 5:3",
+          "def f\n  Globals.speed = 1\nend\n"                                       => "Globals.speed names no global: declare it at the top level with global(speed, …) before it is used at 2:3",
+          "def unused\n  global(x, 0)\nend\nmain(\"T\") do\n  Globals.x = 5\nend\n" => "Globals.x names no global: declare it at the top level with global(x, …) before it is used at 5:3",
           "global(Globals.speed, 0)\n"                                              => "Globals.speed can only be read or assigned, not used as a declaration's name at 1:8",
           "global(x, 1)\ndef Globals.x\n  1\nend\n"                                 => "Globals.x can only be read or assigned, not used as a def's name at 2:5",
           "global(x, 1)\ndef x\n  1\nend\nGlobals.x()\n"                            => "Globals.x can only be read or assigned, not used as a function name at 5:1",
@@ -483,6 +483,11 @@ describe CrystalRobots do
         }.each do |src, message|
           expect_raises(C::Parser::Error, message) { C::Parser.new(src) }
         end
+        expect_raises(C::Parser::Error, "Globals.x names no global: declare it at the top level with global(x, …) before it is used at 4:6") do
+          C::Parser.new("def x\n  7\nend\nputs Globals.x\nglobal(x, 1)\n")
+        end
+        # A global's starting value may read another global.
+        C::Parser.new("global(x, 1)\nglobal(y, Globals.x)\n").program.parsed?.should be_true
         # A parameter of an enclosing def doesn't hide the global from an inner one.
         C::Parser.new("global(x, 0)\ndef outer(x)\n  def inner\n    Globals.x = 1\n  end\nend\n").program.parsed?.should be_true
         C::Parser.new("global(count, 0)\ndef f(n)\n  Globals.count = n\nend\nputs Globals.count\n").program.parsed?.should be_true

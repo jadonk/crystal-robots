@@ -236,16 +236,29 @@ module CrystalRobots::Compiler
         p.children(i).each { |k| parent[k] = i }
       end
       top = p.children(p.root)
-      declared = top.select { |s| p.node(s).rule == :global }.map { |s| p.lexeme(p.children(s)[2]) }.to_set
+      # Each top-level global's name, with the text offset of its declaration:
+      # Globals.name must come after it, as the interpreter runs top-level
+      # statements in order (before it, the name could still be a function).
+      declared = {} of String => Int32
+      top.each do |s|
+        next unless p.node(s).rule == :global
+        name_node = p.children(s)[2]
+        declared[p.lexeme(name_node)] ||= p.node(name_node).start
+      end
       p.explicit_globals.each do |ref|
         name = p.value(ref)
-        line, col = p.line_col(p.node(ref).start - EXPLICIT.size)
+        # Only computed for an error: line_col scans the text before it.
+        at = p.node(ref).start - EXPLICIT.size
         up = parent[ref]?
         where = up ? p.node(up).rule : :program
-        if {:global, :def_head}.includes?(where) || (where == :call && p.children(up.not_nil!)[0] == ref)
+        if where == :def_head || ({:global, :call}.includes?(where) && p.children(up.not_nil!)[where == :global ? 2 : 0] == ref)
+          line, col = p.line_col(at)
           return Error.new("Globals.#{name} can only be read or assigned, not used as a #{where == :call ? "function" : where == :global ? "declaration's" : "def's"} name", line, col)
         end
-        return Error.new("Globals.#{name} names no global: declare it at the top level with global(#{name}, …)", line, col) unless declared.includes?(name)
+        unless (declared_at = declared[name]?) && declared_at < at
+          line, col = p.line_col(at)
+          return Error.new("Globals.#{name} names no global: declare it at the top level with global(#{name}, …) before it is used", line, col)
+        end
         enclosing = nil
         k = up
         while k
@@ -257,12 +270,14 @@ module CrystalRobots::Compiler
         end
         written = {:assign, :opassign}.includes?(where) && p.children(up.not_nil!)[0] == ref
         if written && enclosing.nil?
+          line, col = p.line_col(at)
           return Error.new("Globals.#{name} is written at the top level: give the starting value in global(#{name}, …) instead", line, col)
         end
         if enclosing && p.node(enclosing).rule == :def
           head = p.children(enclosing)[0]
           ids = p.children(head).select { |c| p.type(c) == Type::Identifier }
           if ids[1..].any? { |c| p.lexeme(c) == name }
+            line, col = p.line_col(at)
             return Error.new("Globals.#{name}: def #{p.lexeme(ids[0])}'s parameter #{name} has the same name; rename the parameter", line, col)
           end
         end
