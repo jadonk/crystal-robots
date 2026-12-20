@@ -104,7 +104,7 @@ teaching view; it cannot animate.
 
 Interpreter and WASM agree by construction on: floored division, division
 by zero yielding 0 (as CROBOTS), logical `&&`/`||` yielding 0/1 (and, since
-late December 2026, stopping early as in Crystal; both sides before that), implicit function return being the last expression
+December 20, 2026 (check-in f9bf47c7f990e2399a0df3821bd0ee10dbb7474bee204af2261e6f4a9e9ec9f5), stopping early as in Crystal; both sides before that), implicit function return being the last expression
 statement executed with loops resetting it to 0. Strings are rejected by
 the WASM emitter (`puts "text"`), which the examples never use.
 
