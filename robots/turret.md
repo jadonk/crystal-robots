@@ -32,11 +32,11 @@ main("Turret") do
         cannon(a, r)
       end
     else
-      a += 10
-      a %= 360
+      Globals.a += 10
+      Globals.a %= 360
     end
     if damage != d
-      d = damage
+      Globals.d = damage
       drive(a + 180, 100)
       wait(40)
       drive(a, 0)

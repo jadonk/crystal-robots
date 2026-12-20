@@ -55,15 +55,15 @@ def plot_course(xx, yy)
   else
     if yy < cury
       if xx > curx
-        d = 360 + atan((scale * y) / x)
+        d = 360 + atan((scale * y) // x)
       else
-        d = 180 + atan((scale * y) / x)
+        d = 180 + atan((scale * y) // x)
       end
     else
       if xx > curx
-        d = atan((scale * y) / x)
+        d = atan((scale * y) // x)
       else
-        d = 180 + atan((scale * y) / x)
+        d = 180 + atan((scale * y) // x)
       end
     end
   end
@@ -84,13 +84,13 @@ end
 
 main("Circler") do
   while true
-    course = plot_course(target_x, target_y)
+    Globals.course = plot_course(target_x, target_y)
     drive(course, 45) # under half speed, so the next turn is allowed
     while distance(loc_x, loc_y, target_x, target_y) > 60
       look
     end
-    leg += 1
-    leg %= 4
+    Globals.leg += 1
+    Globals.leg %= 4
   end
 end
 ```

@@ -20,8 +20,8 @@ global(last_damage, 0)
 def sweep
   range = scan(angle, 10)
   while range == 0
-    angle += 20
-    angle %= 360
+    Globals.angle += 20
+    Globals.angle %= 360
     range = scan(angle, 10)
   end
   range
@@ -34,13 +34,13 @@ def refine
   while offset <= 8
     d = scan(angle + offset, 2)
     if d > 0
-      angle += offset
+      Globals.angle += offset
       best = d
       offset = 99
     end
     offset += 4
   end
-  angle %= 360
+  Globals.angle %= 360
   best
 end
 
@@ -67,14 +67,14 @@ end
 # sidestep when hit
 def evade
   if damage != last_damage
-    last_damage = damage
+    Globals.last_damage = damage
     drive(angle + 90, 45)
     wait(30)
   end
 end
 
 main("Hunter") do
-  angle = rand(360)
+  Globals.angle = rand(360)
   while true
     range = sweep
     shots = 0
