@@ -242,8 +242,20 @@ module CrystalRobots::Compiler
       declared = {} of String => Int32
       top.each do |s|
         next unless p.node(s).rule == :global
-        name_node = p.children(s)[2]
-        declared[p.lexeme(name_node)] ||= p.node(name_node).start
+        # where the whole declaration ends, so its own starting value can't
+        # read it (that runs before the global exists)
+        declared[p.lexeme(p.children(s)[2])] ||= leaves(p, s).max_of { |k| p.node(k).start }
+      end
+      # A top-level `name = …` beside global(name, …) makes a constant the
+      # interpreter finds first, hiding the global from Globals.name.
+      top.each do |s|
+        next unless {:assign, :opassign}.includes?(p.node(s).rule) || (p.node(s).rule == :exprstmt && {:assign, :opassign}.includes?(p.node(p.children(s)[0]).rule))
+        stmt = p.node(s).rule == :exprstmt ? p.children(s)[0] : s
+        target = p.children(stmt)[0]
+        name = p.lexeme(target)
+        next unless declared.has_key?(name) && !p.explicit_globals.includes?(target)
+        line, col = p.line_col(p.node(target).start)
+        return Error.new("#{name} is a global: give its starting value in global(#{name}, …), not a top-level assignment", line, col)
       end
       p.explicit_globals.each do |ref|
         name = p.value(ref)
@@ -283,6 +295,12 @@ module CrystalRobots::Compiler
         end
       end
       nil
+    end
+
+    # The level 0 nodes under node `i`, in order.
+    private def self.leaves(p : Program, i : Int32) : Array(Int32)
+      return [i] if p.node(i).level == 0
+      p.children(i).flat_map { |k| leaves(p, k) }
     end
 
     # Pass 0. Returns the glyph string.
