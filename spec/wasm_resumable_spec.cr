@@ -71,7 +71,7 @@ describe "resumable WASM" do
   end
 
   it "matches the interpreter after every charged unit where && and || stop early" do
-    entries = [{"step", "def hit(n)\n  puts n\n  n\nend\nmain(\"S\") do\n  puts 0 && hit(1)\n  puts 2 && hit(3)\n  puts 4 || hit(5)\n  puts 0 || hit(6)\n  puts 0 && cannon(1, 2)\n  puts 1 || scan(3, 4)\n  puts 1 && scan(5, 6)\n  puts 6 ^ hit(3)\n  puts 0 ^ scan(7, 8)\n  sleep\nend\n"}]
+    entries = [{"step", "def hit(n)\n  puts n\n  n > 0\nend\ndef num(n)\n  puts n\n  n\nend\nmain(\"S\") do\n  a = (0 > 1) && hit(1)\n  puts a\n  a = (2 > 1) && hit(3)\n  puts a\n  a = (4 > 1) || hit(5)\n  puts a\n  a = (0 > 1) || hit(6)\n  puts a\n  a = (0 > 1) && cannon(1, 2) == 0\n  puts a\n  a = (1 > 0) || scan(3, 4) > 0\n  puts a\n  a = (1 > 0) && scan(5, 6) > 0\n  puts a\n  puts 6 ^ num(3)\n  puts 0 ^ scan(7, 8)\n  sleep\nend\n"}]
     native = CrystalRobots::Battle::Field.new(entries, seed: 2_u64)
     compiled = CrystalRobots::Battle::Field.new(entries, seed: 2_u64)
     install_compiled(compiled)

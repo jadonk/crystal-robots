@@ -6,6 +6,8 @@
 # with no parameters; every user call names a function and passes the right
 # number of arguments; `return` only inside `def`; `break` only inside a
 # loop; a function is defined once.
+require "./kinds"
+
 module CrystalRobots::Compiler
   class Checker
     record Problem, message : String, line : Int32, col : Int32 do
@@ -46,6 +48,13 @@ module CrystalRobots::Compiler
           @constants << @program.lexeme(@program.arg(expr, 0)) if @program[expr].rule == :assign
         end
       end
+      checks_names(top)
+      # kinds only once names are sound, so each problem is reported once
+      Kinds.check(@program, @problems) if @problems.empty?
+      @problems
+    end
+
+    private def checks_names(top : Array(Int32)) : Nil
       top.each do |stmt|
         case @program[stmt].rule
         when :def
@@ -60,7 +69,6 @@ module CrystalRobots::Compiler
           check_stmt(stmt, Set(String).new, in_def: false, in_loop: false)
         end
       end
-      @problems
     end
 
     private def body_of(block : Int32) : Array(Int32)
