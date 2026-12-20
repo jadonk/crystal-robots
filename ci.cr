@@ -288,12 +288,10 @@ end
 announce("check Crystal #{CRYSTAL_VERSION}")
 check_crystal_version!("crystal")
 
-announce("shards install")
-quiet = Process.run("shards", ["install", "--without-development"], chdir: CHECKOUT,
-  output: Process::Redirect::Close, error: Process::Redirect::Close)
-unless quiet.success?
-  exec!("shards install", "shards", ["install"])
-end
+# Once, with its output shown: a failure stops the run in shards' own words
+# (How we build §5). shard.yml has no dependencies, so there is nothing a
+# second try with other arguments could fetch.
+step!("shards install", "shards", ["install"])
 
 announce("check manifest.uuid")
 # Without it the shipped binary reports "unknown" for --version and
