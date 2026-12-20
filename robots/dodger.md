@@ -15,18 +15,18 @@ def clamp_heading
   x = loc_x
   y = loc_y
   if x < 100 && heading > 90 && heading < 270
-    heading = 360 - heading
+    Globals.heading = 360 - heading
   end
   if x > 900 && (heading < 90 || heading > 270)
-    heading = 180 - heading
+    Globals.heading = 180 - heading
   end
   if y < 100 && heading > 180
-    heading = 360 - heading
+    Globals.heading = 360 - heading
   end
   if y > 900 && heading < 180
-    heading = 360 - heading
+    Globals.heading = 360 - heading
   end
-  heading %= 360
+  Globals.heading %= 360
 end
 
 # coarse sweep, then a fine shot at anything found
@@ -46,14 +46,14 @@ def sweep_and_fire
 end
 
 main("Dodger") do
-  heading = rand(360)
+  Globals.heading = rand(360)
   while true
     clamp_heading
     drive(heading, 45) # under half speed, so every new heading takes
     sweep_and_fire
-    heading += rand(90) - 45
+    Globals.heading += rand(90) - 45
     if speed == 0
-      heading = rand(360)
+      Globals.heading = rand(360)
     end
   end
 end
