@@ -213,7 +213,7 @@ module CrystalRobots::Web
           after, after_hex = last[0], last[3]
         else
           before = rows.reverse_each.find { |row| row[0] != last[0] }
-          return QueryError.new("more than #{HOST_PAGE} rows tie for #{last[0].scrub}'s latest version") unless before
+          return QueryError.new("can't page past #{last[0].scrub}: a whole page of its rows has no live version") unless before
           after, after_hex = before[0], before[3]
         end
       end
@@ -332,7 +332,9 @@ module CrystalRobots::Web
       unreadable = [] of String
       settled = Set(String).new
       output.each_line do |line|
-        row = line.strip
+        # chomp, not strip: an empty artifact leaves the row ending in the
+        # space that separates it from the name.
+        row = line.chomp
         row = row[1..-2] if row.starts_with?('\'') && row.ends_with?('\'')
         name, _, hex = row.rpartition(' ')
         next if name.empty? || !name.starts_with?(PREFIX) || settled.includes?(name)

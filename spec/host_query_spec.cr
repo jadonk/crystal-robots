@@ -62,6 +62,7 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
     sql.should start_with("SELECT hex(substr(t.tagname, 6)) AS name_hex, ")
     sql.should contain("CASE WHEN b.size <= #{MAX} THEN hex(content(b.uuid)) END")
     sql.should contain("ORDER BY substr(t.tagname, 6), b.rid DESC")
+    sql.should contain("AND hex(substr(t.tagname, 6)) > ?1 ")
     sql.should end_with("LIMIT #{PAGE}")
   end
 
@@ -113,10 +114,28 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
     calls[1].should eq([hex("robot/a#{(PAGE - 1).to_s.rjust(2, '0')}")])
   end
 
+  it "pages on past a name that isn't UTF-8 ending a full page, by its hex" do
+    rows = (1...PAGE).map { |k| row("robot/a#{k.to_s.rjust(2, '0')}", artifact("robot/a#{k}", page("# a#{k}"))) }
+    rows << row("robot/b\xFF", artifact("robot/b", page("# b")))
+    rows << row("robot/c", artifact("robot/c", page("# c")))
+    calls = [] of Array(String)
+    robots = CrystalRobots::Web::WikiRobots.from_host(host(rows, calls), log: IO::Memory.new)
+    robots.error.should be_nil
+    robots.pages.keys.should contain("c")
+    robots.unreadable.should eq(["robot/b\uFFFD (its name isn't UTF-8)"])
+    calls[1].should eq([hex("robot/b\xFF")])
+    calls[1][0].ascii_only?.should be_true
+  end
+
+  it "doesn't read an older row of a name whose newest row was skipped" do
+    rows = [row("robot/a", nil, (MAX + 1).to_i64), row("robot/a", artifact("robot/a", page("# older"))), row("robot/b", artifact("robot/b", page("# b")))]
+    robots = CrystalRobots::Web::WikiRobots.from_host(host(rows), log: IO::Memory.new)
+    robots.pages.keys.should eq(["b"])
+  end
   it "refuses a full page that is all one name with no live row" do
     rows = (0..PAGE).map { row("robot/tie", artifact("robot/tie", "")) }
     robots = CrystalRobots::Web::WikiRobots.from_host(host(rows), log: IO::Memory.new)
-    robots.error.should eq("more than #{PAGE} rows tie for robot/tie's latest version")
+    robots.error.should eq("can't page past robot/tie: a whole page of its rows has no live version")
   end
 
   # A page that came back but can't be read is counted and named, on the
@@ -222,6 +241,25 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
 end
 
 describe "CrystalRobots::Web::WikiRobots.parse_rows (the native read)" do
+  it "counts an empty artifact and a name that isn't UTF-8, and doesn't use their older rows" do
+    pages, unreadable = CrystalRobots::Web::WikiRobots.parse_rows(
+      "robot/a \n" \
+      "robot/a #{hex(artifact("robot/a", page("# older")))}\n" \
+      "robot/b\xFF #{hex(artifact("robot/b", page("# b")))}\n" \
+      "robot/good #{hex(artifact("robot/good", page("# good")))}\n")
+    pages.keys.should eq(["good"])
+    unreadable.should eq(["robot/a (it has no W card)", "robot/b\uFFFD (its name isn't UTF-8)"])
+  end
+
+  it "shows the note on the overview with Markdown in it escaped" do
+    env = {"PATH_INFO" => "/", "SCRIPT_NAME" => "/ext/robots", "FOSSIL_CAPABILITIES" => "oij", "FOSSIL_USER" => "u"}
+    reply = IO::Memory.new
+    cgi = CrystalRobots::Web::CGI.new(env, reply)
+    cgi.wiki = CrystalRobots::Web::WikiRobots.new({} of String => String, unreadable: ["robot/a (its W card's size [x](http://example.org) isn't a size)"])
+    cgi.serve
+    reply.to_s.should contain("1 saved robot page couldn&#39;t be read: robot/a (its W card&#39;s size &#91;x&#93;(http://example.org) isn&#39;t a size).")
+    reply.to_s.should_not contain("[x](http://example.org)")
+  end
   it "counts a page it couldn't read, as from_host does, and doesn't use its older rows" do
     pages, unreadable = CrystalRobots::Web::WikiRobots.parse_rows("robot/a #{hex("W 99\nabc")}\nrobot/a #{hex(artifact("robot/a", page("# older")))}\nrobot/good #{hex(artifact("robot/good", page("# good")))}\n")
     pages.keys.should eq(["good"])
