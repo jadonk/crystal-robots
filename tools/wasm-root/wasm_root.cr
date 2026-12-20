@@ -253,7 +253,7 @@ module WasmRoot
     if File.exists?(path)
       File.read_lines(path).each do |line|
         next if line.starts_with?('#') || line.strip.empty?
-        kept[line.split(2).last.split('/', 2).last] = line
+        kept[line.split(2).last] = line
       end
     end
     fetched = 0
@@ -276,7 +276,11 @@ module WasmRoot
              else
                abort "apk plans a step wasm_root can't pin: #{step.strip}"
              end
-      if (line = kept[file]?)
+      # Kept only where today's indexes put the file in exactly the
+      # repository its line names: a file that has moved, or whose name is in
+      # both, is fetched and checked as a new one.
+      listed = REPOSITORIES.select { |repository| indexes[repository].has_key?(file) }
+      if listed.size == 1 && (line = kept["#{listed.first}/#{file}"]?)
         next line
       end
       fetched += 1
