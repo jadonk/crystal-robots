@@ -245,6 +245,16 @@ module CrystalRobots::Compiler
       top = p.children(p.root)
       declared = top.select { |s| p.node(s).rule == :global }.map { |s| p.lexeme(p.children(s)[2]) }.to_set
       return nil if declared.empty?
+      # A def parameter named like a global: Crystal reads and writes the
+      # parameter, but some engines write the global, so the name is refused.
+      p.ast.each_with_index do |n, i|
+        next unless n.rule == :def_head
+        ids = p.children(i).select { |c| p.type(c) == Type::Identifier }
+        if (clash = ids[1..].find { |c| declared.includes?(p.lexeme(c)) })
+          line, col = p.line_col(p.node(clash).start)
+          return Error.new("def #{p.lexeme(ids[0])}'s parameter #{p.lexeme(clash)} has a global's name; rename the parameter (the robot engines would mix the two up)", line, col)
+        end
+      end
       parent = {} of Int32 => Int32
       p.ast.each_with_index do |n, i|
         next if n.level == 0
@@ -263,12 +273,6 @@ module CrystalRobots::Compiler
             break
           end
           k = parent[k]?
-        end
-        # a parameter with the global's name: the write changes the parameter,
-        # in the engines and in Crystal alike
-        if enclosing && p.node(enclosing).rule == :def
-          params = p.children(p.children(enclosing)[0]).select { |c| p.type(c) == Type::Identifier }[1..]
-          next if params.any? { |c| p.lexeme(c) == name }
         end
         line, col = p.line_col(p.node(target).start)
         if enclosing
@@ -293,8 +297,8 @@ module CrystalRobots::Compiler
     #   global);
     # - be written at the top level, where the interpreter makes an assignment
     #   a constant: the global's value goes in its `global(name, value)`;
-    # - sit in a def, the innermost one around it, that has a parameter of the
-    #   same name: the engines look in the def first, so the parameter is used.
+    # (A def parameter named like a global is refused for every robot, in
+    # check_global_writes.)
     def self.check_globals(p : Program) : Error?
       return nil if p.explicit_globals.empty?
       parent = {} of Int32 => Int32
@@ -379,8 +383,6 @@ module CrystalRobots::Compiler
         end
       end
       # (A bare top-level write to a global is refused by check_global_writes.)
-      # each def's name and parameters, worked out once
-      signature = {} of Int32 => {String, Set(String)}
       p.explicit_globals.each do |ref|
         name = p.value(ref)
         # Only computed for an error: line_col scans the text before it.
@@ -412,16 +414,6 @@ module CrystalRobots::Compiler
         if written && enclosing.nil?
           line, col = p.line_col(at)
           return Error.new("Globals.#{name} is written at the top level, where the robot engines would set a separate value, not the global (Crystal sets the global); give the starting value in global(#{name}, …) instead", line, col)
-        end
-        if enclosing && p.node(enclosing).rule == :def
-          fn, params = signature[enclosing] ||= begin
-            ids = p.children(p.children(enclosing)[0]).select { |c| p.type(c) == Type::Identifier }
-            {p.lexeme(ids[0]), ids[1..].map { |c| p.lexeme(c) }.to_set}
-          end
-          if params.includes?(name)
-            line, col = p.line_col(at)
-            return Error.new("Globals.#{name}: #{name} is also a parameter of def #{fn}, and the robot engines would read the parameter, not the global (Crystal reads the global); rename the parameter", line, col)
-          end
         end
       end
       nil

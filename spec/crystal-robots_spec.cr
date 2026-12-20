@@ -466,8 +466,11 @@ describe CrystalRobots do
         C.interpret(explicit)
         C::Interpreter.puts_out.should eq "7"
         C::Parser.lex(C::Program.new("Globals.count += 1")).should eq C::Parser.lex(C::Program.new("count += 1"))
-        # a parameter named like the global is just the parameter, here and in Crystal
-        C::Parser.new("global(x, 0)\ndef bump(x)\n  x += 1\nend\n").program.parsed?.should be_true
+        # a parameter named like a global is refused: some engines would
+        # write the global where Crystal writes the parameter
+        expect_raises(C::Parser::Error, "def bump's parameter x has a global's name; rename the parameter (the robot engines would mix the two up) at 2:10") do
+          C::Parser.new("global(x, 0)\ndef bump(x)\n  x += 1\nend\n")
+        end
         expect_raises(C::Parser::Error, "count is a global: write Globals.count to change it here (in Crystal, a bare count here is a new local) at 3:3") do
           C::Parser.new("global(count, 1)\ndef tick(n)\n  count += n\nend\n")
         end
@@ -480,7 +483,7 @@ describe CrystalRobots do
           "global(x, 1)\ndef Globals.x\n  1\nend\n"                                 => "Globals.x can only be read or assigned, not used as a def's name at 2:5",
           "global(x, 1)\nGlobals.x()\n"                                             => "Globals.x can only be read or assigned, not used as a function name at 2:1",
           "global(x, 1)\nGlobals.x = 2\n"                                           => "Globals.x is written at the top level, where the robot engines would set a separate value, not the global (Crystal sets the global); give the starting value in global(x, …) instead at 2:1",
-          "global(count, 0)\ndef f(count)\n  Globals.count = count\nend\n"          => "Globals.count: count is also a parameter of def f, and the robot engines would read the parameter, not the global (Crystal reads the global); rename the parameter at 3:3",
+          "global(count, 0)\ndef f(count)\n  Globals.count = count\nend\n"          => "def f's parameter count has a global's name; rename the parameter (the robot engines would mix the two up) at 2:7",
         }.each do |src, message|
           expect_raises(C::Parser::Error, message) { C::Parser.new(src) }
         end
@@ -526,8 +529,10 @@ describe CrystalRobots do
         end
         # A global's starting value may read another global.
         C::Parser.new("global(x, 1)\nglobal(y, Globals.x)\n").program.parsed?.should be_true
-        # A parameter of an enclosing def doesn't hide the global from an inner one.
-        C::Parser.new("global(x, 0)\ndef outer(x)\n  def inner\n    Globals.x = 1\n  end\nend\n").program.parsed?.should be_true
+        # Any def parameter named like a global is refused, outer defs included.
+        expect_raises(C::Parser::Error, "def outer's parameter x has a global's name; rename the parameter (the robot engines would mix the two up) at 2:11") do
+          C::Parser.new("global(x, 0)\ndef outer(x)\n  def inner\n    Globals.x = 1\n  end\nend\n")
+        end
         C::Parser.new("global(count, 0)\ndef f(n)\n  Globals.count = n\nend\nputs Globals.count\n").program.parsed?.should be_true
       end
       it "stops && and || early, as Crystal does, so the right side's effects happen only when needed" do
