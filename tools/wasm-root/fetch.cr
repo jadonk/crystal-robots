@@ -5,6 +5,8 @@
 # from ocx-console; `wasm_root make` still uses it, safely, since make
 # checks every file against its pin.)
 require "http/client"
+require "openssl"
+require "socket"
 
 module WasmRoot
   module Fetch
@@ -20,16 +22,12 @@ module WasmRoot
     # status, for a response with no Content-Length (a cut-off download
     # couldn't be told from a whole one), and for a body shorter than its
     # Content-Length. A longer body can't be seen: HTTP::Client hands over
-    # only Content-Length bytes (DEBT.md). Network errors raise as Crystal
-    # raises them.
+    # only Content-Length bytes (DEBT.md). A connection closed before any
+    # reply raises Error: the request is sent once, never again behind our
+    # back. Network errors raise as Crystal raises them.
     def self.get(url : String, redirects : Int32 = 5) : Bytes?
       uri = URI.parse(url)
-      client = HTTP::Client.new(uri)
-      # No Accept-Encoding: gzip. Crystal would decompress such a reply and drop
-      # its Content-Length, so the length check couldn't run; the bytes are
-      # taken as sent.
-      client.compress = false
-      client.get(uri.request_target) do |response|
+      once(uri) do |response|
         if FOLLOWED.includes?(response.status_code) && redirects > 0 && (to = response.headers["Location"]?)
           return get(URI.parse(url).resolve(to).to_s, redirects - 1)
         end
@@ -52,8 +50,38 @@ module WasmRoot
         raise Error.new("got #{io.size} of #{length} bytes") unless io.size == length
         io.to_slice
       end
-    ensure
-      client.try(&.close)
+    end
+
+    # One GET of `uri` on a connection of its own, its reply yielded. Not
+    # HTTP::Client: when a connection closes before any reply, it sends the
+    # request again on a new one and says nothing, so a mirror's first
+    # failure couldn't be seen. The reply is read with HTTP::Client's own
+    # parser, without decompressing: no Accept-Encoding is sent, and the
+    # bytes are taken as sent, so the length check can run.
+    def self.once(uri : URI, &)
+      host = uri.host || raise Error.new("#{uri} names no host")
+      tls = case uri.scheme
+            when "https" then true
+            when "http"  then false
+            else              raise Error.new("#{uri}: only http and https are fetched")
+            end
+      port = uri.port || (tls ? 443 : 80)
+      socket = TCPSocket.new(host, port)
+      io = tls ? OpenSSL::SSL::Socket::Client.new(socket, OpenSSL::SSL::Context::Client.new, sync_close: true, hostname: host) : socket
+      begin
+        request = HTTP::Request.new("GET", uri.request_target)
+        request.headers["Host"] = uri.port ? "#{host}:#{port}" : host
+        request.headers["User-Agent"] = "crystal-robots wasm_root"
+        request.headers["Connection"] = "close"
+        request.to_io(io)
+        io.flush
+        HTTP::Client::Response.from_io?(io, decompress: false) do |response|
+          raise Error.new("the connection closed before any reply") unless response
+          yield response
+        end
+      ensure
+        io.close
+      end
     end
   end
 end

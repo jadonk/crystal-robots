@@ -20,16 +20,24 @@ private REPLIES = {
   "/moved-ok" => "HTTP/1.1 302 Found\r\nLocation: /whole\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
 }
 
+# How many connections the server has taken, for the hang-up case.
+private ACCEPTED = [0]
+
 private def with_server(&)
   server = TCPServer.new("127.0.0.1", 0)
   spawn do
     while client = server.accept?
+      ACCEPTED[0] += 1
       begin
         path = client.gets.to_s.split(' ')[1]? || "/"
         gzip_asked = false
         while (line = client.gets) && !line.chomp.empty?
           gzip_asked = true if line.downcase.starts_with?("accept-encoding:") && line.downcase.includes?("gzip")
         end
+        # /hangup closes without a word on its first connection, and would
+        # answer whole on a second, as a flaky mirror might.
+        next if path == "/hangup" && ACCEPTED[0] == 1
+        path = "/whole" if path == "/hangup"
         # /gzip answers like a real server: gzipped, with the compressed
         # length, when the client asks for gzip; else the plain bytes.
         if path == "/gzip" && gzip_asked
@@ -54,6 +62,13 @@ private def with_server(&)
 end
 
 describe WasmRoot::Fetch do
+  it "sends a request once: a connection closed before any reply is an error, not a quiet second try" do
+    ACCEPTED[0] = 0
+    with_server do |base|
+      expect_raises(WasmRoot::Fetch::Error, "the connection closed before any reply") { WasmRoot::Fetch.get("#{base}/hangup") }
+    end
+    ACCEPTED[0].should eq 1
+  end
   it "returns a whole file" do
     with_server { |base| WasmRoot::Fetch.get("#{base}/whole").not_nil!.to_a.should eq("hello".to_slice.to_a) }
   end
