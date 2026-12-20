@@ -14,6 +14,9 @@ DIFFERENTIAL = {
   puts 7 % 3
   puts -7 % 3
   puts 7 % -3
+  m = -2147483647 - 1
+  puts m // -1
+  puts m % -1
   puts (3 > 2) && (2 > 3)
   puts (3 > 2) || (2 > 3)
   puts 1 - 2 - 3 * 4 < 5

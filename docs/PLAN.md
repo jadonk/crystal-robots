@@ -103,8 +103,9 @@ the simulation. Pikchr stays for the static, printable frame and the
 teaching view; it cannot animate.
 
 Interpreter and WASM agree by construction on: floored division, division
-by zero stopping the robot with an error (as Crystal; until December 2026 it
-yielded 0, as CROBOTS), logical `&&`/`||` yielding 0/1 (and, since
+by zero being a runtime error (as Crystal; like any runtime error the robot
+restarts, and is out after Field::MAX_ERRORS; until December 2026 it yielded
+0, as CROBOTS), logical `&&`/`||` yielding 0/1 (and, since
 December 20, 2026 (check-in f9bf47c7f990e2399a0df3821bd0ee10dbb7474bee204af2261e6f4a9e9ec9f5), stopping early as in Crystal; both sides before that), implicit function return being the last expression
 statement executed with loops resetting it to 0. Strings are rejected by
 the WASM emitter (`puts "text"`), which the examples never use.

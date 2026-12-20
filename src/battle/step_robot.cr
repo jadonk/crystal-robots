@@ -931,6 +931,24 @@ module CrystalRobots::Battle
     StepCode.for(source).function_names[index]?
   end
 
+  # A compiled robot's error code (`error_code`, src/compiler/wasm_resumable.cr)
+  # as the interpreter's message. The browser and the specs both use this.
+  def self.compiled_error(source : String, code : Int32) : String
+    if code == Compiler::WASM_Emitter::DIVISION_BY_ZERO_CODE
+      Compiler::Interpreter::DIVISION_BY_ZERO
+    elsif code > 0
+      "call depth exceeded #{Compiler::Interpreter::MAX_CALL_DEPTH} in #{function_name(source, code - 1) || "unknown"}"
+    else
+      id, kind = (-code - 1).divmod(3)
+      name = identifier_name(source, id) || "unknown"
+      case kind
+      when 0 then "undefined variable or function #{name}"
+      when 1 then "undefined variable #{name}"
+      else        "#{name} expects #{function_arity(source, name)} arguments, got 0"
+      end
+    end
+  end
+
   # A robot's source, parsed and checked once and shared by every match
   # that runs it in this process, with each node's children, text, body
   # and call arguments computed once. Parsing allocates heavily (several

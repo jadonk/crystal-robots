@@ -293,23 +293,9 @@ module CrystalRobots::Browser
     @@compiled_fatal[slot] = message if slot < @@compiled_fatal.size
   end
 
-  # A compiled robot's error code (`error_code`, src/compiler/wasm_resumable.cr)
-  # as the interpreter's message.
+  # A compiled robot's error code as the interpreter's message.
   def compiled_error(source : String, code : Int32) : String
-    if code == CrystalRobots::Compiler::WASM_Emitter::DIVISION_BY_ZERO_CODE
-      CrystalRobots::Compiler::Interpreter::DIVISION_BY_ZERO
-    elsif code > 0
-      name = CrystalRobots::Battle.function_name(source, code - 1) || "unknown"
-      "call depth exceeded #{CrystalRobots::Compiler::Interpreter::MAX_CALL_DEPTH} in #{name}"
-    else
-      id, kind = (-code - 1).divmod(3)
-      name = CrystalRobots::Battle.identifier_name(source, id) || "unknown"
-      case kind
-      when 0 then "undefined variable or function #{name}"
-      when 1 then "undefined variable #{name}"
-      else        "#{name} expects #{CrystalRobots::Battle.function_arity(source, name)} arguments, got 0"
-      end
-    end
+    CrystalRobots::Battle.compiled_error(source, code)
   end
 
   def host(slot : Int32) : CrystalRobots::Battle::RobotHost

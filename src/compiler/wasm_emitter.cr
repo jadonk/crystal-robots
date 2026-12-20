@@ -10,8 +10,8 @@
 # - `run`, exported: initializes globals, executes the top-level statements
 #   and then the `main` body, returns 0.
 # - helper functions `floordiv` and `floormod` when the program divides, so
-#   `//` and `%` match the interpreter (floored) and return 0 on division
-#   by zero like CROBOTS.
+#   `//` and `%` match the interpreter (floored); dividing by zero traps
+#   (the resumable build reports it first, as a runtime error).
 # - one function per `def`: i32 parameters, one i32 result; the result is
 #   the value of the last expression statement executed, or `return`.
 #
@@ -445,18 +445,15 @@ module CrystalRobots::Compiler
       locals_decl(ctx.locals.size - params.size) + code
     end
 
-    # floordiv(a, b): b == 0 ? 0 : a / b rounded toward negative infinity.
+    # floordiv(a, b): a / b rounded toward negative infinity; zero_divisor
+    # when b == 0.
     private def floordiv_body : Bytes
       a, b, q = 0, 1, 2
-      # The resumable path also handles the one signed-division pair that
-      # WebAssembly traps on, while the interpreter wraps it to Int32::MIN.
-      guard = if @resumable
-                local_get(a) + const(Int32::MIN) + op(Opcodes::I32_eq) +
-                  local_get(b) + const(-1) + op(Opcodes::I32_eq) + op(Opcodes::I32_and) +
-                  op(Opcodes::If) + Bytes[BlockVoid] + const(Int32::MIN) + op(Opcodes::Return) + op(Opcodes::End)
-              else
-                Bytes[]
-              end
+      # The one signed-division pair WebAssembly traps on, MIN // -1, wraps to
+      # Int32::MIN, as the interpreter does.
+      guard = local_get(a) + const(Int32::MIN) + op(Opcodes::I32_eq) +
+              local_get(b) + const(-1) + op(Opcodes::I32_eq) + op(Opcodes::I32_and) +
+              op(Opcodes::If) + Bytes[BlockVoid] + const(Int32::MIN) + op(Opcodes::Return) + op(Opcodes::End)
       code = guard + local_get(b) + op(Opcodes::I32_eqz) + op(Opcodes::If) + Bytes[Valtype::I32.value] +
              zero_divisor +
              op(Opcodes::Else) +
@@ -471,7 +468,7 @@ module CrystalRobots::Compiler
       locals_decl(1) + code
     end
 
-    # floormod(a, b): b == 0 ? 0 : a - b * floordiv(a, b).
+    # floormod(a, b): a - b * floordiv(a, b); zero_divisor when b == 0.
     # What a zero divisor gives: a trap in the ordinary build (dividing by
     # zero stops the robot, as in Crystal); in the resumable build the caller
     # has already reported it (zero_check, wasm_resumable.cr), so 0 is unreached.
