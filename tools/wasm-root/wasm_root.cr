@@ -250,7 +250,7 @@ module WasmRoot
     # package and what it needs, not the whole list again. Versions Alpine
     # has moved are new files, so they are fetched and show in the diff.
     path = pins_path(arch, reader)
-    kept = Reuse.kept(File.exists?(path) ? File.read_lines(path) : [] of String)
+    kept = Reuse.kept((File.exists?(path) ? File.read_lines(path) : [] of String), REPOSITORIES)
     fetched = 0
     # Each repository's index, for the size of every file pin downloads
     # (ApkIndex, apkindex.cr): a cut or padded download is refused, not pinned.

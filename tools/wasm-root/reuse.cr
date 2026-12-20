@@ -2,15 +2,16 @@
 # again. A file of its own so spec/wasm_root_reuse_spec.cr can load it.
 module WasmRoot
   module Reuse
-    # A pin line as `pin` writes one: a SHA-256, two spaces, then the file
-    # under its repository.
-    LINE = /\A[0-9a-f]{64}  (main|community)\/[^\s\/]+\.apk\z/
-
-    # The pin lines of a list, by "repository/file"; comments, blank lines
-    # and lines not in LINE's shape are left out, so their files are fetched.
-    def self.kept(lines : Array(String)) : Hash(String, String)
+    # The pin lines of a list, by "repository/file". Only lines in the shape
+    # `pin` writes are kept: a SHA-256, two spaces, then a file under one of
+    # `repositories` (wasm_root's REPOSITORIES). Comments, blank lines and
+    # any other line are left out, so their files are fetched.
+    def self.kept(lines : Array(String), repositories : Array(String)) : Hash(String, String)
       lines.each_with_object({} of String => String) do |line, kept|
-        kept[line.split(2).last] = line if line.matches?(LINE)
+        sum, _, path = line.partition("  ")
+        repository, _, file = path.partition('/')
+        next unless sum.matches?(/\A[0-9a-f]{64}\z/) && repositories.includes?(repository) && file.matches?(/\A[^\s\/]+\.apk\z/)
+        kept[path] = line
       end
     end
 
