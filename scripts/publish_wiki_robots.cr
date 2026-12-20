@@ -30,7 +30,8 @@ end
 
 existing = fossil(["wiki", "list"] + at, capture: true).lines.map(&.strip).to_set
 folder = File.expand_path("../robots", __DIR__)
-robots = Dir.children(folder).select(&.ends_with?(".md")).sort
+# As the shell's robots/*.md did: no hidden files (a .draft.md stays unpublished).
+robots = Dir.children(folder).select { |name| name.ends_with?(".md") && !name.starts_with?(".") }.sort
 abort "no .md files in #{folder} to publish" if robots.empty?
 robots.each do |file|
   name = "robot/#{File.basename(file, ".md")}"
