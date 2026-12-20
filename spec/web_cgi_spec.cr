@@ -243,8 +243,9 @@ describe CrystalRobots::Web::CGI do
     run_cgi("oh", "/").should_not contain "<form"
     # a developer as Fossil gives it (its effective set includes i), and admin
     run_cgi("eoihv", "/battle", "GET", "r=counter&r=target&limit=300").should contain "# Battle"
-    # a literal v alone grants no i: FOSSIL_CAPABILITIES is already effective
-    run_cgi("v", "/battle", "GET", "r=counter&r=target&limit=300").should_not contain "# Battle"
+    # a literal v grants no i: FOSSIL_CAPABILITIES is already effective (with
+    # o, so the whole-app check passes and the battle's own check refuses)
+    run_cgi("ov", "/battle", "GET", "r=counter&r=target&limit=300").should contain "check-in permission (`i`)"
     run_cgi("a", "/battle", "GET", "r=counter&r=target&limit=300").should contain "# Battle"
   end
 
