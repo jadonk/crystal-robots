@@ -33,7 +33,9 @@ private def host_reply(home : String, repository : String, cursor : String) : St
 end
 
 describe "HOST_SQL run through fossil sql on a real repository" do
-  it "gives every name and page as uppercase hex, which the app's host reader reads back" do
+  # Crystal prints a pending test's name but not pending!'s reason: so the
+  # name carries it.
+  it "gives every name and page as uppercase hex, which the app's host reader reads back#{FOSSIL ? "" : " (pending: no fossil on PATH)"}" do
     pending!("no fossil on PATH") unless FOSSIL
     home = File.tempname("host-sql", nil)
     Dir.mkdir(home)
