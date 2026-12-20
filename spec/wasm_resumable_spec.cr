@@ -70,6 +70,24 @@ describe "resumable WASM" do
     runner.puts_out.should eq ["7", "14"]
   end
 
+  it "gives 0 for a function ending in an if or case that runs no branch, as the step runner does" do
+    source = "def test\n  7\n  if 0 > 1\n    9\n  end\nend\ndef test2\n  7\n  case 3\n  when 4\n    9\n  end\nend\nmain(\"S\") do\n  puts test\n  puts test2\n  sleep\nend\n"
+    entries = [{"S", source}, {"idle", "main(\"idle\") do\n while true\n  sleep\n end\nend\n"}]
+    native = CrystalRobots::Battle::Field.new(entries, seed: 1_u64, limit: 3000_i64, max_frames: 80)
+    compiled = CrystalRobots::Battle::Field.new(entries, seed: 1_u64, limit: 3000_i64, max_frames: 80)
+    install_compiled(compiled)
+    a = native.robots.first
+    b = compiled.robots.first
+    a.start_stepwise
+    b.start_stepwise
+    100.times do
+      a.step!
+      b.step!
+      b.cycles.should eq a.cycles
+      b.output.should eq a.output
+    end
+    a.output.first(2).should eq ["0", "0"]
+  end
   it "matches the interpreter after every charged unit where && and || stop early" do
     entries = [{"step", "def hit(n)\n  puts n\n  n\nend\nmain(\"S\") do\n  puts 0 && hit(1)\n  puts 2 && hit(3)\n  puts 4 || hit(5)\n  puts 0 || hit(6)\n  puts 0 && cannon(1, 2)\n  puts 1 || scan(3, 4)\n  puts 1 && scan(5, 6)\n  puts 6 ^ hit(3)\n  puts 0 ^ scan(7, 8)\n  sleep\nend\n"}]
     native = CrystalRobots::Battle::Field.new(entries, seed: 2_u64)

@@ -113,7 +113,8 @@ for (const blocked of [
     `${blocked.name} was not refused by the parser: ${JSON.stringify(refusal).slice(0, 200)}`);
   const modules = await prepareRobotModules(module, [blocked, target]);
   assert(modules[0] === null, `${blocked.name} compiled despite the refusal`);
-}const printer = { name: "printer", source: 'main("printer") do\n puts "hello"\n while true\n  sleep\n end\nend\n' };
+}
+const printer = { name: "printer", source: 'main("printer") do\n puts "hello"\n while true\n  sleep\n end\nend\n' };
 const fallbackModules = await prepareRobotModules(module, [printer, anchor]);
 assert(fallbackModules[0] === null && fallbackModules[1], "unsupported source did not fall back");
 const fallback = await battle(module, [printer, anchor], 1, 300, 300,

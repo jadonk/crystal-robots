@@ -542,6 +542,13 @@ module CrystalRobots::Compiler
 
     # ---- statements --------------------------------------------------------
 
+    # In a def, an if or case statement's value is its taken branch's last
+    # statement, or 0 when no branch runs (as the interpreter gives): the
+    # result starts at 0, and a branch that runs overwrites it.
+    private def reset_result(ctx : Ctx) : Bytes
+      ctx.in_def ? const(0) + local_set(ctx.ret) : Bytes[]
+    end
+
     private def statement(stmt : Int32, ctx : Ctx) : Bytes
       case @program[stmt].rule
       when :exprstmt
@@ -555,13 +562,13 @@ module CrystalRobots::Compiler
         exit = ctx.loops.last? || raise Unsupported.new("break outside of a loop")
         tick(cost.branch) + op(Opcodes::Br) + unsignedLEB128(ctx.depth - exit)
       when :if
-        if_statement(stmt, ctx)
+        reset_result(ctx) + if_statement(stmt, ctx)
       when :while
         loop_statement(stmt, ctx, true)
       when :until
         loop_statement(stmt, ctx, false)
       when :case
-        case_statement(stmt, ctx)
+        reset_result(ctx) + case_statement(stmt, ctx)
       when :global
         kids = @program.children(stmt)
         expression(kids[4], ctx) + global_set(@program.lexeme(kids[2]))

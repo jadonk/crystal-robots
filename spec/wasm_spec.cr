@@ -5,6 +5,9 @@ alias W = CrystalRobots::Compiler::WASM_Emitter
 
 # Robots that terminate, exercising every construct the emitter supports.
 DIFFERENTIAL = {
+  # A function whose last statement is an if or case that runs no branch
+  # gives 0, not the value of an earlier statement.
+  "if and case with no branch taken, last in a function" => "def test\n  7\n  if 0 > 1\n    9\n  end\nend\ndef test2\n  7\n  case 3\n  when 4\n    9\n  end\nend\ndef test3\n  7\n  if 1 > 0\n    x = 5\n    if 0 > 1\n      9\n    end\n  end\nend\nmain(\"S\") do\n  puts test\n  puts test2\n  puts test3\n  sleep\nend\n",
   # && and || stop early, as in Crystal: a right side with a side effect
   # (a print, a builtin) runs only when the left doesn't decide.
   "&& and || stopping early" => "def hit(n)\n  puts n\n  n\nend\nmain(\"S\") do\n  puts 0 && hit(1)\n  puts 2 && hit(3)\n  puts 4 || hit(5)\n  puts 0 || hit(6)\n  puts 0 && cannon(1, 2)\n  puts 1 || scan(3, 4)\n  puts 1 && scan(5, 6)\n  puts 6 ^ hit(3)\n  puts 0 ^ scan(7, 8)\n  sleep\nend\n",
