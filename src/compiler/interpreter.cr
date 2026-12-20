@@ -400,7 +400,16 @@ module CrystalRobots::Compiler
         value = 0 &- int(eval(@program.arg(i, 1)))
         tick(@costs.operator)
         value
-      when :mul, :add, :cmp, :eq, :and, :or
+      when :and, :or
+        # As Crystal: the right side runs only when the left doesn't decide.
+        # (^ shares the :or rule with ||, but always evaluates both sides.)
+        op = @program.type(@program.arg(i, 1))
+        left = eval(@program.arg(i, 0))
+        right = op != Type::XorOperator && binop(op, left, 0) == binop(op, left, 1) ? 0 : eval(@program.arg(i, 2))
+        value = binop(op, left, right)
+        tick(@costs.operator)
+        value
+      when :mul, :add, :cmp, :eq
         value = binop(@program.type(@program.arg(i, 1)), eval(@program.arg(i, 0)), eval(@program.arg(i, 2)))
         tick(@costs.operator)
         value

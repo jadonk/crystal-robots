@@ -216,7 +216,31 @@ module CrystalRobots::Compiler
         line, col = p.location(bad)
         return Error.new("Cannot reduce #{p.type(bad).glyph} (#{p.type(bad)}) in #{p}", line, col)
       end
-      check_globals(p)
+      check_short_cut(p) || check_globals(p)
+    end
+
+    # && and || stop early, so an assignment on their right side may not run;
+    # the engines then disagree on the variable (an error in the interpreter
+    # and the step-by-step web-assembly build, but 0 in the ordinary
+    # web-assembly build, which sets every variable up in advance).
+    # So it's refused, with a way to write it that runs the same everywhere.
+    def self.check_short_cut(p : Program) : Error?
+      p.ast.each_with_index do |n, i|
+        next unless {:and, :or}.includes?(n.rule)
+        next if p.type(p.children(i)[1]) == Type::XorOperator
+        right = p.children(i)[2]
+        if (bad = subtree(p, right).find { |k| {:assign, :opassign}.includes?(p.node(k).rule) })
+          line, col = p.line_col(leaves(p, bad).first.try { |k| p.node(k).start } || 0)
+          return Error.new("an assignment on the right of && or || runs only sometimes, and the robot engines would then disagree about the variable; put it on its own line", line, col)
+        end
+      end
+      nil
+    end
+
+    # Node `i` and every node under it.
+    private def self.subtree(p : Program, i : Int32) : Array(Int32)
+      return [i] if p.node(i).level == 0
+      [i] + p.children(i).flat_map { |k| subtree(p, k) }
     end
 
     # Each `Globals.name` must be a plain read or write of a global the program

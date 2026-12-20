@@ -529,6 +529,33 @@ describe CrystalRobots do
         C::Parser.new("global(x, 0)\ndef outer(x)\n  def inner\n    Globals.x = 1\n  end\nend\n").program.parsed?.should be_true
         C::Parser.new("global(count, 0)\ndef f(n)\n  Globals.count = n\nend\nputs Globals.count\n").program.parsed?.should be_true
       end
+      it "stops && and || early, as Crystal does, so the right side's effects happen only when needed" do
+        C::Interpreter.puts_clear
+        C.interpret("def hit(n)\n  puts n\n  n\nend\nputs 0 && hit(1)\nputs 2 && hit(3)\nputs 4 || hit(5)\nputs 0 || hit(6)\n")
+        # hit(1) and hit(5) never run; hit(3) and hit(6) print before their line
+        C::Interpreter.puts_out.should eq "0\n3\n1\n1\n6\n1"
+        # the skipped side costs nothing: fetch 0, operator, store, statement
+        p = C::Parser.new("def hit(n)\n  n\nend\nx = 0 && hit(1)").program
+        i = C::Interpreter.new(p, C::NullHost.new)
+        i.run
+        i.steps.should eq 4
+      end
+
+      it "evaluates both sides of ^ before using them, as before" do
+        C::Interpreter.puts_clear
+        expect_raises(C::Interpreter::RuntimeError) { C.interpret("def hit(n)\n  puts n\n  n\nend\nputs \"bad\" ^ hit(3)\n") }
+        # hit ran (printed 3) before the string operand was refused
+        C::Interpreter.puts_out.should eq "3"
+      end
+
+      it "refuses an assignment on the right of && or ||, which may not run" do
+        ["x = 0\ny = 0 && (x = 7)\n", "x = 0\ny = 1 || (x += 1)\n"].each do |src|
+          expect_raises(C::Parser::Error, "an assignment on the right of && or || runs only sometimes, and the robot engines would then disagree about the variable; put it on its own line at 2:") { C::Parser.new(src) }
+        end
+        # on the left it always runs, and ^ evaluates both sides
+        C::Parser.new("x = 0\ny = (x = 7) && 1\nz = 6 ^ (x = 3)\n").program.parsed?.should be_true
+      end
+
       it "charges cycles like the CROBOTS virtual machine" do
         # x = 1 + 2 : fetch, fetch, operator, store, statement = 5
         p = C::Parser.new("x = 1 + 2").program

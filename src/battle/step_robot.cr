@@ -80,6 +80,7 @@ module CrystalRobots::Battle
     PushInt    # a: the value
     Neg        # operand on @vals
     Binop      # node: the operator expression; operands on @vals
+    ShortRight # node: && or ||; left on @vals: push 0 in place of the right, or evaluate it
     Assign     # node: the assignment; value on @vals
     DoAssign   # node: the assignment; value on @vals
     OpAssign   # node: the assignment; left and right on @vals
@@ -353,6 +354,14 @@ module CrystalRobots::Battle
           if (iv = int(pop_value))
             push(Op::PushInt, 0, 0 &- iv)
             charge(@step_costs.operator)
+          end
+        in .short_right?
+          left = @vals.last.not_nil!
+          op = program.type(kids(node)[1])
+          if binop(op, left, 0) == binop(op, left, 1)
+            @vals << 0
+          else
+            push(Op::Eval, kids(node)[2])
           end
         in .binop?
           right = pop_value
@@ -679,10 +688,16 @@ module CrystalRobots::Battle
       when :neg
         push(Op::Neg)
         push(Op::Eval, kids(i)[1])
-      when :mul, :add, :cmp, :eq, :and, :or
+      when :and, :or, :mul, :add, :cmp, :eq
+        # && and || as Crystal: the right side runs only when the left doesn't
+        # decide. (^ shares the :or rule with ||, but evaluates both sides.)
         k = kids(i)
         push(Op::Binop, i)
-        push(Op::Eval, k[2])
+        if {:and, :or}.includes?(program.node(i).rule) && program.type(k[1]) != Type::XorOperator
+          push(Op::ShortRight, i)
+        else
+          push(Op::Eval, k[2])
+        end
         push(Op::Eval, k[0])
       when :assign
         push(Op::Assign, i)
