@@ -44,7 +44,8 @@
 #   crystal build tools/wasm-root/wasm_root.cr -o wasm_root
 #   ./wasm_root make $HOME/reader-root --reader
 #   crystal run tools/try_it/try_it.cr -- --only ID \
-#     --root $HOME/reader-root --browser-root $HOME/reader-root
+#     --root $HOME/reader-root --browser-root $HOME/reader-root \
+#     --work $HOME/try-it-work
 #
 # The gate's own root (wasm_root make without --reader) has no curl or
 # Chromium, so there those blocks report CAN'T RUN.

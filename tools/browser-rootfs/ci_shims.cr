@@ -89,7 +89,7 @@ module CiShims
     abort(usage) if args.any?(&.starts_with?("--"))
     case args.first?
     when "make"
-      abort(usage) unless root_option.nil? && args.size == 2
+      abort(usage) unless root_option.nil? && args.size == 2 && !args[1].empty?
       root = Path[args[1]].expand
       BrowserRootfs.make(root)
       BrowserRootfs.run!(BrowserRootfs.enter(root, ["apk", "add", "--no-cache"] + PACKAGES))
@@ -98,7 +98,7 @@ module CiShims
       BrowserRootfs.run!(BrowserRootfs.enter(root, ["wasm-ld", "--version"]))
       BrowserRootfs.run!(BrowserRootfs.enter(root, ["crystal", "--version"]))
     when "link"
-      abort(usage) unless args.size == 2
+      abort(usage) unless args.size == 2 && !args[1].empty?
       dir = Path[args[1]].expand
       root = root_option || abort("ci_shims link: --root ROOTFS is needed\n#{usage}")
       me = Process.executable_path || abort("ci_shims: can't find my own path")
