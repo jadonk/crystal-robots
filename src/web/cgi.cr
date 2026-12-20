@@ -241,7 +241,9 @@ module CrystalRobots::Web
         # A number, or text holding one: Stone gives every SQL cell as text.
         bytes = cells[2].as_i64? || cells[2].as_s?.try(&.to_i64?) || return QueryError.new("the host's saved-robot reply has #{name}'s size as #{cells[2].to_json}, not a whole number")
         artifact = cells[1]
-        next {name, nil.as(String | QueryError | Nil), bytes, name_hex.upcase} if artifact.raw.nil?
+        # SQLite's hex(NULL) is '': content the repository doesn't have comes
+        # back empty, like an over-size row's NULL.
+        next {name, nil.as(String | QueryError | Nil), bytes, name_hex.upcase} if artifact.raw.nil? || artifact.as_s? == ""
         artifact_hex = artifact.as_s? || return QueryError.new("the host's saved-robot reply has #{name}'s artifact as #{artifact.to_json[0, 80]}, not hex text")
         decoded = artifact_hex.hexbytes?
         {name, (decoded ? String.new(decoded) : QueryError.new("its artifact came back as text that isn't hex")).as(String | QueryError | Nil), bytes, name_hex.upcase}
@@ -381,7 +383,11 @@ module CrystalRobots::Web
       end
       # Fossil ends the payload with a newline: anything else there means
       # the size is wrong, including a W 0 that has text after it.
-      unless size < artifact.bytesize - start && artifact.byte_at(start + size) == '\n'.ord
+      # After that newline only the Z card may follow (W is a wiki
+      # artifact's last card before Z), or the artifact ends.
+      rest = start + size + 1
+      unless size < artifact.bytesize - start && artifact.byte_at(start + size) == '\n'.ord &&
+             (rest == artifact.bytesize || artifact.byte_slice(rest, 2) == "Z ")
         return QueryError.new("its W card says #{size} bytes, but its text doesn't end there")
       end
       return nil if size == 0

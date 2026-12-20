@@ -87,7 +87,7 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
     rows = [
       row("robot/big", nil, (MAX + 5).to_i64),
       row("robot/gone", artifact("robot/gone", "")),
-      row("robot/lost", nil, 100_i64),
+      row("robot/lost", "", 100_i64), # hex(NULL) is '' in SQLite
       row("robots-list", artifact("robots-list", page("x"))),
       row("robot/kept", artifact("robot/kept", page("# kept"))),
     ]
@@ -156,6 +156,8 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
       "W 1\né\n"                 => "its W card says 1 bytes, but its text doesn't end there",
       "W 2\nhello\nZ abc\n"      => "its W card says 2 bytes, but its text doesn't end there",
       "W 0\nhello\nZ abc\n"      => "its W card says 0 bytes, but its text doesn't end there",
+      "W 0\n\nhello\nZ abc\n"    => "its W card says 0 bytes, but its text doesn't end there",
+      "W 3\nabc\ndef\nZ abc\n"   => "its W card says 3 bytes, but its text doesn't end there",
     }
     cases.each do |bad, why|
       rows = [wire(row("robot/a", bad)), wire(row("robot/a", artifact("robot/a", page("# older")))), wire(row("robot/good", good))]
