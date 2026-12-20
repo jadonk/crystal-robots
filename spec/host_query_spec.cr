@@ -71,9 +71,21 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
     ]
     log = IO::Memory.new
     CrystalRobots::Web::WikiRobots.from_host(host(rows), log: log).pages.keys.should eq(["kept"])
-    log.to_s.should eq("crystal-robots: saved robots: skipped, as over #{MAX} bytes: robot/big (#{MAX + 5} bytes)\n")
+    log.to_s.should eq("crystal-robots: saved robots: skipped robot/big (#{MAX + 5} bytes, over #{MAX})\n")
   end
 
+  it "logs a page whose content the repository doesn't have, rather than drop it silently" do
+    log = IO::Memory.new
+    CrystalRobots::Web::WikiRobots.from_host(host([row("robot/lost", nil, 100_i64), row("robot/kept", artifact("robot/kept", page("# kept")))]), log: log).pages.keys.should eq(["kept"])
+    log.to_s.should eq("crystal-robots: saved robots: skipped robot/lost (no content)\n")
+  end
+
+  it "takes a size given as text, as Stone gives every SQL cell" do
+    text = page("# texty")
+    a = artifact("robot/texty", text)
+    stub = answer({"rows" => [["robot/texty", a, a.bytesize.to_s]]}.to_json)
+    CrystalRobots::Web::WikiRobots.from_host(stub).pages["texty"].should eq(text)
+  end
   it "settles a tie on the latest time as natively: the first live row, newest first" do
     newer_deleted = [row("robot/twin", artifact("robot/twin", "")), row("robot/twin", artifact("robot/twin", page("# live")))]
     CrystalRobots::Web::WikiRobots.from_host(host(newer_deleted)).pages["twin"].should contain("# live")
@@ -111,7 +123,8 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
       %({"rows":["robot/a"]})                                 => "the host's saved-robot reply has a row that isn't a list",
       %({"rows":[["robot/a","x"]]})                           => "the host's saved-robot reply has a row of 2 cells, not 3",
       %({"rows":[[1,"x",1]]})                                 => "the host's saved-robot reply has a row with no name",
-      %({"rows":[["robot/a","x","1"]]})                       => %(the host's saved-robot reply has robot/a's size as "1", not a whole number),
+      %({"rows":[["robot/a","x","big"]]})                     => %(the host's saved-robot reply has robot/a's size as "big", not a whole number),
+      %({"rows":[["robot/a","D 1\\nW abc",9]]})               => "robot/a: its W card ends the artifact, with no text after it",
       %({"rows":[["robot/a",{"base64":"eA=="},1]]})           => %(the host's saved-robot reply has robot/a's artifact as {"base64":"eA=="}, not text),
       %({"rows":[["robot/a","W 9999999999999999999\\nx",9]]}) => "robot/a: its W card's size 9999999999999999999 isn't a size",
       %({"rows":[["robot/a","W 2147483647\\nx",9]]})          => "robot/a: its W card says 2147483647 bytes, but 1 follow",

@@ -121,7 +121,7 @@ module CrystalRobots::Web
       result = host_pages(call)
       unless result.is_a?(QueryError)
         pages, skipped = result
-        log.puts "crystal-robots: saved robots: skipped, as over #{HOST_ARTIFACT_MAX} bytes: #{skipped.join(", ")}" unless skipped.empty?
+        log.puts "crystal-robots: saved robots: skipped #{skipped.join(", ")}" unless skipped.empty?
         return new(pages)
       end
       log.puts "crystal-robots: saved robots: #{result.message}"
@@ -130,8 +130,8 @@ module CrystalRobots::Web
       failed(page_text(result.message, paths))
     end
 
-    # The pages read, and "NAME (BYTES bytes)" for each artifact skipped as
-    # over HOST_ARTIFACT_MAX; or why the read failed.
+    # The pages read, and an entry for each artifact skipped (over
+    # HOST_ARTIFACT_MAX, or no content); or why the read failed.
     def self.host_pages(call : Proc(String, Array(String), String?)) : {Hash(String, String), Array(String)} | QueryError
       pages = {} of String => String
       skipped = [] of String
@@ -153,8 +153,10 @@ module CrystalRobots::Web
           previous = name
           next if settled.includes?(name) || !name.starts_with?(PREFIX)
           unless artifact
-            entry = "#{name} (#{bytes} bytes)"
-            skipped << entry if bytes > HOST_ARTIFACT_MAX && !skipped.includes?(entry)
+            # Over HOST_ARTIFACT_MAX (HOST_SQL gives it no text), or content
+            # the repository doesn't have: either way, logged.
+            entry = bytes > HOST_ARTIFACT_MAX ? "#{name} (#{bytes} bytes, over #{HOST_ARTIFACT_MAX})" : "#{name} (no content)"
+            skipped << entry unless skipped.includes?(entry)
             next
           end
           page = wiki_text(artifact)
@@ -192,7 +194,8 @@ module CrystalRobots::Web
         cells = row.as_a? || return QueryError.new("the host's saved-robot reply has a row that isn't a list")
         return QueryError.new("the host's saved-robot reply has a row of #{cells.size} cells, not 3") unless cells.size == 3
         name = cells[0].as_s? || return QueryError.new("the host's saved-robot reply has a row with no name")
-        bytes = cells[2].as_i64? || return QueryError.new("the host's saved-robot reply has #{name}'s size as #{cells[2].to_json}, not a whole number")
+        # A number, or text holding one: Stone gives every SQL cell as text.
+        bytes = cells[2].as_i64? || cells[2].as_s?.try(&.to_i64?) || return QueryError.new("the host's saved-robot reply has #{name}'s size as #{cells[2].to_json}, not a whole number")
         artifact = cells[1]
         next {name, nil.as(String?), bytes} if artifact.raw.nil?
         text = artifact.as_s? || return QueryError.new("the host's saved-robot reply has #{name}'s artifact as #{artifact.to_json}, not text")
@@ -296,8 +299,9 @@ module CrystalRobots::Web
     # a QueryError when the card's byte count can't be read or runs past the
     # artifact. Never raises: on wasm32 a raise traps.
     def self.wiki_text(artifact : String) : String | QueryError | Nil
-      m = artifact.match(/^W ([^\n]*)\n/m)
+      m = artifact.match(/^W ([^\n]*)(\n|\z)/m)
       return nil unless m
+      return QueryError.new("its W card ends the artifact, with no text after it") if m[2].empty?
       size = m[1].to_i?
       return QueryError.new("its W card's size #{m[1]} isn't a size") unless size
       return nil if size == 0
