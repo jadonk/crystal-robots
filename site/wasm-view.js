@@ -2,7 +2,7 @@
 // absolute byte offsets in the module; unfamiliar instructions stay visible.
 const sectionNames = ["custom", "type", "import", "function", "table", "memory", "global", "export", "start", "element", "code", "data"];
 const opNames = new Map(Object.entries({
-  0x02: "block", 0x03: "loop", 0x04: "if", 0x05: "else", 0x0b: "end",
+  0x00: "unreachable", 0x02: "block", 0x03: "loop", 0x04: "if", 0x05: "else", 0x0b: "end",
   0x0c: "br", 0x0d: "br_if", 0x0e: "br_table", 0x0f: "return", 0x10: "call", 0x1a: "drop",
   0x20: "local.get", 0x21: "local.set", 0x22: "local.tee",
   0x23: "global.get", 0x24: "global.set", 0x28: "i32.load", 0x36: "i32.store", 0x41: "i32.const",

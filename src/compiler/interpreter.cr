@@ -94,6 +94,9 @@ module CrystalRobots::Compiler
   end
 
   class Interpreter
+    # The message every engine gives when a robot divides by zero.
+    DIVISION_BY_ZERO = "division by zero"
+
     class RuntimeError < Exception
     end
 
@@ -520,10 +523,13 @@ module CrystalRobots::Compiler
       when Type::SubOperator then a &- b
       when Type::MulOperator then a &* b
       when Type::FloorDivOperator, Type::DivOperator
-        # CROBOTS returns 0 on division by zero; MIN // -1 wraps like the ops above
-        b == 0 ? 0 : (b == -1 ? 0 &- a : a // b)
+        # As Crystal: dividing by zero stops the robot (CROBOTS gave 0).
+        # MIN // -1 still wraps like the ops above.
+        raise RuntimeError.new(DIVISION_BY_ZERO) if b == 0
+        b == -1 ? 0 &- a : a // b
       when Type::ModOperator
-        b == 0 || b == -1 ? 0 : a % b
+        raise RuntimeError.new(DIVISION_BY_ZERO) if b == 0
+        b == -1 ? 0 : a % b
       when Type::EqOperator  then a == b ? 1 : 0
       when Type::NeOperator  then a != b ? 1 : 0
       when Type::LtOperator  then a < b ? 1 : 0

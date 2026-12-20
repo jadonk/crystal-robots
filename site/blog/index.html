@@ -1231,6 +1231,7 @@ exit=2</code></pre>
 <ul>
 <li><code>Battle::Field</code> takes robots as <code>{name, source}</code> pairs and runs them on fibers itself; the separate <code>Match</code> class is gone.</li>
 <li>The command line's match output reports cycles and a wins/ties table, and the engine has grown the CROBOTS behaviors the early robots lean on (dividing by zero gives zero, for one), so the same three robots from C.6 now produce a winner every time.</li>
+<li class="later"><em>Later:</em> on December 20, 2026, dividing by zero became an error, as in Crystal: like any error, the robot’s program starts again, and after ten errors the robot is out. None of the example fights measured (20 seeds of each line-up) divided by zero, so none of them changed.</li>
 <li>The test suite is the shipping one: fewer, broader specs (99 here, against 172 at W.6), including building the example robots as native programs.</li>
 </ul>
 <section class="commit" id="c-catch-up-adopt-the-shipping-implementati">
