@@ -133,7 +133,7 @@ describe "resumable WASM" do
 
   # Dividing by zero is a runtime error, as in Crystal; like any runtime
   # error in a fight, the robot's program starts again (CROBOTS), and after
-  # Field::MAX_ERRORS errors the robot is out. Each operator separately, and
+  # Battle::Robot::MAX_ERRORS errors the robot is out. Each operator separately, and
   # the MIN // -1 pair, which wraps.
   {
     "/ 0"       => "main(\"zero\") do\n puts 7\n puts 4 / 0\nend\n",
