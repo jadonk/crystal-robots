@@ -83,7 +83,7 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
     CrystalRobots::Web::WikiRobots.from_host(host([row("robot/uni", artifact("robot/uni", text))])).pages["uni"].should eq(text)
   end
 
-  it "skips a deleted page and names outside robot/, and logs a page too large to read or without content" do
+  it "skips a deleted page and names outside robot/, logs a page too large to read, and counts one the repository has lost" do
     rows = [
       row("robot/big", nil, (MAX + 5).to_i64),
       row("robot/gone", artifact("robot/gone", "")),
@@ -92,8 +92,10 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
       row("robot/kept", artifact("robot/kept", page("# kept"))),
     ]
     log = IO::Memory.new
-    CrystalRobots::Web::WikiRobots.from_host(host(rows), log: log).pages.keys.should eq(["kept"])
-    log.to_s.should eq("crystal-robots: saved robots: skipped robot/big (#{MAX + 5} bytes, over #{MAX}), robot/lost (no content)\n")
+    robots = CrystalRobots::Web::WikiRobots.from_host(host(rows), log: log)
+    robots.pages.keys.should eq(["kept"])
+    robots.unreadable.should eq(["robot/lost (the repository has no copy of it)"])
+    log.to_s.lines.first.should eq("crystal-robots: saved robots: skipped robot/big (#{MAX + 5} bytes, over #{MAX})")
   end
 
   it "settles a tie on the latest time as natively: the first live row, newest first" do

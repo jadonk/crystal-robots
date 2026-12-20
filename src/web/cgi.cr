@@ -148,7 +148,7 @@ module CrystalRobots::Web
       failed(page_text(result.message, paths))
     end
 
-    # The pages read, an entry for each artifact skipped (over
+    # HOST_ARTIFACT_MAX), and "NAME (why)" for each page
     # HOST_ARTIFACT_MAX, or no content), and "NAME (why)" for each page
     # that came back but couldn't be read; or why the read failed.
     def self.host_pages(call : Proc(String, Array(String), String?)) : {Hash(String, String), Array(String), Array(String)} | QueryError
@@ -186,9 +186,8 @@ module CrystalRobots::Web
             next
           end
           unless artifact
-            # Over HOST_ARTIFACT_MAX (HOST_SQL gives it no text), or content
-            # the repository doesn't have: either way, logged.
-            entry = bytes > HOST_ARTIFACT_MAX ? "#{name} (#{bytes} bytes, over #{HOST_ARTIFACT_MAX})" : "#{name} (no content)"
+            # Over HOST_ARTIFACT_MAX: HOST_SQL gives it no text. Logged.
+            entry = "#{name} (#{bytes} bytes, over #{HOST_ARTIFACT_MAX})"
             skipped << entry unless skipped.includes?(entry)
             settled << name # its newest version is skipped, not replaced by an older one
             next
@@ -241,10 +240,14 @@ module CrystalRobots::Web
         # A number, or text holding one: Stone gives every SQL cell as text.
         bytes = cells[2].as_i64? || cells[2].as_s?.try(&.to_i64?) || return QueryError.new("the host's saved-robot reply has #{name}'s size as #{cells[2].to_json}, not a whole number")
         artifact = cells[1]
-        # SQLite's hex(NULL) is '': content the repository doesn't have comes
-        # back empty though its size isn't 0, like an over-size row's NULL. An
+        # No text for a page over HOST_ARTIFACT_MAX is HOST_SQL's own choice:
+        # skipped, and logged. Under it, no text (SQLite's hex(NULL) is '')
+        # means the repository has lost the page's content: unreadable. An
         # artifact that is really empty (size 0) is read, and counted unreadable.
-        next {name, nil.as(String | QueryError | Nil), bytes, name_hex.upcase} if artifact.raw.nil? || (artifact.as_s? == "" && bytes > 0)
+        if artifact.raw.nil? || (artifact.as_s? == "" && bytes > 0)
+          next {name, nil.as(String | QueryError | Nil), bytes, name_hex.upcase} if bytes > HOST_ARTIFACT_MAX
+          next {name, QueryError.new("the repository has no copy of it").as(String | QueryError | Nil), bytes, name_hex.upcase}
+        end
         artifact_hex = artifact.as_s? || return QueryError.new("the host's saved-robot reply has #{name}'s artifact as #{artifact.to_json[0, 80]}, not hex text")
         decoded = artifact_hex.hexbytes?
         read = if !decoded
