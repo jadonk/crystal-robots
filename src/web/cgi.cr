@@ -298,6 +298,34 @@ module CrystalRobots::Web
       path
     end
 
+    # The nearest of up to 8 ancestors, from `pid` up, whose program is
+    # fossil, by /proc/PID/exe; and what couldn't be read on the way
+    # ("/proc/PID/exe: REASON"), so a failed read isn't reported as "no
+    # fossil" with its cause lost. `readlink` and `read` are File.readlink and
+    # File.read, given so specs can stage a failure.
+    def self.ancestor_fossil(pid : String, readlink : Proc(String, String), read : Proc(String, String)) : {String?, Array(String)}
+      unread = [] of String
+      8.times do
+        break if pid == "0" || pid == "1"
+        exe = begin
+          readlink.call("/proc/#{pid}/exe").rchop(" (deleted)")
+        rescue e : File::Error
+          unread << "/proc/#{pid}/exe: #{e.message}"
+          ""
+        end
+        return {exe, unread} if File.basename(exe) == "fossil"
+        parent = begin
+          read.call("/proc/#{pid}/stat").split(") ").last.split(' ')[1]?
+        rescue e : File::Error
+          unread << "/proc/#{pid}/stat: #{e.message}"
+          nil
+        end
+        break unless parent
+        pid = parent
+      end
+      {nil, unread}
+    end
+
     # The fossil serving this request, by its full path. OCX's app page
     # gives the program no PATH, so `fossil` alone may not be found. The
     # nearest ancestor process that is fossil (the parent under Fossil's
@@ -307,14 +335,11 @@ module CrystalRobots::Web
     # and how, so the read is never quietly served by another fossil (How we
     # build §5).
     def self.fossil_program(log : IO = STDERR) : String
+      unread = [] of String
       {% if flag?(:linux) %}
-        pid = LibC.getppid.to_s
-        8.times do
-          break if pid == "0" || pid == "1"
-          exe = (File.readlink("/proc/#{pid}/exe") rescue "").rchop(" (deleted)")
-          return exe if File.basename(exe) == "fossil"
-          pid = (File.read("/proc/#{pid}/stat").split(") ").last.split(' ')[1]? rescue nil) || break
-        end
+        found, unread = ancestor_fossil(LibC.getppid.to_s,
+          ->(path : String) { File.readlink(path) }, ->(path : String) { File.read(path) })
+        return found if found
       {% end %}
       chosen, how = if found = Process.find_executable("fossil")
                       {found, "from PATH"}
@@ -323,7 +348,8 @@ module CrystalRobots::Web
                     else
                       {"fossil", "the bare name; none found"}
                     end
-      log.puts "crystal-robots: saved robots: no fossil among this process's ancestors; using #{chosen} (#{how})"
+      note = unread.empty? ? "" : "; couldn't read #{unread.join(", ")}"
+      log.puts "crystal-robots: saved robots: no fossil among this process's ancestors#{note}; using #{chosen} (#{how})"
       chosen
     end
   end

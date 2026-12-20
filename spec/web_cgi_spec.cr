@@ -901,6 +901,32 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     log.to_s.should start_with("crystal-robots: saved robots: no fossil among this process's ancestors; using #{chosen} (")
   end
 
+  it "finds a fossil ancestor past one it can't read, and reports a read that stops the walk" do
+    readlink = ->(path : String) do
+      case path
+      when "/proc/100/exe" then raise File::AccessDeniedError.new("Permission denied", file: path)
+      when "/proc/50/exe"  then "/usr/bin/fossil"
+      else                      "/bin/sh"
+      end
+    end
+    stat = ->(path : String) do
+      case path
+      when "/proc/100/stat" then "100 (crystal-robots) S 50 1 1"
+      when "/proc/7/stat"   then raise File::AccessDeniedError.new("Permission denied", file: path)
+      else                       "1 (init) S 0 0 0"
+      end
+    end
+    found, unread = CrystalRobots::Web::WikiRobots.ancestor_fossil("100", readlink, stat)
+    found.should eq("/usr/bin/fossil")
+    unread.size.should eq(1)
+    unread.first.should start_with("/proc/100/exe: ")
+    # A stat that can't be read ends the walk, and says so.
+    found, unread = CrystalRobots::Web::WikiRobots.ancestor_fossil("7", readlink, stat)
+    found.should be_nil
+    unread.size.should eq(1)
+    unread.first.should start_with("/proc/7/stat: ")
+  end
+
   it "refuses a home folder it can't make, naming the folder" do
     missing = File.join(File.tempname("fossil-home", nil), "home")
     refusal = CrystalRobots::Web::WikiRobots.private_dir(missing)
