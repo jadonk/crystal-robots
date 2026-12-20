@@ -220,8 +220,9 @@ module CrystalRobots::Compiler
     end
 
     # && and || stop early, so an assignment on their right side may not run;
-    # the engines then disagree on the variable (an error in the interpreter,
-    # 0 in the web-assembly builds, which set every variable up in advance).
+    # the engines then disagree on the variable (an error in the interpreter
+    # and the step-by-step web-assembly build, but 0 in the ordinary
+    # web-assembly build, which sets every variable up in advance).
     # So it's refused, with a way to write it that runs the same everywhere.
     def self.check_short_cut(p : Program) : Error?
       p.ast.each_with_index do |n, i|
