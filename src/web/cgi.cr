@@ -1189,7 +1189,7 @@ module CrystalRobots::Web
 
     # Shown wherever a saved fight can be replayed: the one change to how
     # robots run that makes an old link give a different fight.
-    SHORT_CUT_NOTE = "Fights saved before late December 2026 may replay differently: since then `&&` and `||` stop early, as in Crystal, so a robot's right-hand side runs only when needed."
+    SHORT_CUT_NOTE = "Fights saved before December 20, 2026 (check-in f9bf47c7f9) may replay differently: since then `&&` and `||` stop early, as in Crystal, so a robot's right-hand side runs only when needed."
 
     WEB_CYCLE_LIMIT =  60_000_i64 # about three minutes of replay at the default pace
     WEB_CYCLE_MAX   = 500_000_i64

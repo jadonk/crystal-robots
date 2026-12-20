@@ -1,6 +1,6 @@
 # Fights that changed when && and || began stopping early
 
-In late December 2026, `&&` and `||` changed to stop early, as in Crystal: the right side runs only when the left doesn't decide the answer, and a skipped side costs no cycles. Fights that evaluate `&&` or `||` now take different cycles, and some end differently. This is the record of every example-robot fight that changed: each line-up below, run for seeds 1 to 20 with the default limit, by the command-line program built just before and just after the change.
+On December 20, 2026 (check-in f9bf47c7f990e2399a0df3821bd0ee10dbb7474bee204af2261e6f4a9e9ec9f5), `&&` and `||` changed to stop early, as in Crystal: the right side runs only when the left doesn't decide the answer, and a skipped side costs no cycles. Fights that evaluate `&&` or `||` now take different cycles, and some end differently. This is the record of every example-robot fight that changed: each line-up below, run for seeds 1 to 20 with the default limit, by the command-line program built just before and just after the change.
 
 A fight saved before the change (a battle or tournament link) may replay differently now. The battle and tournament pages say so.
 
