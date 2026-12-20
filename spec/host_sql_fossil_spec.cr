@@ -51,7 +51,12 @@ describe "HOST_SQL run through fossil sql on a real repository" do
       # back can't hide behind a tie.
       first = fossil!(home, ["sql", "--readonly", "-R", repository,
                              "SELECT strftime('%Y-%m-%dT%H:%M:%f', max(x.mtime)) FROM tag t JOIN tagxref x ON x.tagid = t.tagid WHERE t.tagname = 'wiki-robot/beta'"]).strip.delete('\'')
+      first.should match(/\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\z/)
+      # A clock a second or more behind the first version's date is a fault to
+      # report, not to wait out.
+      deadline = Time.monotonic + 1.second
       until Time.utc.to_s("%Y-%m-%dT%H:%M:%S.%L") > first
+        fail "the clock hasn't passed beta's first version, #{first}, after a second" if Time.monotonic > deadline
         sleep 1.millisecond
       end
       File.write(File.join(home, "page.md"), "beta, newest\n")
