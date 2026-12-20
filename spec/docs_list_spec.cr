@@ -43,10 +43,10 @@ describe "CrystalRobots::Web::Docs.list" do
     ok, said = compile_with({"index.html" => "x", "embedded-files.txt" => "\n"})
     ok.should be_false
     said.should contain("docs-api/embedded-files.txt lists no pages")
-    ok, _ = compile_with({"index.html" => "x", "embedded-files.txt" => "index.html\n"})
-    ok.should be_true
-    ok, _ = compile_with(nil)
-    ok.should be_true
+    ok, said = compile_with({"index.html" => "x", "embedded-files.txt" => "index.html\n"})
+    fail "a listed page didn't build:\n#{said}" unless ok
+    ok, said = compile_with(nil)
+    fail "no docs-api didn't build:\n#{said}" unless ok
   end
 
   it "fails on a folder it can't read, rather than listing part of the docs" do
