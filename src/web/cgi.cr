@@ -115,7 +115,7 @@ module CrystalRobots::Web
                         "FROM tag t JOIN tagxref x ON x.tagid = t.tagid JOIN blob b ON b.rid = x.rid " \
                         "WHERE t.tagname GLOB 'wiki-robot/*' " \
                         "AND x.mtime = (SELECT max(y.mtime) FROM tagxref y WHERE y.tagid = x.tagid) " \
-                        "AND substr(t.tagname, 6) > ?1 " \
+                        "AND hex(substr(t.tagname, 6)) > ?1 " \
                         "AND b.size >= 0 " \
                         "ORDER BY substr(t.tagname, 6), b.rid DESC LIMIT #{HOST_PAGE}"
     # Pages read at most, inside the host's 256 calls a request.
@@ -156,16 +156,19 @@ module CrystalRobots::Web
       skipped = [] of String
       unreadable = [] of String
       settled = Set(String).new
+      # The cursor is the last name in hex, as HOST_SQL compares it: plain
+      # ASCII even for a name that isn't UTF-8, in the same order as the bytes.
       after = ""
+      after_hex = ""
       read = 0
       HOST_PAGES_MAX.times do
-        text = call.call(HOST_SQL, [after]) || return QueryError.new("the host gave no reply to the saved-robot query")
+        text = call.call(HOST_SQL, [after_hex]) || return QueryError.new("the host gave no reply to the saved-robot query")
         read += text.bytesize
         return QueryError.new("the saved-robot query's replies passed #{HOST_BYTES_MAX // 1048576} MiB, more than one request can hold") if read > HOST_BYTES_MAX
         rows = host_rows(text)
         return rows if rows.is_a?(QueryError)
         previous = after
-        rows.each do |(name, artifact, bytes)|
+        rows.each do |(name, artifact, bytes, _)|
           # Each page's names are past the cursor and never go back.
           unless name > after && name >= previous
             return QueryError.new("the host's saved-robot query listed #{name.inspect} after #{previous.inspect}, out of order")
@@ -187,6 +190,7 @@ module CrystalRobots::Web
             # the repository doesn't have: either way, logged.
             entry = bytes > HOST_ARTIFACT_MAX ? "#{name} (#{bytes} bytes, over #{HOST_ARTIFACT_MAX})" : "#{name} (no content)"
             skipped << entry unless skipped.includes?(entry)
+            settled << name # its newest version is skipped, not replaced by an older one
             next
           end
           page = wiki_text(artifact)
@@ -204,22 +208,23 @@ module CrystalRobots::Web
         return {pages, skipped, unreadable} if rows.size < HOST_PAGE
         # A full page. If its last name has no live row yet, its next rows may
         # be on the next page: start again just before that name.
-        last = rows.last[0]
-        if settled.includes?(last) || !last.starts_with?(PREFIX)
-          after = last
+        last = rows.last
+        if settled.includes?(last[0]) || !last[0].starts_with?(PREFIX)
+          after, after_hex = last[0], last[3]
         else
-          before = rows.reverse_each.find { |(name, _, _)| name != last }
-          return QueryError.new("more than #{HOST_PAGE} rows tie for #{last}'s latest version") unless before
-          after = before[0]
+          before = rows.reverse_each.find { |row| row[0] != last[0] }
+          return QueryError.new("more than #{HOST_PAGE} rows tie for #{last[0].scrub}'s latest version") unless before
+          after, after_hex = before[0], before[3]
         end
       end
       QueryError.new("the saved-robot query needed more than #{HOST_PAGES_MAX} pages")
     end
 
-    # A host reply's rows as {name, artifact or nil (SQL NULL), size}, or
+    # A host reply's rows as {name, artifact or nil (SQL NULL), size, name in
+    # hex (the next page's cursor)}, or
     # why it isn't one. Only non-raising accessors (as_h?, as_a?, as_s?,
     # as_i64?) touch it.
-    def self.host_rows(text : String) : Array({String, String | QueryError | Nil, Int64}) | QueryError
+    def self.host_rows(text : String) : Array({String, String | QueryError | Nil, Int64, String}) | QueryError
       reply = JSON.parse(text).as_h? || return QueryError.new("the host's reply to the saved-robot query isn't a JSON object")
       if error = reply["error"]?
         message = error.as_s? || error.as_h?.try(&.["message"]?).try(&.as_s?) || error.to_json
@@ -236,10 +241,10 @@ module CrystalRobots::Web
         # A number, or text holding one: Stone gives every SQL cell as text.
         bytes = cells[2].as_i64? || cells[2].as_s?.try(&.to_i64?) || return QueryError.new("the host's saved-robot reply has #{name}'s size as #{cells[2].to_json}, not a whole number")
         artifact = cells[1]
-        next {name, nil.as(String | QueryError | Nil), bytes} if artifact.raw.nil?
+        next {name, nil.as(String | QueryError | Nil), bytes, name_hex.upcase} if artifact.raw.nil?
         artifact_hex = artifact.as_s? || return QueryError.new("the host's saved-robot reply has #{name}'s artifact as #{artifact.to_json[0, 80]}, not hex text")
         decoded = artifact_hex.hexbytes?
-        {name, (decoded ? String.new(decoded) : QueryError.new("its artifact came back as text that isn't hex")).as(String | QueryError | Nil), bytes}
+        {name, (decoded ? String.new(decoded) : QueryError.new("its artifact came back as text that isn't hex")).as(String | QueryError | Nil), bytes, name_hex.upcase}
       end
     end
 
@@ -330,7 +335,13 @@ module CrystalRobots::Web
         row = line.strip
         row = row[1..-2] if row.starts_with?('\'') && row.ends_with?('\'')
         name, _, hex = row.rpartition(' ')
-        next if name.empty? || hex.empty? || !name.starts_with?(PREFIX) || settled.includes?(name)
+        next if name.empty? || !name.starts_with?(PREFIX) || settled.includes?(name)
+        unless name.valid_encoding?
+          unreadable << "#{name.scrub} (its name isn't UTF-8)"
+          settled << name
+          next
+        end
+        # An empty artifact decodes to "" and is counted (it has no W card).
         bytes = hex.hexbytes?
         text = bytes ? wiki_text(String.new(bytes)) : QueryError.new("its artifact came back as text that isn't hex")
         if text.is_a?(QueryError)
@@ -361,12 +372,17 @@ module CrystalRobots::Web
       # Decimal digits only: to_i? alone would take "-0" or "+5".
       size = m[1].lchop(' ').matches?(/\A\d+\z/) ? m[1].lchop(' ').to_i? : nil
       return QueryError.new("its W card's size #{m[1].lchop(' ')} isn't a size") unless size
-      return nil if size == 0
       start = artifact.char_index_to_byte_index(m.end(0).not_nil!)
       return QueryError.new("its W card's size #{m[1].lchop(' ')} isn't a size") unless start
       if size < 0 || size > artifact.bytesize - start
         return QueryError.new("its W card says #{size} bytes, but #{artifact.bytesize - start} follow")
       end
+      # Fossil ends the payload with a newline: anything else there means
+      # the size is wrong, including a W 0 that has text after it.
+      unless size < artifact.bytesize - start && artifact.byte_at(start + size) == '\n'.ord
+        return QueryError.new("its W card says #{size} bytes, but its text doesn't end there")
+      end
+      return nil if size == 0
       text = artifact.byte_slice(start, size)
       return QueryError.new("its text isn't valid UTF-8 (its W size may cut a character)") unless text.valid_encoding?
       text
@@ -1061,7 +1077,7 @@ module CrystalRobots::Web
         if wiki_visible?
           md << "\n## Saved robots\n\n"
           if (note = wiki.unreadable_note)
-            md << note << "\n\n"
+            md << inline(note) << "\n\n"
           end
           if (off = wiki.off)
             md << saved_off_note(off) << "\n"

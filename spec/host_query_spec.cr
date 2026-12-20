@@ -33,7 +33,8 @@ private def host(rows : Array(Row), calls : Array(Array(String))? = nil) : Proc(
     calls << args if calls
     sql.should eq(CrystalRobots::Web::WikiRobots::HOST_SQL)
     # as the SQL orders them: by name, then newest first (the fixture's order)
-    page = rows.each_with_index.select { |(r, _)| r[0] > args[0] }.to_a.sort_by { |(r, i)| {r[0], i} }.first(PAGE).map(&.[0])
+    # HOST_SQL compares hex(name) with the hex cursor; uppercase hex keeps the bytes' order
+    page = rows.each_with_index.select { |(r, _)| hex(r[0]) > args[0] }.to_a.sort_by { |(r, i)| {r[0], i} }.first(PAGE).map(&.[0])
     {"rows" => page.map { |r| wire(r) }}.to_json.as(String?)
   end
 end
@@ -72,7 +73,7 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
     robots.unreadable.should be_empty
     robots.names.size.should eq(150)
     robots.pages["r150"].should contain("# robot 150")
-    expected = [[""]] + (1..(150 // PAGE)).map { |k| ["robot/r#{(k * PAGE).to_s.rjust(3, '0')}"] }
+    expected = [[""]] + (1..(150 // PAGE)).map { |k| [hex("robot/r#{(k * PAGE).to_s.rjust(3, '0')}")] }
     calls.should eq(expected)
   end
 
@@ -109,7 +110,7 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
     robots = CrystalRobots::Web::WikiRobots.from_host(host(rows, calls))
     robots.error.should be_nil
     robots.pages["twin"].should contain("# live")
-    calls[1].should eq(["robot/a#{(PAGE - 1).to_s.rjust(2, '0')}"])
+    calls[1].should eq([hex("robot/a#{(PAGE - 1).to_s.rjust(2, '0')}")])
   end
 
   it "refuses a full page that is all one name with no live row" do
@@ -133,7 +134,9 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
       "W 99\nabc"                => "its W card says 99 bytes, but 3 follow",
       "D 1\nL robot/a\nZ 0\n"    => "it has no W card",
       "W 1\n\xC3\n"              => "its artifact isn't valid UTF-8",
-      "W 1\né\n"                 => "its text isn't valid UTF-8 (its W size may cut a character)",
+      "W 1\né\n"                 => "its W card says 1 bytes, but its text doesn't end there",
+      "W 2\nhello\nZ abc\n"      => "its W card says 2 bytes, but its text doesn't end there",
+      "W 0\nhello\nZ abc\n"      => "its W card says 0 bytes, but its text doesn't end there",
     }
     cases.each do |bad, why|
       rows = [wire(row("robot/a", bad)), wire(row("robot/a", artifact("robot/a", page("# older")))), wire(row("robot/good", good))]
@@ -201,7 +204,7 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
   it "stops when the replies outgrow what one request can hold, saying so" do
     big = "x" * 100_000
     stub = ->(_sql : String, args : Array(String)) do
-      start = args[0].empty? ? 0 : args[0].lchop("robot/r").to_i + 1
+      start = args[0].empty? ? 0 : String.new(args[0].hexbytes).lchop("robot/r").to_i + 1
       rows_reply((start...start + PAGE).map { |k| wire(row("robot/r#{k.to_s.rjust(6, '0')}", artifact("robot/r#{k}", big))) }).as(String?)
     end
     robots = CrystalRobots::Web::WikiRobots.from_host(stub, log: IO::Memory.new)
@@ -210,7 +213,7 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
 
   it "stops after HOST_PAGES_MAX full pages, saying so" do
     stub = ->(_sql : String, args : Array(String)) do
-      start = args[0].empty? ? 0 : args[0].lchop("robot/r").to_i + 1
+      start = args[0].empty? ? 0 : String.new(args[0].hexbytes).lchop("robot/r").to_i + 1
       rows_reply((start...start + PAGE).map { |k| wire(row("robot/r#{k.to_s.rjust(6, '0')}", artifact("robot/r#{k}", page("x")))) }).as(String?)
     end
     robots = CrystalRobots::Web::WikiRobots.from_host(stub, log: IO::Memory.new)

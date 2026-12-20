@@ -412,7 +412,7 @@ describe CrystalRobots::Web::CGI do
 
   it "splits SQL rows at the LAST space, so a robot name with a space in it does not break the listing" do
     text = "```\nmain(\"Wall Hugger\") do\n  drive(0, 30)\nend\n```\n"
-    artifact = "D 2026-09-11T00:00:00.000\nL robot/wall hugger\nN text/x-markdown\nU agent-claude\nW #{text.bytesize}\n#{text}Z deadbeef\n"
+    artifact = "D 2026-09-11T00:00:00.000\nL robot/wall hugger\nN text/x-markdown\nU agent-claude\nW #{text.bytesize}\n#{text}\nZ deadbeef\n"
     live_row = "robot/wall hugger #{artifact.to_slice.hexstring}"
     # a deleted page keeps its tag but its latest artifact has an empty W
     # payload; it must not appear as a robot, and it must not break the row
