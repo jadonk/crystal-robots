@@ -149,7 +149,10 @@ def check_crystal_version!(command : String) : Nil
   status = begin
     Process.run(command, ["--version"], output: output, error: error)
   rescue e : IO::Error | File::Error | RuntimeError # RuntimeError: fork itself failed
-    STDERR.puts "ci.cr: can't run #{command} --version: #{e.message}"
+    # Where the command resolves: "No such file or directory" from the OS
+    # can mean a missing #! interpreter, not a missing file.
+    found_at = Process.find_executable(command)
+    STDERR.puts "ci.cr: can't run #{command} --version (#{found_at ? "found at #{found_at}" : "not found on PATH"}): #{e.message}"
     exit 1
   end
   unless status.success?
