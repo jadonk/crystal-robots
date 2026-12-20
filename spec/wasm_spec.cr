@@ -23,35 +23,37 @@ DIFFERENTIAL = {
   "variables and blocks" => <<-ROBOT,
     C = 10
     global(count, 2)
-    i = 0
-    while i < 5
-      i += 1
-      if i == 2
-        puts 20
-      elsif i % 2 == 1
-        puts i
-      else
-        count += i
+    main("V") do
+      i = 0
+      while i < 5
+        i += 1
+        if i == 2
+          puts 20
+        elsif i % 2 == 1
+          puts i
+        else
+          Globals.count += i
+        end
       end
+      until count > 20
+        Globals.count *= 2
+      end
+      puts count
+      case count % 3
+      when 0
+        puts 300
+      when 1
+        puts 301
+      else
+        puts 302
+      end
+      j = 0
+      while true
+        j += 1
+        break
+      end
+      puts j + C
     end
-    until count > 20
-      count *= 2
-    end
-    puts count
-    case count % 3
-    when 0
-      puts 300
-    when 1
-      puts 301
-    else
-      puts 302
-    end
-    j = 0
-    while true
-      j += 1
-      break
-    end
-    puts j + C
     ROBOT
   "functions and builtins" => <<-ROBOT,
     SCALE = 100000
@@ -62,7 +64,7 @@ DIFFERENTIAL = {
       sqrt(x * x + y * y)
     end
     def bump(n)
-      d += n
+      Globals.d += n
       return d * 2
       puts 999
     end

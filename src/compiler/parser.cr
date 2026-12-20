@@ -216,7 +216,7 @@ module CrystalRobots::Compiler
         line, col = p.location(bad)
         return Error.new("Cannot reduce #{p.type(bad).glyph} (#{p.type(bad)}) in #{p}", line, col)
       end
-      check_short_cut(p) || check_globals(p)
+      check_short_cut(p) || check_global_writes(p) || check_globals(p)
     end
 
     # && and || stop early, so an assignment on their right side may not run;
@@ -232,6 +232,43 @@ module CrystalRobots::Compiler
         if (bad = subtree(p, right).find { |k| {:assign, :opassign}.includes?(p.node(k).rule) })
           line, col = p.line_col(leaves(p, bad).first.try { |k| p.node(k).start } || 0)
           return Error.new("an assignment on the right of && or || runs only sometimes, and the robot engines would then disagree about the variable; put it on its own line", line, col)
+        end
+      end
+      nil
+    end
+
+    # A bare `name = …` (or +=) to a global the robot declares: inside a def or
+    # block, Crystal makes a new local there instead, so the global wouldn't
+    # change when the robot is read as Crystal; at the top level the engines
+    # make a separate value. Either way it's refused, naming the form to use.
+    def self.check_global_writes(p : Program) : Error?
+      top = p.children(p.root)
+      declared = top.select { |s| p.node(s).rule == :global }.map { |s| p.lexeme(p.children(s)[2]) }.to_set
+      return nil if declared.empty?
+      parent = {} of Int32 => Int32
+      p.ast.each_with_index do |n, i|
+        next if n.level == 0
+        p.children(i).each { |k| parent[k] = i }
+      end
+      p.ast.each_with_index do |n, i|
+        next unless {:assign, :opassign}.includes?(n.rule)
+        target = p.children(i)[0]
+        name = p.lexeme(target)
+        next unless declared.includes?(name) && !p.explicit_globals.includes?(target)
+        k = parent[i]?
+        inside = false
+        while k
+          if {:def, :main}.includes?(p.node(k).rule)
+            inside = true
+            break
+          end
+          k = parent[k]?
+        end
+        line, col = p.line_col(p.node(target).start)
+        if inside
+          return Error.new("#{name} is a global: write Globals.#{name} to change it here (in Crystal, a bare #{name} here is a new local)", line, col)
+        else
+          return Error.new("#{name} is a global: give its starting value in global(#{name}, …), not a top-level assignment", line, col)
         end
       end
       nil
@@ -435,6 +472,11 @@ module CrystalRobots::Compiler
             if (instead = SINGLE[lexeme]?)
               line, col = p.line_col(pos)
               return Error.new("#{lexeme} isn't a robot operator: use #{instead[0]} for logical #{instead[1]} (in Crystal, #{lexeme} works on bits)", line, col)
+            end
+            if lexeme == "/"
+              # Robots divide whole numbers only; in Crystal / gives a fraction.
+              line, col = p.line_col(pos)
+              return Error.new("/ isn't a robot operator: use // for whole-number division (in Crystal, / gives a fraction)", line, col)
             end
             t = OPERATORS[lexeme]
           elsif t == Type::Identifier && lexeme.starts_with?(EXPLICIT)

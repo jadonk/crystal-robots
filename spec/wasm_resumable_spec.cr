@@ -115,7 +115,7 @@ describe "resumable WASM" do
   end
 
   it "keeps globals across main restarts" do
-    source = "global(n, 0)\nmain(\"counter\") do\n n += 1\n puts n\nend\n"
+    source = "global(n, 0)\nmain(\"counter\") do\n Globals.n += 1\n puts n\nend\n"
     compare_battles([{"counter", source}, {"idle", "main(\"idle\") do\n while true\n  sleep\n end\nend\n"}], 1_u64, 90_i64)
   end
 
