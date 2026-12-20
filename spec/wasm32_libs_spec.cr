@@ -97,11 +97,17 @@ describe "Wasm32Libs.install and a leftover unpack folder" do
       archive, sum = fake_archive(dir)
       fetch = ->(_url : String, to : String) { FileUtils.cp(archive, to); nil }
       dest = File.join(dir, "libs")
-      leftover = File.join(dest, "unpack-killed")
+      leftover = File.join(dest, "unpack-20261219-4242-1x2y3z")
       FileUtils.mkdir_p(File.join(leftover, "wasm32-wasi-sysroot"))
+      # Names that only start with "unpack" aren't install's, and aren't named.
+      File.write(File.join(dest, "unpack-notes.txt"), "mine")
+      Dir.mkdir(File.join(dest, "unpack-old"))
       log = IO::Memory.new
       Wasm32Libs.install(dest, sha256: sum, fetch: fetch, log: log)
       log.to_s.lines.count(&.includes?(leftover)).should eq(1)
+      log.to_s.should_not contain("unpack-notes.txt")
+      log.to_s.should_not contain("unpack-old")
+      File.read(File.join(dest, "unpack-notes.txt")).should eq("mine")
       Dir.exists?(leftover).should be_true
       File.read(File.join(dest, "lib", "wasm32-wasi", "libc.a")).should eq("the real libc")
     end

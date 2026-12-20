@@ -14,6 +14,12 @@ module Wasm32Libs
   SHA256 = "d3e5cb2c4e9127856fa2fb8f69f88e76cf02554c20b3c426ddb1c7f4c426f641"
   ASSET  = "wasm32-wasi-sysroot.tar.gz"
 
+  # The name File.tempname("unpack", nil, dir: dest) gives install's unpack
+  # folder: unpack-DATE-PID-RANDOM. Only folders named so are reported as
+  # leftovers, so another file or folder in dest that starts with "unpack"
+  # is never called deletable.
+  UNPACK_NAME = /\Aunpack-\d{8}-\d+-[0-9a-z]+\z/
+
   def self.url(version : String) : String
     "https://github.com/lbguilherme/wasm-libs/releases/download/#{version}/#{ASSET}"
   end
@@ -61,7 +67,7 @@ module Wasm32Libs
                    fetch : Proc(String, String, Nil) = ->(from : String, to : String) { download(from, to) },
                    log : IO = STDOUT) : Nil
     FileUtils.mkdir_p(dest)
-    Dir.children(dest).select(&.starts_with?("unpack")).sort.each do |name|
+    Dir.children(dest).select { |name| name.matches?(UNPACK_NAME) && Dir.exists?(File.join(dest, name)) }.sort.each do |name|
       log.puts "wasm32-wasi-libs: #{File.join(dest, name)} is not this run's (an earlier run was stopped, or another is unpacking); it is not used, and can be deleted once no run is"
     end
     archive = File.join(dest, ASSET)
