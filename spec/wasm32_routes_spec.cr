@@ -135,7 +135,7 @@ describe "Fossil CGI routes (wasm32-unknown-wasi, one saved robot through the ho
     {% if flag?(:crd_wasm32) %}
       puts "\n| Route | Status | Same as native | Time | Peak memory |\n| --- | --- | --- | --- | --- |"
       robots_file = File.tempfile("crd-robots", ".json")
-      robots_file.print([["robot/mine", SAVED_ARTIFACT, SAVED_ARTIFACT.bytesize]].to_json)
+      robots_file.print([["robot/mine".to_slice.hexstring.upcase, SAVED_ARTIFACT.to_slice.hexstring.upcase, SAVED_ARTIFACT.bytesize]].to_json)
       robots_file.flush
       routes.each do |(what, path, query, caps, user, body)|
         env = route_env(path, query, caps, user, body)

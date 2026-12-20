@@ -9,7 +9,8 @@
 //
 // The host's `console_host` module is a stand-in (DEBT.md): its `query`
 // doesn't run the SQL it's given. It serves the rows in --robots FILE (a
-// JSON list of [name, artifact], none by default), the way the app's
+// JSON list of [hex name, hex artifact or null, size], as HOST_SQL's columns
+// come back; none by default), the way the app's
 // saved-robot query pages them: names after the first argument, in name
 // order, as many as the SQL's LIMIT; with --query-error=TEXT it refuses every query with
 // {"error": TEXT}; with --query-reply=FILE it answers every query with that
@@ -78,7 +79,11 @@ const consoleHost = {
         reply = { error: "the stand-in needs a query ending in LIMIT N" };
       } else {
         const after = request.args[0] ?? "";
-        const rows = robots.filter(([name]) => name > after).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, Number(limit[1]));
+        // Fixture rows are as HOST_SQL's columns come back: the name in hex.
+        // Compare names as bytes, as SQLite does, not as JavaScript strings.
+        const key = (hex) => Buffer.from(hex, "hex");
+        const cursor = Buffer.from(after, "utf8");
+        const rows = robots.filter(([name]) => Buffer.compare(key(name), cursor) > 0).sort(([a], [b]) => Buffer.compare(key(a), key(b))).slice(0, Number(limit[1]));
         reply = { rows };
       }
     }
