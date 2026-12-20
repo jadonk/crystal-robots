@@ -1,4 +1,4 @@
-# wasm_root pin --reader, Alpine v3.23 aarch64: crystal shards lld nodejs git yaml-dev openssl-dev sqlite-static gc-static pcre2-static zlib-static libunwind-static xz-static curl chromium font-dejavu
+# wasm_root pin --reader, Alpine v3.23 aarch64: crystal shards lld nodejs git yaml-dev openssl-dev sqlite-static gc-static pcre2-static zlib-static libunwind-static xz-static curl chromium font-dejavu fossil
 0e3f16c860b947fb892cbcee274170c8aab6b769d44b859b3047231c0913bad9  community/chromium-149.0.7827.53-r0.apk
 f3a34023f08cabb611d3a2a5177aa4165c2946f95190ab9e1951cbecd5040c00  community/chromium-angle-149.0.7827.53-r0.apk
 199d1e39a479a78620e2fc43e1a2f3718b678ec1c362e6d8bd74a8ac0e773240  community/chromium-common-149.0.7827.53-r0.apk
@@ -10,6 +10,7 @@ c4e09d3d7d8b98c14d9c0bf6bee925e53fec2f2e962e038fb298b5dd02f1f9ca  community/doub
 f8e91184356aad6a4c05c53305b675ca0daf15fedadabe4730ffa5f8335ef988  community/ffmpeg-libavutil-8.0.1-r1.apk
 a56cee9e3fa042cac9ee736378c10a1595837a9b043c11093f1e91e31f53bf56  community/ffmpeg-libswresample-8.0.1-r1.apk
 048f8a27882d58860bead55df956c042f4069e095756887880e6074dcf751dc6  community/font-opensans-0_git20210927-r1.apk
+c9b7bdc6515c8e58401e70e2a5665d54188d2f7c6728c8feddcc16f0ddbce17d  community/fossil-2.27-r0.apk
 6b6ccc9d141a428af8b36ccbebcd685de7968e554bc9d8ccc915173d680f23ae  community/libSvtAv1Enc-3.1.2-r0.apk
 9df23f4a236124bf4938af7900b1df3a1fb3b430d82fbe4264b944608af0460c  community/libasyncns-0.8-r4.apk
 3fcd17765f271e3c60f34e26bb68bae35061b061cde7bcb25e000c7afb16f03d  community/libbluray-1.4.0-r0.apk

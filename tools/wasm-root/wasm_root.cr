@@ -15,8 +15,9 @@
 #
 # The reader root (--reader) is the toolchain root plus READER: curl (the
 # wasmer installer that the blog's A.3 and the CI command's --with-wasmer run
-# downloads with it) and Chromium with a font (the blog's headless browser
-# checks). patterns/gate.md runs the gate in it and tools/try_it runs the
+# downloads with it), Chromium with a font (the blog's headless browser
+# checks), and fossil (spec/host_sql_fossil_spec.cr runs the app's
+# saved-robots query through it). patterns/gate.md runs the gate in it and tools/try_it runs the
 # blog's Try it blocks in it; releases build in the toolchain root
 # (patterns/stage-wasm.md), so that root and its pin lists stay as they are.
 # Its pin list is apk's own plan for PACKAGES + READER, not the toolchain
@@ -51,7 +52,7 @@ require "./apkindex"
 module WasmRoot
   PACKAGES = %w[crystal shards lld nodejs git yaml-dev openssl-dev] + BrowserRootfs::STATIC
   # What the reader root adds to PACKAGES (see the header).
-  READER = %w[curl chromium font-dejavu]
+  READER = %w[curl chromium font-dejavu fossil]
 
   def self.packages(reader : Bool) : Array(String)
     reader ? PACKAGES + READER : PACKAGES
@@ -242,6 +243,20 @@ module WasmRoot
     # older there than the toolchain needs). Any other kind of step stops
     # here, named, rather than being left out of the list.
     steps = simulated.to_s.lines.select(&.matches?(/^\(\s*\d+\/\d+\) /))
+    # A file already pinned keeps its line: it was fetched, sized against its
+    # index and hashed when it was pinned, and `make` checks it again. Only
+    # files new to the plan are fetched, so adding a package downloads that
+    # package and what it needs, not the whole list again. Versions Alpine
+    # has moved are new files, so they are fetched and show in the diff.
+    path = pins_path(arch, reader)
+    kept = {} of String => String
+    if File.exists?(path)
+      File.read_lines(path).each do |line|
+        next if line.starts_with?('#') || line.strip.empty?
+        kept[line.split(2).last.split('/', 2).last] = line
+      end
+    end
+    fetched = 0
     # Each repository's index, for the size of every file pin downloads
     # (ApkIndex, apkindex.cr): a cut or padded download is refused, not pinned.
     indexes = REPOSITORIES.to_h do |repository|
@@ -261,6 +276,10 @@ module WasmRoot
              else
                abort "apk plans a step wasm_root can't pin: #{step.strip}"
              end
+      if (line = kept[file]?)
+        next line
+      end
+      fetched += 1
       # The file must come from exactly one repository; the same name with
       # different bytes in two would leave the pin ambiguous.
       found = REPOSITORIES.compact_map do |repository|
@@ -277,9 +296,8 @@ module WasmRoot
       found.first
     end
     header = "# wasm_root pin#{reader ? " --reader" : ""}, Alpine #{BrowserRootfs::ALPINE_BRANCH} #{arch}: #{packages(reader).join(" ")}"
-    path = pins_path(arch, reader)
     File.write(path, ([header] + lines.sort_by { |line| line.split(2).last }).join("\n") + "\n")
-    puts "wasm_root: #{lines.size} pins written to #{path}"
+    puts "wasm_root: #{lines.size} pins written to #{path} (#{fetched} fetched, #{lines.size - fetched} kept)"
   end
 
   USAGE = "usage: wasm_root make ROOT [--reader] [--file-limit MiB] | pin ROOT [ARCH] [--reader]"
