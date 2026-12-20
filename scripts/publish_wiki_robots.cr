@@ -5,9 +5,11 @@
 #
 # Without -R the repository of the current checkout is used. Fossil's own
 # output and warnings are shown as it writes them, and a failed fossil call
-# stops the run. Stricter than the sh it replaces (How we build §6): "-R"
-# needs a repository (a bare -R is refused, not taken as "the checkout's"),
-# and a page counts as existing only when its name matches exactly.
+# stops the run. Stricter than the sh it replaces (How we build §6): it takes
+# no arguments or exactly "-R REPOSITORY" and refuses anything else (the sh
+# ignored other arguments), so a bare -R is refused rather than taken as "the
+# checkout's"; and a page counts as existing only when its name matches
+# exactly.
 
 usage = "usage: crystal run scripts/publish_wiki_robots.cr -- [-R REPOSITORY]"
 at = case ARGV.size
