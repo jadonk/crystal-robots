@@ -16,6 +16,7 @@ require "../battle/svg_replay"
 require "../tournament/tournament"
 require "./docs"
 require "./robot_api"
+require "./host_query"
 
 module CrystalRobots::Web
   # The example robots, embedded at compile time so the CGI needs no
@@ -72,16 +73,81 @@ module CrystalRobots::Web
       new(pages.each_with_object({} of String => String) { |(page, text), h| h[page[PREFIX.size..]] = text if page.starts_with?(PREFIX) }, limit)
     end
 
+    # The saved robots as the WebAssembly build reads them through its host
+    # (HostQuery): every robot/* wiki page's latest version, HOST_PAGE rows
+    # at a time, by name after the last name read. A page whose artifact is
+    # a phantom (size -1, no content) or over 128 KiB isn't read: 64 of them
+    # stay under the host's 16 MiB reply cap even with JSON escaping, and a
+    # robot's own source is limited to 20,000 characters anyway. Ties on the
+    # latest time list a name twice, newest artifact first; the first wins.
+    HOST_SQL = "SELECT substr(t.tagname, 6) AS name, content(b.uuid) AS artifact " \
+               "FROM tag t JOIN tagxref x ON x.tagid = t.tagid JOIN blob b ON b.rid = x.rid " \
+               "WHERE t.tagname GLOB 'wiki-robot/*' " \
+               "AND x.mtime = (SELECT max(y.mtime) FROM tagxref y WHERE y.tagid = x.tagid) " \
+               "AND substr(t.tagname, 6) > ?1 " \
+               "AND b.size >= 0 AND b.size <= 131072 " \
+               "ORDER BY name, b.rid DESC LIMIT 64"
+    HOST_PAGE = 64
+    # Pages read at most, inside the host's 256 calls a request.
+    HOST_PAGES_MAX = 200
+
+    # Reads the robots with `call` (HostQuery.call, or a spec's stand-in),
+    # which gives the reply's JSON text, or nil when the host gave none. Any
+    # refusal, malformed reply or out-of-order page is the read's error,
+    # shown as the 500 page, as a failed fossil read is (How we build §5).
+    def self.from_host(call : Proc(String, Array(String), String?)) : WikiRobots
+      pages = {} of String => String
+      seen = Set(String).new
+      after = ""
+      HOST_PAGES_MAX.times do
+        text = call.call(HOST_SQL, [after]) || return failed("the host gave no reply to the saved-robot query")
+        rows = host_rows(text)
+        return failed(rows.message) if rows.is_a?(QueryError)
+        previous = after
+        rows.each do |(name, artifact)|
+          # Each page's names are past the last page's and never go back.
+          unless name > after && name >= previous
+            return failed("the host's saved-robot query listed #{name.inspect} after #{previous.inspect}, out of order")
+          end
+          previous = name
+          next if seen.includes?(name) # a tie on the latest time: the newest artifact came first
+          seen << name
+          next unless artifact && name.starts_with?(PREFIX)
+          text_of = wiki_text(artifact)
+          pages[name[PREFIX.size..]] = text_of if text_of
+        end
+        return new(pages) if rows.size < HOST_PAGE
+        after = rows.last[0]
+      end
+      failed("the saved-robot query needed more than #{HOST_PAGES_MAX} pages")
+    end
+
+    # A host reply's rows as {name, artifact or nil}, or why it isn't one.
+    def self.host_rows(text : String) : Array({String, String?}) | QueryError
+      reply = JSON.parse(text) rescue return QueryError.new("the host's reply to the saved-robot query isn't JSON")
+      if error = reply["error"]?
+        message = error.as_s? || error["message"]?.try(&.as_s?) || error.to_json
+        return QueryError.new("the host refused the saved-robot query: #{message}")
+      end
+      rows = reply["rows"]?.try(&.as_a?) || return QueryError.new("the host's reply to the saved-robot query has no rows")
+      rows.map do |row|
+        cells = row.as_a? || return QueryError.new("the host's saved-robot reply has a row that isn't a list")
+        name = cells[0]?.try(&.as_s?) || return QueryError.new("the host's saved-robot reply has a row with no name")
+        artifact = cells[1]?
+        return QueryError.new("the host's saved-robot reply has #{name}'s artifact as #{artifact.to_json}, not text") unless artifact.nil? || artifact.raw.nil? || artifact.as_s?
+        {name, artifact.try(&.as_s?)}
+      end
+    end
+
     # The deployed repository, if Fossil told us where it is.
     # A failed read's whole text goes to `log` (stderr: meant for the
     # server's log, which isn't checked on the server); the 500 page gets
     # page_text's version.
     def self.for_repository(repository : String?, log : IO = STDERR) : WikiRobots
       {% if flag?(:wasm32) %}
-        # No programs run here, and Process.run would trap. Under the WASM
-        # host API the read becomes its `query` call, not yet wired: until
-        # then saved robots are off, and the pages say so.
-        switched_off
+        # No programs run here, and Process.run would trap: the host's
+        # `query` call reads the robots (from_host, HostQuery).
+        from_host(->(sql : String, args : Array(String)) { HostQuery.call(sql, args) })
       {% else %}
         return new({} of String => String) unless repository && !repository.empty?
         return new({} of String => String) unless File.exists?(repository)

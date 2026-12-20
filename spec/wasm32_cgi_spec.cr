@@ -10,11 +10,11 @@ require "json"
 # response. `spec/support/wasm32_cgi_check.mjs` runs it as a WASI command,
 # a fresh instance per request with only the CGI variables as environment.
 {% if flag?(:crd_wasm32) %}
-  private def wasm32_cgi(env : Hash(String, String)) : JSON::Any
+  private def wasm32_cgi(env : Hash(String, String), host : Array(String) = [] of String) : JSON::Any
     body = File.tempfile("crd-wasm32-cgi-body")
     begin
       output = IO::Memory.new
-      args = ["spec/support/wasm32_cgi_check.mjs", "bin/crystal-robots-cgi.wasm", body.path] + env.map { |k, v| "#{k}=#{v}" }
+      args = ["spec/support/wasm32_cgi_check.mjs", "bin/crystal-robots-cgi.wasm", body.path] + host + env.map { |k, v| "#{k}=#{v}" }
       status = Process.run("node", args, output: output, error: Process::Redirect::Close)
       raise "CGI driver exited #{status.exit_code}" unless status.success?
       JSON.parse(output.to_s)
@@ -52,13 +52,36 @@ describe "Fossil CGI (wasm32-unknown-wasi)" do
     page.should eq native.to_s
   end
 
-  wasm32_it "says saved robots are off, with the reason, instead of reading them" do
-    report = wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"))
+  wasm32_it "reads saved robots through the host's query call, as native reads them with fossil" do
+    text = "A saved robot, é.\n\n```crystal\n#{CrystalRobots::Web::EXAMPLES["target"]}\n```\n"
+    artifact = "D 2026-12-20T00:00:00\nL robot/mine\nU jkridner\nW #{text.bytesize}\n#{text}\nZ 0123456789abcdef0123456789abcdef\n"
+    rows = File.tempfile("crd-robots", ".json")
+    begin
+      rows.print([["robot/mine", artifact]].to_json)
+      rows.flush
+      env = cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots")
+      report = wasm32_cgi(env, ["--robots=#{rows.path}"])
+      report["trapped"].as_bool.should be_false
+      report["exit"].as_i.should eq 0
+      report["queries"].as_i.should eq 1
+      page = report["stdout"].as_s
+      page.should start_with "Status: 200 OK\r\n"
+      page.should contain "mine"
+      native = IO::Memory.new
+      cgi = CrystalRobots::Web::CGI.new(env, native, IO::Memory.new)
+      cgi.wiki = CrystalRobots::Web::WikiRobots.from_pages({"robot/mine" => text})
+      cgi.serve
+      page.should eq native.to_s
+    ensure
+      rows.delete
+    end
+  end
+
+  wasm32_it "shows the host's refusal of the query as the read's 500 page" do
+    report = wasm32_cgi(cgi_env("/wiki-robots.json", "oij", repository: "crystal-robots"), ["--query-error=no such table: tag"])
     report["trapped"].as_bool.should be_false
     report["exit"].as_i.should eq 0
-    page = report["stdout"].as_s
-    page.should start_with "Status: 503 Service Unavailable\r\nContent-Type: text/plain\r\n\r\n"
-    page.should contain "Saved robots are off: this server runs crystal-robots as a WebAssembly app"
+    report["stdout"].as_s.should eq "Status: 500 Internal Server Error\r\nContent-Type: text/plain\r\n\r\n500 Internal Server Error: saved robots: the host refused the saved-robot query: no such table: tag\n"
   end
 
   wasm32_it "answers a source that decodes to invalid UTF-8 with the 400 page" do
