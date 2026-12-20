@@ -340,10 +340,12 @@ end
 # build (src/web/docs.cr). build-docs regenerates docs-api anyway, so an old
 # one goes before the bootstrap build, said in one line (How we build §5).
 old_docs = File.join(CHECKOUT, CrystalRobots::Web::Docs::DIR)
-if Dir.exists?(old_docs) && !File.exists?(File.join(old_docs, CrystalRobots::Web::Docs::LIST))
+# File.info? is nil only when the list is absent; any other lookup error raises.
+if Dir.exists?(old_docs) && File.info?(File.join(old_docs, CrystalRobots::Web::Docs::LIST), follow_symlinks: false).nil?
   puts "ci.cr: removing old docs-api without embedded-files.txt; build-docs regenerates it"
   FileUtils.rm_r(old_docs) # not rm_rf: a removal that fails stops the run with its error
 end
+
 step!("bootstrap build", "shards", ["build"])
 
 step!("build-docs (before the final build, so the binary embeds them)",
