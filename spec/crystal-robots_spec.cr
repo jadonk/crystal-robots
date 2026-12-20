@@ -112,6 +112,16 @@ describe CrystalRobots do
         end
       end
 
+      it "refuses a single & or |, naming the operator to use" do
+        expect_raises(C::Parser::Error, "& isn't a robot operator: use && for logical and (in Crystal, & works on bits) at 1:7") do
+          C::Parser.new("x = 1 & 2")
+        end
+        expect_raises(C::Parser::Error, "| isn't a robot operator: use || for logical or (in Crystal, | works on bits) at 1:7") do
+          C::Parser.new("x = 1 | 2")
+        end
+        C::Parser.lex(C::Program.new("x = a && b || c")).should eq "𝑥＝𝑥∧𝑥∨𝑥⏎"
+        C::Parser.lex(C::Program.new("puts \"a & b | c\"")).should eq "∊🐍⏎"
+      end
       it "reduces a puts statement to a program" do
         p = C::Parser.new(" puts \"string\"").program
         p.to_s.should eq "⏹"

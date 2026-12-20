@@ -89,7 +89,7 @@ The existing `Type` glyphs stay. New ones the examples need:
 | `，` | Comma | `,` |
 | `＝ ➕ ➖ ✖ ⁒` | Assign, AddAssign, SubAssign, MulAssign, ModAssign | `= += -= *= %=` |
 | `／ ％ ≽ ≼` | Div, Mod, Ge, Le | `/ % >= <=` |
-| `∧ ∨` | And, Or | `&& \|\|` (were `&` and `\|`) |
+| `∧ ∨` | And, Or | `&& \|\|` (a single `&` or `\|` is an error that names `&&` or `\|\|`: in Crystal they work on bits) |
 | `↩ 🔓 🏁 🌐 🔂 🔔 🔶` | Return, Break, Main, Global, Until, Case, When | keywords |
 | `🅸 🅴 🆆 🆄 🅲 🆂 🅳 🅼` | IfHead, ElsifHead, WhileHead, UntilHead, CaseHead, WhenHead, DefHead, MainHead | intermediate |
 | `❢` | Stmt | any statement (replaces the three arity variants) |
