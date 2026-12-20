@@ -466,6 +466,8 @@ describe CrystalRobots do
         C.interpret(explicit)
         C::Interpreter.puts_out.should eq "7"
         C::Parser.lex(C::Program.new("Globals.count += 1")).should eq C::Parser.lex(C::Program.new("count += 1"))
+        # a parameter named like the global is just the parameter, here and in Crystal
+        C::Parser.new("global(x, 0)\ndef bump(x)\n  x += 1\nend\n").program.parsed?.should be_true
         expect_raises(C::Parser::Error, "count is a global: write Globals.count to change it here (in Crystal, a bare count here is a new local) at 3:3") do
           C::Parser.new("global(count, 1)\ndef tick(n)\n  count += n\nend\n")
         end

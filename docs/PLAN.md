@@ -169,7 +169,7 @@ acceptance test for the front end:
   with implicit last-expression return and explicit `return`.
 - Uppercase constants, `;`-separated statements on one line (`sniper.cr`).
 - Assignment and compound assignment: `=`, `+=`, `-=`, `%=`.
-- Arithmetic `+ - * / // %`, comparison `== != < > <= >=`, logical `&& ||`,
+- Arithmetic `+ - * // %` (`/` until December 2026, now refused: it gives a fraction in Crystal), comparison `== != < > <= >=`, logical `&& ||`,
   parentheses, unary minus.
 - `if / elsif / else / end`, `while ... end`, assignment inside a condition
   (`while (range = scan(a, r)) > 0`).

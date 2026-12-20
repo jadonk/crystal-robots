@@ -256,16 +256,22 @@ module CrystalRobots::Compiler
         name = p.lexeme(target)
         next unless declared.includes?(name) && !p.explicit_globals.includes?(target)
         k = parent[i]?
-        inside = false
+        enclosing = nil
         while k
           if {:def, :main}.includes?(p.node(k).rule)
-            inside = true
+            enclosing = k
             break
           end
           k = parent[k]?
         end
+        # a parameter with the global's name: the write changes the parameter,
+        # in the engines and in Crystal alike
+        if enclosing && p.node(enclosing).rule == :def
+          params = p.children(p.children(enclosing)[0]).select { |c| p.type(c) == Type::Identifier }[1..]
+          next if params.any? { |c| p.lexeme(c) == name }
+        end
         line, col = p.line_col(p.node(target).start)
-        if inside
+        if enclosing
           return Error.new("#{name} is a global: write Globals.#{name} to change it here (in Crystal, a bare #{name} here is a new local)", line, col)
         else
           return Error.new("#{name} is a global: give its starting value in global(#{name}, …), not a top-level assignment", line, col)
@@ -371,27 +377,8 @@ module CrystalRobots::Compiler
             return Error.new("this line calls #{p.lexeme(call)} before a global(…) line below it has run; put every global(…) line first", line, col)
           end
         end
-      end # A top-level `name = …` beside global(name, …) makes a constant the
-      # interpreter finds first, hiding the global from Globals.name.
-      # Every assignment outside a def or block, however nested (y = x = 7).
-      p.ast.each_with_index do |n, i|
-        next unless {:assign, :opassign}.includes?(n.rule)
-        k = parent[i]?
-        inside = false
-        while k
-          if {:def, :main}.includes?(p.node(k).rule)
-            inside = true
-            break
-          end
-          k = parent[k]?
-        end
-        next if inside
-        target = p.children(i)[0]
-        name = p.lexeme(target)
-        next unless declared.has_key?(name) && !p.explicit_globals.includes?(target)
-        line, col = p.line_col(p.node(target).start)
-        return Error.new("#{name} is a global: give its starting value in global(#{name}, …), not a top-level assignment", line, col)
       end
+      # (A bare top-level write to a global is refused by check_global_writes.)
       # each def's name and parameters, worked out once
       signature = {} of Int32 => {String, Set(String)}
       p.explicit_globals.each do |ref|
