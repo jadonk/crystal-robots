@@ -893,16 +893,20 @@ describe "CrystalRobots::Web::CGI saved-robot read failures" do
     CrystalRobots::Web::WikiRobots.page_text(at_edge, {path => "<repository>"}).should eq("e" * (quote - 20) + "<repository>")
   end
 
-  it "says in one line which fossil it falls back to when none is among its ancestors" do
-    # crystal spec runs without a fossil ancestor, so a fallback is logged.
+  it "logs at most one line, naming any fossil it falls back to" do
+    # What this machine gives depends on where the specs run: a fossil
+    # ancestor found cleanly (a Fossil hook) logs nothing; otherwise one line
+    # names the fossil returned. fossil_note's example pins each wording.
     log = IO::Memory.new
     chosen = CrystalRobots::Web::WikiRobots.fossil_program(log)
-    log.to_s.lines.size.should eq(1)
-    # Which line depends on this machine (Linux or not, every read done or
-    # not); fossil_note's example pins each exactly. Here: one line, naming
-    # the fossil returned.
-    log.to_s.should start_with("crystal-robots: saved robots: ")
-    log.to_s.should contain("using #{chosen} (")
+    lines = log.to_s.lines
+    if lines.empty?
+      File.basename(chosen).should eq("fossil")
+    else
+      lines.size.should eq(1)
+      lines.first.should start_with("crystal-robots: saved robots: ")
+      lines.first.should contain(chosen)
+    end
   end
 
   it "finds a fossil ancestor past one it can't read, and reports a read that stops the walk" do
