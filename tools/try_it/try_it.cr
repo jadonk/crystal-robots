@@ -21,13 +21,14 @@
 #   --repo URL            what to clone (default the blog's GitHub repository,
 #                         https://github.com/jadonk/crystal-robots.git; on
 #                         x86-1, give --repo /workspace/cr.git, its mirror)
-#   --root DIR            root for blocks without browser (default
-#                         $HOME/wasm-root, tools/wasm-root's pinned Alpine root)
-#   --browser-root DIR    root for data-needs="browser" (default
-#                         $HOME/browser-rootfs; it must also hold git, crystal,
-#                         shards and node)
-#   --work DIR            where clones and logs go (default $HOME/try-it-work;
-#                         never /tmp, which may be RAM)
+#   --root DIR            root for blocks without browser (tools/wasm-root's
+#                         pinned Alpine root); needed to run any block
+#   --browser-root DIR    root for data-needs="browser" (it must also hold
+#                         git, crystal, shards and node); needed to run one
+#   --work DIR            where clones and logs go (never /tmp, which may be
+#                         RAM); needed to run any block
+#   These three have no default: nothing is read from $HOME or any other
+#   environment variable (How we build §6).
 #   --minutes N           time limit per block (default 60)
 #   --long-minutes N      time limit for data-needs="long" (default 480)
 #
@@ -69,10 +70,6 @@ module TryIt
   # Where the block's folder appears inside the root (Alpine's empty /mnt).
   INSIDE = "/mnt"
 
-  def self.home : String
-    ENV["HOME"]? || abort("try_it: HOME is not set")
-  end
-
   # The settings, from the command line (see OPTIONS in the header).
   class Options
     property repo = "https://github.com/jadonk/crystal-robots.git"
@@ -83,18 +80,17 @@ module TryIt
     property long_minutes = 480
     property? keep = false
 
-    # The path defaults are under HOME, read only when a run needs them, so
-    # --list works without HOME.
+    # Read only when a run needs them, so --list needs none of them.
     def root : Path
-      @root || (Path[TryIt.home] / "wasm-root").expand
+      @root || abort("try_it: --root DIR is needed to run a block (tools/wasm-root's root)")
     end
 
     def browser_root : Path
-      @browser_root || (Path[TryIt.home] / "browser-rootfs").expand
+      @browser_root || abort("try_it: --browser-root DIR is needed to run a data-needs=\"browser\" block")
     end
 
     def work : Path
-      @work || (Path[TryIt.home] / "try-it-work").expand
+      @work || abort("try_it: --work DIR is needed to run a block (where clones and logs go)")
     end
   end
 

@@ -38,7 +38,7 @@ and `spec/blog_diffs_spec.cr` need from inside this root file system: `node`,
 LLVM has the WebAssembly target that this host's Crystal lacks.
 
     crystal build tools/browser-rootfs/ci_shims.cr -o ci_shims
-    ./ci_shims make            # make, then apk add nodejs lld crystal
+    ./ci_shims make $HOME/browser-rootfs   # make, then apk add nodejs lld crystal
     ./ci_shims link $HOME/ci-bin --root $HOME/browser-rootfs
     PATH=$HOME/ci-bin:$PATH crystal run ci.cr -- --with-wasm32 --crystal-wasm32 crystal-wasm32
 

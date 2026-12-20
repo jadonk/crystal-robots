@@ -19,7 +19,8 @@ One line per gap: what it is, why it's there, and the review or post that found 
 - §4: `.gitlab-ci.yml` uses an unpinned image and installs packages by name, because it is kept only while the GitLab mirror exists. Found: Codex's review of this list.
 - §4, §6: `scripts/install_wasmer.sh` (above) also installs without a SHA-256 check and reads `WASMER_DIR`, because it is Wasmer's installer as published. Found: Codex's review of this list.
 - §6: `tools/try_it` wraps each blog block's commands in a generated sh script (`set -e`, or `set +e` for a `data-fails` block; file copies; a marker line), because the blocks are shell commands a reader types. Found: Codex's review of this list.
-- §6: `ci_shims` and `browser_rootfs` default their root to `$HOME/browser-rootfs`, and `tools/try_it` its root, browser root and work folder to folders under `$HOME`, when no option names them; no reason is recorded. Found: Codex's review of this list.
+- §6: `browser_rootfs` (`BrowserRootfs.main` in tools/browser-rootfs/rootfs.cr) defaults its root to `$HOME/browser-rootfs` when none is given, because rootfs.cr is kept as copied from ocx-console; ci_shims and try_it no longer default. Found: Codex's review of this list.
+
 
 - §5: `fossil_program` in `src/web/cgi.cr` falls back silently from the parent fossil process to PATH, then `/usr/local/bin`, `/usr/bin`, then plain `fossil`, because OCX's app page gives the program no PATH and the comment there follows ocx-console's lookup. Found: Codex's review of this list.
 - §1: docs/PLAN.md is 747 lines, mostly the history of finished slices, but §1 asks PLAN for the next slices only; the history would move to HISTORY.md, waiting on Jason's answer to the One Place's suggested edit before anything is trimmed. Found: the One Place, on DEBT.md's review.
