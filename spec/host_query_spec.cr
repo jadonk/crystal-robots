@@ -144,20 +144,23 @@ describe "CrystalRobots::Web::WikiRobots.from_host" do
   it "counts and names each page it couldn't read, and reads the rest" do
     good = artifact("robot/good", page("# good"))
     cases = {
-      "W 2147483647\nx"          => "its W card says 2147483647 bytes, but 1 follow",
-      "W 9999999999999999999\nx" => "its W card's size 9999999999999999999 isn't a size",
-      "W abc\nhello"             => "its W card's size abc isn't a size",
-      "W -0\nx\n"                => "its W card's size -0 isn't a size",
-      "D 1\nW abc"               => "its W card ends the artifact, with no text after it",
-      "D 1\nW\nx"                => "its W card has no size",
-      "W 99\nabc"                => "its W card says 99 bytes, but 3 follow",
-      "D 1\nL robot/a\nZ 0\n"    => "it has no W card",
-      "W 1\n\xC3\n"              => "its artifact isn't valid UTF-8",
-      "W 1\né\n"                 => "its W card says 1 bytes, but its text doesn't end there",
-      "W 2\nhello\nZ abc\n"      => "its W card says 2 bytes, but its text doesn't end there",
-      "W 0\nhello\nZ abc\n"      => "its W card says 0 bytes, but its text doesn't end there",
-      "W 0\n\nhello\nZ abc\n"    => "its W card says 0 bytes, but its text doesn't end there",
-      "W 3\nabc\ndef\nZ abc\n"   => "its W card says 3 bytes, but its text doesn't end there",
+      "W 2147483647\nx"                           => "its W card says 2147483647 bytes, but 1 follow",
+      "W 9999999999999999999\nx"                  => "its W card's size 9999999999999999999 isn't a size",
+      "W abc\nhello"                              => "its W card's size abc isn't a size",
+      "W -0\nx\n"                                 => "its W card's size -0 isn't a size",
+      "D 1\nW abc"                                => "its W card ends the artifact, with no text after it",
+      "D 1\nW\nx"                                 => "its W card has no size",
+      "W 99\nabc"                                 => "its W card says 99 bytes, but 3 follow",
+      "D 1\nL robot/a\nZ 0\n"                     => "it has no W card",
+      "W 1\n\xC3\n"                               => "its artifact isn't valid UTF-8",
+      "W 1\né\n"                                  => "its W card says 1 bytes, but its text doesn't end there",
+      "W 2\nhello\nZ abc\n"                       => "its W card says 2 bytes, but its text doesn't end there",
+      "W 0\nhello\nZ abc\n"                       => "its W card says 0 bytes, but its text doesn't end there",
+      "W 0\n\nhello\nZ abc\n"                     => "its W card says 0 bytes, but its text doesn't end there",
+      "W 0\n\nZ still page text\nmore\nZ abc\n"   => "its W card says 0 bytes, but its text doesn't end there",
+      "W 2\nhi\nZ still page text\nmore\nZ abc\n" => "its W card says 2 bytes, but its text doesn't end there",
+      ""                                          => "it has no W card",
+      "W 3\nabc\ndef\nZ abc\n"                    => "its W card says 3 bytes, but its text doesn't end there",
     }
     cases.each do |bad, why|
       rows = [wire(row("robot/a", bad)), wire(row("robot/a", artifact("robot/a", page("# older")))), wire(row("robot/good", good))]
